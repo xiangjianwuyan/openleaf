@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.concurrent.CancellationException;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Layout;
 import android.view.View;
@@ -172,6 +173,7 @@ public final class ReaderActivity extends Activity {
     private ReaderPagingScroll scroll;
     private android.widget.FrameLayout scrollContent;
     private Button previousRead, nextRead;
+    private TextView readerTitle, readerSubtitle;
     private ReaderPaging readerPages;
     private boolean horizontalPages;
     private int pageMotion, pageIndex, pageAnchor, enterPageDirection;
@@ -395,23 +397,26 @@ public final class ReaderActivity extends Activity {
 
     private void build() {
         root.removeAllViews();
+        // v4-A：顶栏 = 返回 / 书名与格式 / 更多。chrome 走方向令牌，正文纸色仍由阅读主题独立决定。
         toolbar = Ui.row(this);
-        Ui.pad(toolbar, 4);
-        Button back = Ui.secondaryToken(this, "返回", this::finish, "返回书架"); toolbar.addView(back);
-        TextView title = Ui.text(this, getIntent().getStringExtra("title"), 15, Ui.color(this, UiTokens.Role.PRIMARY));
-        title.setMaxLines(1);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        toolbar.addView(title, Ui.weight());
-        // v4 I2：固定主栏严格为「目录/排版/听书/更多」四项，顺序不随格式能力或插件安装变化。
-        // 编辑是格式相关的低频动作，收进「更多」；扩展动作也只进「更多」，不占主栏第五格。
-        Button tocMain = Ui.secondaryToken(this, "目录", this::contents, "章节目录");
-        tocMain.setId(R.id.readerToc);
-        toolbar.addView(tocMain);
-        toolbar.addView(Ui.secondaryToken(this, "排版", this::openStyleSettings, "排版设置"));
-        toolbar.addView(Ui.secondaryToken(this, "听书", this::listenFromCurrentChapter, "从当前章节开始朗读"));
-        Button more = Ui.secondaryToken(this, "更多", this::openMoreMenu, "更多阅读操作"); toolbar.addView(more);
+        toolbar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
+        toolbar.addView(Ui.iconButton(this, "‹", this::finish, "返回书架"));
+        LinearLayout titleBox = Ui.column(this);
+        readerTitle = Ui.text(this, getIntent().getStringExtra("title"), 16, Ui.color(this, UiTokens.Role.PRIMARY));
+        readerTitle.setMaxLines(1);
+        readerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        readerTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleBox.addView(readerTitle);
+        String fmt = getIntent().getStringExtra("format");
+        String fmtLabel = fmt == null || fmt.trim().isEmpty() ? "本地书籍" : fmt.toUpperCase(java.util.Locale.ROOT);
+        readerSubtitle = Ui.micro(this, fmtLabel + " · 阅读中");
+        readerSubtitle.setMaxLines(1);
+        titleBox.addView(readerSubtitle);
+        toolbar.addView(titleBox, Ui.weight());
+        Button more = Ui.iconButton(this, "⋯", this::openMoreMenu, "更多阅读操作");
         more.setOnClickListener(v -> { lastOptionsTrigger = v; openMoreMenu(); });
+        toolbar.addView(more);
         root.addView(toolbar);
         chapterLabel = Ui.text(this, "", 13, Ui.color(this, UiTokens.Role.SECONDARY));
         chapterLabel.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), Ui.dp(this, 8));
@@ -429,7 +434,12 @@ public final class ReaderActivity extends Activity {
         pageIndex = pageAnchor = enterPageDirection = 0;
         readerPages = null;
         readerSelectionActive = false;
-        scroll = new ReaderPagingScroll(this, this::turnPage);
+        scroll = new ReaderPagingScroll(this, this::turnPage, new ReaderPagingScroll.Taps() {
+            @Override public void tap(float yFraction) { onReaderTap(yFraction); }
+            @Override public void edge(int direction) {
+                if (horizontalPages) turnPage(direction); else scrollPage(direction);
+            }
+        });
         scroll.setFillViewport(true);
         scroll.setPaged(horizontalPages);
         scroll.setVerticalScrollBarEnabled(!horizontalPages);
@@ -484,22 +494,33 @@ public final class ReaderActivity extends Activity {
             }
         });
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        footer = Ui.row(this);
-        Ui.pad(footer, 4);
-        previousRead = Ui.secondaryToken(this, "上一章", () -> turnFromFooter(-1), "上一章");
+        // v4-A 底栏：信息行（进度 + 翻章）+ 固定四项「目录 / 排版 / 听书 / 更多」。
+        footer = Ui.column(this);
+        footer.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 6));
+        LinearLayout footerInfo = Ui.row(this);
+        footerInfo.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        progress = Ui.text(this, "", 11, Ui.color(this, UiTokens.Role.SECONDARY));
+        progress.setMaxLines(1);
+        progress.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        footerInfo.addView(progress, Ui.weight());
+        previousRead = Ui.iconButton(this, "‹", () -> turnFromFooter(-1), "上一章");
         // READ-1：稳定 resource-id，设备自动化按 id 取控件，不依赖随模式变化的文案。
         previousRead.setId(R.id.readerPrevPage);
-        nextRead = Ui.secondaryToken(this, "下一章", () -> turnFromFooter(1), "下一章");
+        nextRead = Ui.iconButton(this, "›", () -> turnFromFooter(1), "下一章");
         nextRead.setId(R.id.readerNextPage);
-        // 目录已上提到固定主栏，页脚只保留翻章；R.id.readerToc 仍稳定指向主栏目录按钮。
-        footer.addView(previousRead, Ui.weight());
-        footer.addView(nextRead, Ui.weight());
+        footerInfo.addView(previousRead);
+        footerInfo.addView(nextRead);
+        footer.addView(footerInfo);
+        LinearLayout footerActions = Ui.row(this);
+        LinearLayout tocMain = Ui.iconAction(this, "≡", "目录", false, this::contents, "章节目录");
+        tocMain.setId(R.id.readerToc);
+        footerActions.addView(tocMain, Ui.weight());
+        footerActions.addView(Ui.iconAction(this, "Aa", "排版", false, this::openStyleSettings, "排版设置"), Ui.weight());
+        footerActions.addView(Ui.iconAction(this, "◉", "听书", false, this::listenFromCurrentChapter, "从当前章节开始朗读"), Ui.weight());
+        footerActions.addView(Ui.iconAction(this, "⋯", "更多", false, this::openMoreMenu, "更多阅读操作"), Ui.weight());
+        footer.addView(footerActions);
         refreshPageControls();
         root.addView(footer);
-        progress = Ui.text(this, "", 12, Ui.color(this, UiTokens.Role.SECONDARY));
-        progress.setGravity(android.view.Gravity.CENTER);
-        progress.setPadding(0, 0, 0, Ui.dp(this, 10));
-        root.addView(progress);
         cssStatus = Ui.text(this, "", 11, Ui.color(this, UiTokens.Role.SECONDARY));
         cssStatus.setGravity(android.view.Gravity.CENTER);
         cssStatus.setVisibility(View.GONE); // v2.1 页脚降噪：默认隐藏，仅非默认/异常态显示
@@ -541,39 +562,24 @@ public final class ReaderActivity extends Activity {
         inkColor = ink;
         root.setBackgroundColor(paper);
         text.setTextColor(ink);
-        boolean darkPaper = Color.luminance(paper) < 0.27f;
-        int panel = darkPaper ? 0xFF202C25 : 0xFFF2F2E9;
-        int chip = darkPaper ? 0xFF304339 : 0xFFE7EDE1;
-        int strong = darkPaper ? 0xFFB8D4BD : 0xFF315C48;
-        int chromeInk = darkPaper ? 0xFFEAF2E8 : 0xFF26372C;
-        toolbar.setBackgroundColor(panel);
-        footer.setBackgroundColor(panel);
-        chapterLabel.setBackgroundColor(chip);
-        chapterLabel.setTextColor(chromeInk);
-        progress.setTextColor(chromeInk);
-        progress.setBackgroundColor(panel);
+        // v4-A：阅读 chrome 走方向令牌，与正文纸色解耦；暗色纸下 chrome 仍是可读的浅色面板。
+        int surface = Ui.color(this, UiTokens.Role.SURFACE);
+        int chromeInk = Ui.color(this, UiTokens.Role.PRIMARY);
+        int chromeMuted = Ui.color(this, UiTokens.Role.SECONDARY);
+        toolbar.setBackgroundColor(surface);
+        footer.setBackgroundColor(surface);
+        chapterLabel.setBackgroundColor(Color.TRANSPARENT);
+        chapterLabel.setTextColor(Color.argb(160, Color.red(ink), Color.green(ink), Color.blue(ink)));
+        if (readerTitle != null) readerTitle.setTextColor(chromeInk);
+        if (readerSubtitle != null) readerSubtitle.setTextColor(chromeMuted);
+        progress.setTextColor(chromeMuted);
+        progress.setBackgroundColor(Color.TRANSPARENT);
         if (searchStatus != null) searchStatus.setTextColor(ink);
-        for (int i = 0; i < toolbar.getChildCount(); i++) {
-            View child = toolbar.getChildAt(i);
-            if (child instanceof Button) styleReaderAction((Button) child, panel, chromeInk);
-            else if (child instanceof TextView) ((TextView) child).setTextColor(chromeInk);
-        }
-        for (int i = 0; i < footer.getChildCount(); i++) {
-            View child = footer.getChildAt(i);
-            if (child instanceof Button) styleReaderAction((Button) child, i == 1 ? strong : chip,
-                    i == 1 ? (darkPaper ? 0xFF17291E : Color.WHITE) : chromeInk);
-        }
-        SystemBars.apply(this, paper); // 阶段 3-B 收尾：API30+ 用 WindowInsetsController 控制图标
+        SystemBars.apply(this, surface); // 阶段 3-B 收尾：API30+ 用 WindowInsetsController 控制图标
         updateStatusVisibility(); // v2.1 页脚降噪：随配色刷新同步两行调试状态的可见性
     }
 
-    private void styleReaderAction(Button button, int fill, int ink) {
-        button.setTextColor(new android.content.res.ColorStateList(new int[][] {
-                {-android.R.attr.state_enabled}, new int[0]
-        }, new int[] {Color.luminance(fill) < 0.27f ? 0xFF9EAFA2 : 0xFF626C61, ink}));
-        button.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x307A8B7C), Ui.shape(fill, 12, this), null));
-    }
+
 
     private void listenFromCurrentChapter() {
         Intent intent = new Intent(this, TtsActivity.class)
@@ -1235,6 +1241,11 @@ public final class ReaderActivity extends Activity {
                 scroll.post(() -> {
                     if (isDestroyed() || text != restoringText || generation != layoutGeneration) return;
                     restoring = false;
+                    // 分页模式下按比例恢复可能落在行中间（例如系统字体缩放变化后重开），
+                    // 恢复结束后对齐到当前页的行首，避免首行被切掉半截。
+                    if (horizontalPages && readerPages != null && text.getLayout() != null) {
+                        showPageFrame(text.getLayout());
+                    }
                     save();
                 });
                 return true;
@@ -1381,7 +1392,11 @@ public final class ReaderActivity extends Activity {
     private void syncPageScrollRange() {
         // Allow the final short page to start at its own line rather than clamping to the previous page.
         int reserve = horizontalPages ? scroll.getHeight() : 0;
-        if (scrollContent.getPaddingBottom() != reserve) scrollContent.setPadding(0, 0, 0, reserve);
+        // 全屏时工具条让位后正文会贴到系统栏边缘，留 8dp 呼吸位；分页坐标依赖 paddingTop 不受影响。
+        int top = chromeVisible ? 0 : Ui.dp(this, 8);
+        if (scrollContent.getPaddingBottom() != reserve || scrollContent.getPaddingTop() != top) {
+            scrollContent.setPadding(0, top, 0, reserve);
+        }
     }
 
     private void refreshPageControls() {
@@ -1389,9 +1404,8 @@ public final class ReaderActivity extends Activity {
         boolean hasPrevious = chapter > 0 || (readerPages != null && pageIndex > 0);
         boolean hasNext = book != null && (chapter + 1 < book.size()
                 || (readerPages != null && pageIndex + 1 < readerPages.count()));
-        previousRead.setText(horizontalPages ? "上一页" : "上一章");
+        // v4-A：翻章按钮为图标「‹ / ›」，只更新无障碍文案与可用态，不覆写字形。
         previousRead.setContentDescription(horizontalPages ? "上一页" : "上一章");
-        nextRead.setText(horizontalPages ? "下一页" : "下一章");
         nextRead.setContentDescription(horizontalPages ? "下一页" : "下一章");
         previousRead.setEnabled(!horizontalPages || hasPrevious);
         nextRead.setEnabled(!horizontalPages || hasNext);
@@ -1400,10 +1414,14 @@ public final class ReaderActivity extends Activity {
     private void showPageFrame(Layout layout) {
         int first = readerPages.firstLine(pageIndex);
         int end = readerPages.endLine(pageIndex);
-        int top = layout.getLineTop(first);
-        scroll.scrollTo(0, top);
-        int bottom = end == first ? text.getPaddingTop()
-                : text.getPaddingTop() + layout.getLineBottom(end - 1) - top;
+        // scrollTo 传的是子视图坐标，必须把正文容器与 TextView 的上内边距都算进去：
+        // 只滚到 getLineTop(first) 会让视口顶边落在首行字形上方，表现为「首行被切掉一截」。
+        int offsetTop = scrollContent.getPaddingTop() + text.getPaddingTop();
+        scroll.scrollTo(0, offsetTop + layout.getLineTop(first));
+        // pageBottom 与 scrollY 必须同一坐标系：视口底 = scrollY + 页高。
+        // 页高是两个行坐标之差，不能再叠加 paddingTop，否则视口底会多出 paddingTop，
+        // 把下一行的上半行也画出来（大字号下尤其明显：每页末尾多出半行）。
+        int bottom = layout.getLineBottom(end - 1) - layout.getLineTop(first);
         scroll.frame(bottom, pageIndex > 0 || chapter > 0,
                 pageIndex + 1 < readerPages.count() || chapter + 1 < book.size());
         refreshPageControls();
@@ -2947,12 +2965,10 @@ public final class ReaderActivity extends Activity {
             motion.setContentDescription(horizontalPages
                     ? "翻页动画：" + PAGE_MOTIONS[pageMotion] + "，点击切换"
                     : "翻页动画不可用：仅左右分页模式可选，当前为滚动模式");
-            immersive.setText(horizontalPages ? "沉浸阅读（仅滚动）" :
-                    "沉浸阅读：" + (immersiveEnabled ? "开（下滑隐藏工具栏）" : "关"));
-            immersive.setEnabled(!horizontalPages);
-            immersive.setContentDescription(horizontalPages
-                    ? "沉浸阅读不可用：仅滚动模式支持，左右分页时不可用"
-                    : "沉浸阅读：" + (immersiveEnabled ? "开" : "关") + "，点击切换");
+            immersive.setText("沉浸阅读：" + (immersiveEnabled ? "开（下滑隐藏工具栏）" : "关"));
+            immersive.setEnabled(true);
+            immersive.setContentDescription("沉浸阅读：" + (immersiveEnabled ? "开" : "关")
+                    + "，点击切换；也可短按屏幕中部随时进入全屏");
         };
         mode.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("阅读方式")
                 .setSingleChoiceItems(new String[]{"滚动", "左右分页"}, horizontalPages ? 1 : 0, (d, selected) -> {
@@ -3034,15 +3050,115 @@ public final class ReaderActivity extends Activity {
         dialog.setOnDismissListener(d -> ReaderReturnFocus.restore(returnTo));
     }
 
-    /** 沉浸式阅读：用 alpha 淡出工具栏/底栏，不改变布局尺寸（零回归）。 */
+    /** 短按分区：上 1/3 上一页、下 1/3 下一页、中间切换全屏；长按仍交给 TextView 选词标注。 */
+    private void onReaderTap(float yFraction) {
+        if (readerSelectionActive) return;
+        if (yFraction < 0.35f) {
+            if (horizontalPages) turnPage(-1); else scrollPage(-1);
+        } else if (yFraction > 0.65f) {
+            if (horizontalPages) turnPage(1); else scrollPage(1);
+        } else {
+            toggleFullscreen();
+        }
+    }
+
+    private void scrollPage(int direction) {
+        if (scroll == null || restoring) return;
+        // 本章到底 / 到顶之后继续朝同方向翻：直接接下一章 / 上一章，
+        // 否则滚动模式在章末会「卡住不动」，用户只能去点底栏箭头。
+        if (book != null && !scroll.canScrollVertically(direction)) {
+            move(direction);
+            return;
+        }
+        int step = Math.max(120, scroll.getHeight() - Ui.dp(this, 48));
+        animateScrollTo(Math.max(0, scroll.getScrollY() + direction * step));
+        noteInteraction();
+    }
+
+    /**
+     * 短按翻屏的滚动动画。
+     * <p>不用 {@link android.widget.ScrollView#smoothScrollTo}：宿主上它在这层
+     * 派生视图里不推进（实测 scrollY 不动），改用自有 animator 逐帧 scrollTo，
+     * 系统关动画时直接落位。
+     */
+    private void animateScrollTo(int target) {
+        if (scroll == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            scroll.scrollTo(0, target);
+            return;
+        }
+        final int from = scroll.getScrollY();
+        if (from == target) return;
+        android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofInt(from, target);
+        animator.setDuration(220);
+        animator.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        animator.addUpdateListener(a -> {
+            if (scroll != null) scroll.scrollTo(0, (int) a.getAnimatedValue());
+        });
+        animator.start();
+    }
+
+    /** 全屏：工具条让出布局空间（GONE 而非仅透明），并隐藏系统栏，正文页随之重新分页。 */
+    private void toggleFullscreen() {
+        boolean show = !chromeVisible;
+        setChromeVisible(show);
+        applyImmersiveSystemBars(!show);
+        if (!show) Toast.makeText(this, "已进入全屏，点屏幕中部恢复工具条", Toast.LENGTH_SHORT).show();
+    }
+
+    private void applyImmersiveSystemBars(boolean hide) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsetsController controller =
+                        getWindow().getDecorView().getWindowInsetsController();
+                if (controller == null) return;
+                if (hide) {
+                    controller.setSystemBarsBehavior(
+                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controller.hide(android.view.WindowInsets.Type.systemBars());
+                } else {
+                    controller.show(android.view.WindowInsets.Type.systemBars());
+                }
+            } else {
+                int flags = hide
+                        ? (View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                           | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+                        : 0;
+                getWindow().getDecorView().setSystemUiVisibility(flags);
+            }
+        } catch (RuntimeException ignored) { /* 系统栏控制失败不影响阅读 */ }
+    }
+
     private void setChromeVisible(boolean visible) {
         chromeVisible = visible;
         if (toolbar == null || footer == null) return;
         float alpha = visible ? 1f : 0f;
+        if (visible) {
+            toolbar.setVisibility(View.VISIBLE);
+            footer.setVisibility(View.VISIBLE);
+        }
         toolbar.animate().alpha(alpha).setDuration(180).start();
         footer.animate().alpha(alpha).setDuration(180).start();
         toolbar.setClickable(visible);
         footer.setClickable(visible);
+        if (!visible) {
+            // 等淡出结束再让出布局，避免文字在动画期间跳动。
+            toolbar.postDelayed(() -> { if (!chromeVisible && toolbar != null) toolbar.setVisibility(View.GONE); }, 220);
+            footer.postDelayed(() -> { if (!chromeVisible && footer != null) footer.setVisibility(View.GONE); }, 220);
+        }
+        syncPageScrollRange();
+        repaginateAfterChrome();
+    }
+
+    /** 工具条显隐改变可用高度后重新分页，保留当前页起点字符。 */
+    private void repaginateAfterChrome() {
+        if (!horizontalPages || readerPages == null || restoring || root == null) return;
+        final int anchor = pageAnchor;
+        root.postDelayed(() -> {
+            if (isDestroyed() || !horizontalPages || readerPages == null || restoring) return;
+            restoring = true;
+            restore(anchor, false, 0f);
+        }, 260);
     }
 
     /**

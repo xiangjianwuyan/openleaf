@@ -33,7 +33,7 @@ public final class EpubActivity extends Activity {
     private SharedPreferences prefs;
     private WebView web;
     private TextView label, cssStatus, themeStatus;
-    private Button previous, next, toc;
+    private LinearLayout previous, next, toc;
     private String id;
     private int chapter, scrollY, generation, theme, font;
     private int pageIndex, pageCount = 1;
@@ -42,6 +42,8 @@ public final class EpubActivity extends Activity {
     private long touchTime;
     private boolean multiTouch;
     private LinearLayout footer;
+    private LinearLayout topBar;
+    private boolean chromeVisible = true;
     // 0.30.0 #2：有效配色（自定义优先，0 = 未设置回退预设）。
     private int paperColor, inkColor;
     private boolean bookCss; // 是否套用原书 CSS（安全白名单内联）
@@ -139,17 +141,26 @@ public final class EpubActivity extends Activity {
             return insets.consumeSystemWindowInsets();
         });
         root.requestApplyInsets();
+        // v4-A：顶栏 = 返回 / 书名与格式 / 更多；查找与设置收进溢出菜单。
         LinearLayout top = Ui.row(this);
-        top.addView(Ui.secondaryToken(this, "返回", this::finish, "返回书架"));
-        TextView title = Ui.title(this, getIntent().getStringExtra("title"), 16);
-        title.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
+        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        top.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
+        top.setBackgroundColor(Ui.color(this, UiTokens.Role.SURFACE));
+        top.addView(Ui.iconButton(this, "‹", this::finish, "返回书架"));
+        LinearLayout titleBox = Ui.column(this);
+        TextView title = Ui.text(this, getIntent().getStringExtra("title"), 16, Ui.color(this, UiTokens.Role.PRIMARY));
         title.setSingleLine(); title.setEllipsize(TextUtils.TruncateAt.END);
-        top.addView(title, Ui.weight());
-        top.addView(Ui.secondaryToken(this, "查找", this::searchText, "书内查找"));
-        top.addView(Ui.secondaryToken(this, "设置", this::settings, "阅读设置"));
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        titleBox.addView(title);
+        titleBox.addView(Ui.micro(this, "EPUB · 图文版"));
+        top.addView(titleBox, Ui.weight());
+        Button more = Ui.iconButton(this, "⋯", () -> { }, "更多阅读操作");
+        more.setOnClickListener(this::openChromeMenu);
+        top.addView(more);
+        topBar = top;
         root.addView(top);
-        label = Ui.text(this, "正在打开 EPUB…", 13, Ui.color(this, UiTokens.Role.PRIMARY));
-        label.setSingleLine(); label.setEllipsize(TextUtils.TruncateAt.END); Ui.pad(label, 8); root.addView(label);
+        label = Ui.text(this, "正在打开 EPUB…", 11, Ui.color(this, UiTokens.Role.SECONDARY));
+        label.setSingleLine(); label.setEllipsize(TextUtils.TruncateAt.END);
         cssStatus = Ui.text(this, ExternalCssStore.lastStatus() == null
                 ? "未导入外部样式（当前使用原书样式 / 应用统一样式）" : ExternalCssStore.lastStatus(), 12, Ui.color(this, UiTokens.Role.SECONDARY));
         cssStatus.setMaxLines(2); Ui.pad(cssStatus, 8); cssStatus.setVisibility(android.view.View.GONE); root.addView(cssStatus);
@@ -164,13 +175,26 @@ public final class EpubActivity extends Activity {
             if (action == android.view.MotionEvent.ACTION_DOWN) {
                 touchX = event.getX(); touchY = event.getY(); touchTime = event.getEventTime(); multiTouch = false;
             } else if (action == android.view.MotionEvent.ACTION_POINTER_DOWN) multiTouch = true;
-            else if (action == android.view.MotionEvent.ACTION_UP && paged && !multiTouch) {
+            else if (action == android.view.MotionEvent.ACTION_UP && !multiTouch) {
                 float dx = event.getX() - touchX, dy = event.getY() - touchY;
-                if (event.getEventTime() - touchTime < 700 && Math.abs(dx) > Ui.dp(this, 48)
+                long elapsed = event.getEventTime() - touchTime;
+                int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+                if (paged && elapsed < 700 && Math.abs(dx) > Ui.dp(this, 48)
                         && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                     android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
                     cancel.setAction(android.view.MotionEvent.ACTION_CANCEL); web.onTouchEvent(cancel); cancel.recycle();
                     turnPage(dx < 0 ? 1 : -1); return true;
+                }
+                // 短按分区：上翻 / 下翻 / 中部切换全屏；长按仍交给 WebView 选词。
+                if (elapsed < android.view.ViewConfiguration.getLongPressTimeout()
+                        && Math.abs(dx) < slop && Math.abs(dy) < slop) {
+                    float fraction = event.getY() / Math.max(1f, view.getHeight());
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
+                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL); web.onTouchEvent(cancel); cancel.recycle();
+                    if (fraction < 0.35f) turnPage(-1);
+                    else if (fraction > 0.65f) turnPage(1);
+                    else toggleChrome();
+                    return true;
                 }
             }
             return false;
@@ -251,12 +275,23 @@ public final class EpubActivity extends Activity {
             }
         });
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        footer = Ui.row(this);
-        previous = Ui.secondaryToken(this, "上一页", () -> turnPage(-1), "上一页");
-        next = Ui.secondaryToken(this, "下一页", () -> turnPage(1), "下一页");
-        toc = Ui.secondaryToken(this, "目录", this::contents, "章节目录");
-        footer.addView(previous, Ui.weight()); footer.addView(toc, Ui.weight()); footer.addView(next, Ui.weight());
-        footer.addView(Ui.secondaryToken(this, "纯文字", this::plain, "切换纯文字模式"), Ui.weight());
+        // v4-A：底栏 = 章/页信息行 + 目录 / 上一页 / 下一页 / 纯文字。
+        footer = Ui.column(this);
+        footer.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 6));
+        footer.setBackgroundColor(Ui.color(this, UiTokens.Role.SURFACE));
+        LinearLayout footerInfo = Ui.row(this);
+        footerInfo.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        footerInfo.addView(label, Ui.weight());
+        footer.addView(footerInfo);
+        LinearLayout footerActions = Ui.row(this);
+        toc = Ui.iconAction(this, "≡", "目录", false, this::contents, "章节目录");
+        footerActions.addView(toc, Ui.weight());
+        previous = Ui.iconAction(this, "‹", "上一页", false, () -> turnPage(-1), "上一页");
+        footerActions.addView(previous, Ui.weight());
+        next = Ui.iconAction(this, "›", "下一页", false, () -> turnPage(1), "下一页");
+        footerActions.addView(next, Ui.weight());
+        footerActions.addView(Ui.iconAction(this, "Aa", "纯文字", false, this::plain, "切换纯文字模式"), Ui.weight());
+        footer.addView(footerActions);
         root.addView(footer);
         updateNavigation();
     }
@@ -301,9 +336,21 @@ public final class EpubActivity extends Activity {
         });
     }
 
+    /** v4-A：查找与设置收进顶栏溢出菜单。 */
+    private void openChromeMenu(android.view.View anchor) {
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        menu.getMenu().add("查找");
+        menu.getMenu().add("阅读设置");
+        menu.setOnMenuItemClickListener(item -> {
+            if ("查找".contentEquals(item.getTitle())) searchText(); else settings();
+            return true;
+        });
+        menu.show();
+    }
+
     private void updateNavigation() {
         boolean available = titles != null && pageReady && !turning;
-        previous.setText(paged ? "上一页" : "上一章"); next.setText(paged ? "下一页" : "下一章");
+        // v4-A：翻页项为图标 + 固定标签，只同步无障碍文案与可用态。
         previous.setContentDescription(paged ? "上一页" : "上一章");
         next.setContentDescription(paged ? "下一页" : "下一章");
         previous.setEnabled(available && (chapter > 0 || (paged && pageIndex > 0)));
@@ -312,6 +359,40 @@ public final class EpubActivity extends Activity {
         if (pageError != null) label.setText(pageError);
         else if (titles != null) label.setText((chapter + 1) + " / " + titles.length
                 + (paged && pageReady ? " · " + (pageIndex + 1) + "/" + pageCount + " 页" : "") + " · " + titles[chapter]);
+    }
+
+    /** 短按屏幕中部：隐藏 / 恢复顶栏与底栏，并同步系统栏，避免工具条压住正文。 */
+    private void toggleChrome() {
+        chromeVisible = !chromeVisible;
+        float alpha = chromeVisible ? 1f : 0f;
+        for (LinearLayout bar : new LinearLayout[]{topBar, footer}) {
+            if (bar == null) continue;
+            if (chromeVisible) bar.setVisibility(android.view.View.VISIBLE);
+            bar.animate().alpha(alpha).setDuration(180).start();
+            if (!chromeVisible) {
+                bar.postDelayed(() -> {
+                    if (!chromeVisible && bar.getParent() != null) bar.setVisibility(android.view.View.GONE);
+                }, 220);
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                if (chromeVisible) {
+                    controller.show(android.view.WindowInsets.Type.systemBars());
+                } else {
+                    controller.setSystemBarsBehavior(
+                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controller.hide(android.view.WindowInsets.Type.systemBars());
+                }
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(chromeVisible
+                    ? android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                    : android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
     }
 
     private void turnPage(int direction) {

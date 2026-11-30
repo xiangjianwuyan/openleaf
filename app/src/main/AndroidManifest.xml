@@ -9,6 +9,16 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 锁屏后 CPU 不休眠；否则「一句讲完推进下一句」的回调会停在中途 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!--
+      Android 11+ 的包可见性：targetSdk >= 30 时，不在这里声明就看不清系统语音引擎，
+      TextToSpeech 初始化会直接返回 ERROR(-1)，表现为「听书点播放没反应」。
+      只查询 TTS_SERVICE 意图，不申请任何额外权限。
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
     <application android:theme="@style/AppTheme" android:label="青简" android:icon="@drawable/ic_leaf" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

@@ -281,12 +281,18 @@ public final class TtsPlaybackService extends Service {
         mediaSession.setActive(true);
         tts = new TextToSpeech(this, status -> main.post(() -> {
             if (status != TextToSpeech.SUCCESS) {
+                // 只在失败时留一条日志：Android 11+ 没在清单里声明 TTS_SERVICE 查询时这里恒为 ERROR
+                android.util.Log.w("OpenLeafTts", "engine init failed, status=" + status);
                 preparing = false;
                 notifyListeners();
                 return;
             }
             int result = tts.setLanguage(Locale.CHINA);
             ready = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED;
+            if (!ready) {
+                android.util.Log.w("OpenLeafTts", "no Chinese voice, setLanguage=" + result
+                        + " engine=" + tts.getDefaultEngine());
+            }
             setupUtteranceListener();
             notifyListeners();
             // 语音引擎就绪晚于正文载入时，补上第一句
@@ -457,7 +463,10 @@ public final class TtsPlaybackService extends Service {
         tts.setSpeechRate(RATES[Math.max(0, Math.min(RATES.length - 1, speedIndex))]);
         Bundle params = new Bundle();
         params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
-        tts.speak(passage.text, TextToSpeech.QUEUE_FLUSH, params, "ol:" + tag + ":" + index);
+        int spoke = tts.speak(passage.text, TextToSpeech.QUEUE_FLUSH, params, "ol:" + tag + ":" + index);
+        if (spoke != TextToSpeech.SUCCESS) {
+            android.util.Log.w("OpenLeafTts", "speak rejected, ret=" + spoke);
+        }
         persistPosition(passage);
         tickStats();
         // 不用 Handler.hasCallbacks（API 29）：直接重置一次 ticker，重复 post 由 removeCallbacks 兜住

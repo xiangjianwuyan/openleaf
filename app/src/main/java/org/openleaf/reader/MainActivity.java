@@ -72,6 +72,8 @@ public final class MainActivity extends Activity {
     private EditText searchInput;
     /** v3 续读主卡插槽：位于搜索之后、浏览范围之前；由 renderShelf 的 worker 异步填充。 */
     private LinearLayout resumeSlot;
+    /** v4-A：紧凑元信息行左侧计数，由 populateShelf 更新。 */
+    private TextView countLabel;
     /** 标题栏导入按钮：有可靠续读时降次操作，空库时升唯一主操作。 */
     private Button importButton;
     // 搜索防抖：快速输入时合并为一次书库渲染，避免每次按键都 removeAllViews + 入队
@@ -336,64 +338,77 @@ public final class MainActivity extends Activity {
             workspace.addView(navigation,new LinearLayout.LayoutParams(Ui.dp(this,208),-1));
         }
         page=Ui.column(this);workspace.addView(page,new LinearLayout.LayoutParams(0,-1,1));
-        if(!wide()){Ui.pad(navigation,8);root.addView(navigation,new LinearLayout.LayoutParams(-1,-2));}
+        if(!wide()){
+            navigation.setBackgroundColor(Ui.color(this,UiTokens.Role.SURFACE));
+            Ui.pad(navigation,6);
+            root.addView(navigation,new LinearLayout.LayoutParams(-1,-2));
+        }
         show();
     }
     private void navigation() {
         navigation.removeAllViews();
-        if(wide()){
-            // 导航 chrome 走方向令牌，不写死色值。
-            navigation.setBackgroundColor(Ui.color(this,UiTokens.Role.SURFACE));
-            TextView brand=Ui.text(this,"◫  OpenLeaf",24,Ui.color(this,UiTokens.Role.PRIMARY));
-            brand.setTypeface(android.graphics.Typeface.create(
-                    UiTokens.fontFamily(UiTokens.Typography.PAGE_TITLE),android.graphics.Typeface.BOLD));
-            Ui.pad(brand,8);navigation.addView(brand);
-            TextView caption=Ui.text(this,"青简 · 我的阅读空间",12,Ui.color(this,UiTokens.Role.SECONDARY));
-            Ui.pad(caption,8);navigation.addView(caption);Ui.gap(navigation,32);
+        if (wide()) {
+            navigation.setBackgroundColor(Ui.color(this, UiTokens.Role.SURFACE));
+            TextView brand = Ui.text(this, "青简", 26, Ui.color(this, UiTokens.Role.PRIMARY));
+            brand.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL));
+            Ui.pad(brand, 8);
+            navigation.addView(brand);
+            TextView caption = Ui.text(this, "OpenLeaf · 本地书库", 12, Ui.color(this, UiTokens.Role.SECONDARY));
+            Ui.pad(caption, 8);
+            navigation.addView(caption);
+            Ui.gap(navigation, 24);
         }
-        // I3：5→4 固定四目的地。标签/图标/contentDescription 全部来自 NavDestination 单一真源；
-        // T-B3 的单行/48dp/选中态实现逐行复用，不重写样式。
-        for(NavDestination dest : NavRouter.destinations()){
-            String text=wide()?dest.wideLabel():dest.narrowLabel();
-            final int targetTab=dest.id();
-            Button item=Ui.button(this,text,()->{tab=targetTab;show();},dest.desc());
-            // 单行：大字号倍率下 ellipsize(END) 只截视觉，读屏 desc 仍完整。
-            item.setTextSize(UiTokens.textSizeSp(UiTokens.Typography.TAB_LABEL));
-            item.setSingleLine(true);item.setMaxLines(1);
-            item.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            item.setMinWidth(Ui.dp(this,48));item.setMinimumWidth(Ui.dp(this,48));
-            item.setPadding(Ui.dp(this,4),Ui.dp(this,2),Ui.dp(this,4),Ui.dp(this,2));
-            item.setTextColor(Ui.color(this,UiTokens.Role.PRIMARY));
-            // 选中态：accent 文字 + accent-soft 14dp 圆角底；图标字形与 medium 字重并用，不靠颜色 alone。
-            if(tab==targetTab){
-                item.setBackground(Ui.shape(Ui.color(this,UiTokens.Role.ACCENT_SOFT),
-                        UiTokens.radiusDp(UiTokens.Radius.TAB_SELECTED),this));
-                item.setTextColor(Ui.color(this,UiTokens.Role.ACCENT));
-                item.setTypeface(android.graphics.Typeface.create(
-                        UiTokens.fontFamily(UiTokens.Typography.TAB_LABEL),android.graphics.Typeface.BOLD));
-            }
-            if(wide()){
-                item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,Ui.dp(this,56));
-                lp.bottomMargin=Ui.dp(this,6);navigation.addView(item,lp);
-            }else{
-                // weight=1 均分；setMinWidth 保证 48dp 下限，不再用 Ui.weight() 的 WRAP_CONTENT 压缩双字。
-                navigation.addView(item,new LinearLayout.LayoutParams(0,Ui.dp(this,56),1));
+        // 四个固定目的地：标签/图标/无障碍描述全部来自 NavDestination 单一真源。
+        for (NavDestination dest : NavRouter.destinations()) {
+            final int targetTab = dest.id();
+            final boolean selected = tab == targetTab;
+            final int fg = selected ? Ui.color(this, UiTokens.Role.ACCENT) : Ui.color(this, UiTokens.Role.PRIMARY);
+            if (wide()) {
+                LinearLayout item = Ui.row(this);
+                item.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+                TextView glyph = Ui.text(this, dest.glyph(), 18, fg);
+                glyph.setMinWidth(Ui.dp(this, 30));
+                item.addView(glyph);
+                TextView label = Ui.text(this, dest.label(), 14, fg);
+                label.setTypeface(android.graphics.Typeface.create(
+                        selected ? "sans-serif-medium" : "sans-serif", android.graphics.Typeface.NORMAL));
+                item.addView(label);
+                if (selected) item.setBackground(Ui.shape(Ui.color(this, UiTokens.Role.ACCENT_SOFT), 14, this));
+                item.setContentDescription(dest.desc());
+                item.setOnClickListener(v -> { tab = targetTab; show(); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 52));
+                lp.bottomMargin = Ui.dp(this, 4);
+                navigation.addView(item, lp);
+            } else {
+                navigation.addView(Ui.iconAction(this, dest.glyph(), dest.label(), selected,
+                        () -> { tab = targetTab; show(); }, dest.desc()),
+                        new LinearLayout.LayoutParams(0, -2, 1));
             }
         }
-        if(wide()){
-            Ui.gap(navigation,28);TextView label=Ui.text(this,"我的收藏",11,Ui.color(this,UiTokens.Role.SECONDARY));Ui.pad(label,8);navigation.addView(label);
-            navigation.addView(Ui.button(this,"全部书籍",()->{tab=NavDestination.SHELF.id();favoritesOnly=false;allBooks();},"显示全部书籍"));Ui.gap(navigation,6);
-            navigation.addView(Ui.button(this,"★ 珍藏",this::showFavorites,"查看珍藏书籍"));Ui.gap(navigation,6);
-            navigation.addView(Ui.button(this,"文件夹",()->{tab=NavDestination.SHELF.id();favoritesOnly=false;rootFolder();},"浏览来源文件夹"));Ui.gap(navigation,6);
-            navigation.addView(Ui.button(this,"最近阅读",()->{sortOrder=2;tab=NavDestination.SHELF.id();favoritesOnly=false;allBooks();},"按最近阅读排序"));Ui.gap(navigation,6);
-            // 旧「想法/阅读记录」外开入口已归入「我的 → 阅读与记录」；侧栏保留可解释直达。
-            navigation.addView(Ui.button(this,"阅读与记录",()->{tab=NavDestination.MINE.id();show();},"打开我的阅读与记录"));Ui.gap(navigation,6);
-            // 听书/音频是媒体内部分类，侧栏保留直达；窄屏由媒体页的来源入口承接。
-            navigation.addView(Ui.button(this,"听书",()->startActivity(new Intent(this,TtsActivity.class)),"打开听书"));Ui.gap(navigation,6);
-            navigation.addView(Ui.button(this,"音频",()->startActivity(new Intent(this,AudioPlayerActivity.class)),"打开音频播放器"));
-            View spacer=new View(this);navigation.addView(spacer,new LinearLayout.LayoutParams(1,0,1));
-            TextView local=Ui.text(this,"本地书库\n离线也能安心阅读",12,Ui.color(this,UiTokens.Role.SECONDARY));local.setLineSpacing(Ui.dp(this,6),1);Ui.pad(local,8);navigation.addView(local);
+        if (wide()) {
+            Ui.gap(navigation, 24);
+            TextView favoriteLabel = Ui.text(this, "我的收藏", 11, Ui.color(this, UiTokens.Role.SECONDARY));
+            Ui.pad(favoriteLabel, 8);
+            navigation.addView(favoriteLabel);
+            navigation.addView(Ui.button(this, "全部书籍", () -> { tab = NavDestination.SHELF.id(); favoritesOnly = false; allBooks(); }, "显示全部书籍"));
+            Ui.gap(navigation, 6);
+            navigation.addView(Ui.button(this, "★ 珍藏", this::showFavorites, "查看珍藏书籍"));
+            Ui.gap(navigation, 6);
+            navigation.addView(Ui.button(this, "文件夹", () -> { tab = NavDestination.SHELF.id(); favoritesOnly = false; rootFolder(); }, "浏览来源文件夹"));
+            Ui.gap(navigation, 6);
+            navigation.addView(Ui.button(this, "最近阅读", () -> { sortOrder = 2; tab = NavDestination.SHELF.id(); favoritesOnly = false; allBooks(); }, "按最近阅读排序"));
+            Ui.gap(navigation, 6);
+            navigation.addView(Ui.button(this, "阅读与记录", () -> { tab = NavDestination.MINE.id(); show(); }, "打开我的阅读与记录"));
+            Ui.gap(navigation, 6);
+            navigation.addView(Ui.button(this, "听书", () -> startActivity(new Intent(this, TtsActivity.class)), "打开听书"));
+            Ui.gap(navigation, 6);
+            navigation.addView(Ui.button(this, "音频", () -> startActivity(new Intent(this, AudioPlayerActivity.class)), "打开音频播放器"));
+            View spacer = new View(this);
+            navigation.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1));
+            TextView local = Ui.text(this, "本地书库\n离线也能安心阅读", 12, Ui.color(this, UiTokens.Role.SECONDARY));
+            local.setLineSpacing(Ui.dp(this, 6), 1);
+            Ui.pad(local, 8);
+            navigation.addView(local);
         }
     }
 
@@ -408,7 +423,7 @@ public final class MainActivity extends Activity {
             case 2: return "PDF";
             case 3: return "TXT/MD";
             case 4: return "漫画";
-            default: return "";
+            default: return "全部格式";
         }
     }
 
@@ -474,97 +489,153 @@ public final class MainActivity extends Activity {
 
     private void library() {
         LinearLayout body = content();
-        // v4 §6.1 首屏顺序：标题 → 搜索 → 单一续读 → 范围/筛选/排序 → 书籍。
-        LinearLayout titleRow=Ui.row(this);
-        titleRow.addView(Ui.tokenText(this,"书库",UiTokens.Typography.PAGE_TITLE,UiTokens.Role.PRIMARY),Ui.weight());
-        importButton=Ui.primaryToken(this,"＋ 导入",this::showImportSources,"导入书籍");
+        // v4-A 页首：衬线大标题 + 副标题 + 无底色导入，替代旧标题行的并列关系。
+        LinearLayout titleRow = Ui.row(this);
+        titleRow.setGravity(Gravity.BOTTOM);
+        titleRow.addView(Ui.hero(this, "书库"), Ui.weight());
+        importButton = Ui.linkButton(this, "＋ 导入", this::showImportSources, "导入书籍");
         titleRow.addView(importButton);
-        body.addView(titleRow);Ui.gap(body,UiTokens.spacingDp(UiTokens.Spacing.LG));
-        // 搜索范围明确为本地书库：查询不会发往任何来源。
-        LinearLayout searchRow=Ui.row(this);
-        EditText search=new EditText(this);searchInput=search;search.setSingleLine(true);search.setTextSize(14);
-        search.setTextColor(Ui.color(this,UiTokens.Role.PRIMARY));
-        search.setHintTextColor(Ui.color(this,UiTokens.Role.SECONDARY));
-        search.setHint("搜索书名、作者或格式");search.setContentDescription("搜索本地书库");
+        body.addView(titleRow);
+        body.addView(Ui.subtitle(this, "自己的书，慢慢读。"));
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.LG));
+
+        // 胶囊搜索：整宽浅底、放大镜在框内；查询仍只作用于本地书库。
+        LinearLayout searchPill = Ui.row(this);
+        searchPill.setBackground(Ui.pill(this, Ui.color(this, UiTokens.Role.SOFT)));
+        searchPill.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 4), 0);
+        EditText search = new EditText(this);
+        searchInput = search;
+        search.setSingleLine(true);
+        search.setTextSize(14);
+        search.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
+        search.setHintTextColor(Ui.color(this, UiTokens.Role.SECONDARY));
+        search.setHint("搜索书名、作者或格式");
+        search.setContentDescription("搜索本地书库");
         search.setText(query);
-        search.setBackground(Ui.outline(this,Ui.color(this,UiTokens.Role.SURFACE),UiTokens.radiusDp(UiTokens.Radius.INPUT)));
-        search.setPadding(Ui.dp(this,16),0,Ui.dp(this,12),0);
+        search.setBackground(null);
+        search.setPadding(0, 0, 0, 0);
+        search.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0);
+        search.setCompoundDrawablePadding(Ui.dp(this, 8));
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            search.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
+                    Ui.color(this, UiTokens.Role.SECONDARY)));
+        }
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(0,Ui.dp(this,46),1);searchParams.rightMargin=Ui.dp(this,8);searchRow.addView(search,searchParams);
-        Button clearSearch=Ui.secondaryToken(this,"清除",() -> search.setText(""),"清除搜索词");
+        searchPill.addView(search, new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1));
+        Button clearSearch = Ui.iconButton(this, "✕", () -> search.setText(""), "清除搜索词");
         clearSearch.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-        searchRow.addView(clearSearch);
-        body.addView(searchRow);Ui.gap(body,UiTokens.spacingDp(UiTokens.Spacing.LG));
+        searchPill.addView(clearSearch);
+        body.addView(searchPill);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.LG));
+
         // 续读主卡插槽：worker 异步填充，有可靠记录才显示、最多 1 个。
-        resumeSlot=Ui.column(this);body.addView(resumeSlot);
-        // 范围：全部 / 合集（来源文件夹）。
-        body.addView(Ui.tokenText(this,"范围",UiTokens.Typography.AUX,UiTokens.Role.SECONDARY));
-        LinearLayout segment=Ui.row(this);
-        segment.setBackground(Ui.shape(Ui.color(this,UiTokens.Role.SOFT),UiTokens.radiusDp(UiTokens.Radius.SEGMENT_CONTAINER),this));
-        Ui.pad(segment,3);
-        segment.addView(segmentItem("全部书籍",this::allBooks,"显示全部书籍",ALL_BOOKS.equals(folderId)&&!favoritesOnly));
-        segment.addView(segmentItem("文件夹",this::rootFolder,"浏览来源文件夹",!ALL_BOOKS.equals(folderId)&&!favoritesOnly));
-        body.addView(segment);Ui.gap(body,UiTokens.spacingDp(UiTokens.Spacing.MD));
-        // 筛选：状态（珍藏）与格式；最近打开属于排序，不与范围/筛选混淆。
-        body.addView(Ui.tokenText(this,"筛选",UiTokens.Typography.AUX,UiTokens.Role.SECONDARY));
-        LinearLayout filterRow=Ui.row(this);
-        filterRow.addView(segmentItem("★ 珍藏",()->{if(favoritesOnly)allBooks();else showFavorites();},"按珍藏筛选",favoritesOnly));
-        Spinner format=new Spinner(this);format.setContentDescription("按格式筛选书库");
-        format.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"全部格式","EPUB","PDF","TXT/MD","漫画"}));
-        format.setSelection(formatFilter);
-        filterRow.addView(format,Ui.weight());
-        body.addView(filterRow);Ui.gap(body,UiTokens.spacingDp(UiTokens.Spacing.MD));
-        // 排序与布局分别表达；图标切换保留无障碍名称与当前状态。
-        LinearLayout browseRow=Ui.row(this);
-        browseRow.addView(Ui.tokenText(this,"排序",UiTokens.Typography.AUX,UiTokens.Role.SECONDARY));
-        Spinner sorting=new Spinner(this);sorting.setContentDescription("选择书籍排序方式");
-        sorting.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"最近导入","书名","最近阅读"}));
-        sorting.setSelection(sortOrder);
-        browseRow.addView(sorting,Ui.weight());
-        browseRow.addView(Ui.secondaryToken(this,gridMode?"☷ 列表":"▦ 网格",()->{gridMode=!gridMode;getSharedPreferences("shelf",0).edit().putBoolean("grid",gridMode).apply();show();},"切换网格与列表视图"));
-        if(gridMode) browseRow.addView(Ui.secondaryToken(this,hideBookTitles?"显示书名":"封面墙",()->{
-            hideBookTitles=!hideBookTitles;
-            getSharedPreferences("shelf",0).edit().putBoolean("hideBookTitles",hideBookTitles).apply();
+        resumeSlot = Ui.column(this);
+        body.addView(resumeSlot);
+
+        // 一级 tabs：全部 / 文件夹 / 珍藏；右侧保留网格与列表切换。
+        LinearLayout tabsRow = Ui.row(this);
+        tabsRow.addView(Ui.tab(this, "全部", ALL_BOOKS.equals(folderId) && !favoritesOnly, this::allBooks, "显示全部书籍"));
+        tabsRow.addView(Ui.tab(this, "文件夹", !ALL_BOOKS.equals(folderId) && !favoritesOnly, this::rootFolder, "浏览来源文件夹"));
+        tabsRow.addView(Ui.tab(this, "珍藏", favoritesOnly, this::showFavorites, "只看珍藏"));
+        // 水平行的弹性空白必须给确定高度：裸 View + MATCH/WRAP 在 AT_MOST 下会吃掉整行剩余高度，
+        // 空书库（body 比视口矮）时会把 tabs 撑成半屏并把 meta/列表挤出可视区。
+        tabsRow.addView(new View(this), new LinearLayout.LayoutParams(0, Ui.dp(this, 1), 1));
+        tabsRow.addView(Ui.iconButton(this, gridMode ? "☷" : "▦", () -> {
+            gridMode = !gridMode;
+            getSharedPreferences("shelf", 0).edit().putBoolean("grid", gridMode).apply();
             show();
-        },"切换封面墙（隐藏书名）"));
-        body.addView(browseRow);Ui.gap(body,UiTokens.spacingDp(UiTokens.Spacing.MD));
-        LinearLayout selectionRow=Ui.row(this);
-        selectionRow.addView(Ui.secondaryToken(this,organizing?"完成":"选择",()->{organizing=!organizing;if(!organizing)selectedBookIds.clear();show();},"切换批量选择模式"));
-        body.addView(selectionRow);
-        if(!ALL_BOOKS.equals(folderId))breadcrumb(body);
-        HorizontalScrollView toolStrip = new HorizontalScrollView(this);
-        toolStrip.setHorizontalScrollBarEnabled(false);
-        toolStrip.setFillViewport(true);
-        LinearLayout tools=Ui.row(this);
-        tools.addView(Ui.button(this,"＋ 新建文件夹",this::createFolder,"新建文件夹"));
-        tools.addView(Ui.button(this,"漫画",()->startActivity(new Intent(this,ComicActivity.class)),"打开漫画"));
-        tools.addView(Ui.button(this,"听书",()->startActivity(new Intent(this,TtsActivity.class)),"打开听书"));
-        tools.addView(Ui.button(this,"音频",()->startActivity(new Intent(this,AudioPlayerActivity.class)),"打开音频播放器"));
-        tools.addView(Ui.button(this,"任务",()->startActivity(new Intent(this,JobsActivity.class)),"打开任务中心"));
-        toolStrip.addView(tools);
-        body.addView(toolStrip);Ui.gap(body,12);
-        if(organizing)selectionTools(body);
+        }, gridMode ? "切换为列表视图" : "切换为网格视图"));
+        body.addView(tabsRow);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.SM));
+
+        // 紧凑元信息行：计数 / 格式筛选 / 排序，点开才出现选项，不再堆成表单。
+        LinearLayout metaRow = Ui.row(this);
+        countLabel = Ui.text(this, "", 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        countLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        metaRow.addView(countLabel, Ui.weight());
+        TextView formatPick = Ui.text(this, formatFilterLabel(), 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        formatPick.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+        formatPick.setContentDescription("按格式筛选书库，当前 " + formatFilterLabel());
+        formatPick.setMinHeight(Ui.dp(this, 48));
+        formatPick.setGravity(Gravity.CENTER_VERTICAL);
+        formatPick.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("按格式筛选")
+                .setSingleChoiceItems(new String[]{"全部格式", "EPUB", "PDF", "TXT/MD", "漫画"}, formatFilter, (d, which) -> {
+                    formatFilter = which;
+                    bookPage = 0;
+                    shelfScope = libraryScope();
+                    shelfScrollY = 0;
+                    d.dismiss();
+                    show();
+                }).show());
+        metaRow.addView(formatPick);
+        TextView sortPick = Ui.text(this, new String[]{"最近导入", "书名", "最近阅读"}[Math.max(0, Math.min(2, sortOrder))],
+                12, Ui.color(this, UiTokens.Role.SECONDARY));
+        sortPick.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+        sortPick.setContentDescription("选择书籍排序方式");
+        sortPick.setMinHeight(Ui.dp(this, 48));
+        sortPick.setGravity(Gravity.CENTER_VERTICAL);
+        sortPick.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("排序")
+                .setSingleChoiceItems(new String[]{"最近导入", "书名", "最近阅读"}, sortOrder, (d, which) -> {
+                    sortOrder = which;
+                    bookPage = 0;
+                    getSharedPreferences("shelf", 0).edit().putInt("sort", which).apply();
+                    d.dismiss();
+                    show();
+                }).show());
+        metaRow.addView(sortPick);
+        Button select = Ui.linkButton(this, organizing ? "完成" : "选择", () -> {
+            organizing = !organizing;
+            if (!organizing) selectedBookIds.clear();
+            show();
+        }, "切换批量选择模式");
+        select.setTextSize(12);
+        metaRow.addView(select);
+        body.addView(metaRow);
+        Ui.gap(body, 4);
+
+        if (!ALL_BOOKS.equals(folderId)) breadcrumb(body);
+        if (organizing) selectionTools(body);
 
         LinearLayout list = Ui.column(this);
         shelfList = list;
         body.addView(list);
         renderShelf(list, false);
-        format.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
-                if(position==formatFilter)return;
-                formatFilter=position;bookPage=0;shelfScope=libraryScope();shelfScrollY=0;
-                renderShelf(list,false);
-            }
-        });
-        sorting.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
-                if(position==sortOrder)return;
-                sortOrder=position;bookPage=0;getSharedPreferences("shelf",0).edit().putInt("sort",position).apply();
-                renderShelf(list,false);
-            }
-        });
+
+        // 真实快捷入口保留在列表之后，避免首屏被工具条挤占。
+        Ui.gap(body, 12);
+        HorizontalScrollView toolStrip = new HorizontalScrollView(this);
+        toolStrip.setHorizontalScrollBarEnabled(false);
+        toolStrip.setFillViewport(true);
+        LinearLayout tools = Ui.row(this);
+        String[] toolLabels = {"＋ 新建文件夹", "漫画", "听书", "音频", "任务"};
+        Runnable[] toolActions = {
+                this::createFolder,
+                () -> startActivity(new Intent(this, ComicActivity.class)),
+                () -> startActivity(new Intent(this, TtsActivity.class)),
+                () -> startActivity(new Intent(this, AudioPlayerActivity.class)),
+                () -> startActivity(new Intent(this, JobsActivity.class))
+        };
+        String[] toolDescs = {"新建文件夹", "打开漫画", "打开听书", "打开音频播放器", "打开任务中心"};
+        for (int i = 0; i < toolLabels.length; i++) {
+            TextView chip = Ui.chip(this, toolLabels[i], false, toolActions[i], toolDescs[i]);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.rightMargin = Ui.dp(this, 8);
+            tools.addView(chip, clp);
+        }
+        if (gridMode) {
+            // 封面墙旧入口保留：网格模式下用它切换是否隐藏书名，不改列表/网格语义。
+            TextView wall = Ui.chip(this, hideBookTitles ? "显示书名" : "封面墙", hideBookTitles, () -> {
+                hideBookTitles = !hideBookTitles;
+                getSharedPreferences("shelf", 0).edit().putBoolean("hideBookTitles", hideBookTitles).apply();
+                show();
+            }, "切换封面墙：隐藏或显示封面下方书名");
+            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-2, -2);
+            wlp.rightMargin = Ui.dp(this, 8);
+            tools.addView(wall, wlp);
+        }
+        toolStrip.addView(tools);
+        body.addView(toolStrip);
+
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void afterTextChanged(Editable s) { }
@@ -597,14 +668,28 @@ public final class MainActivity extends Activity {
 
     /** v4 §6.2：导入来源面板。内置路径置顶；未安装来源不渲染灰色死入口；末项指向真实扩展边界。 */
     private void showImportSources() {
-        new AlertDialog.Builder(this).setTitle("导入到书库")
-                .setMessage(PickerImport.sourceNote(this))
-                .setItems(PickerImport.sourceItems(this), (d, which) -> {
-                    if (which == 0) pickFiles();
-                    else if (which == 1) startActivity(new Intent(this, FolderImportActivity.class));
-                })
+        LinearLayout panel = Ui.column(this);
+        panel.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("导入到书库")
+                .setView(panel)
                 .setNeutralButton("到扩展查找其他来源", (d, w) -> showExtensionSourceBoundary())
-                .show();
+                .create();
+        // 用真实两行来源替代 setItems：平台列表在部分设备不渲染，且行样式可复用 v4 分组卡。
+        LinearLayout card = Ui.groupCard(this);
+        card.addView(Ui.groupRow(this, "⇩", "选择文件", "从系统文件选择器导入单本或多本", () -> {
+            dialog.dismiss();
+            pickFiles();
+        }, "选择文件"));
+        card.addView(Ui.rule(this));
+        card.addView(Ui.groupRow(this, "⇧", "扫描文件夹", "批量导入已授权的目录", () -> {
+            dialog.dismiss();
+            startActivity(new Intent(this, FolderImportActivity.class));
+        }, "扫描文件夹"));
+        panel.addView(card);
+        Ui.gap(panel, UiTokens.spacingDp(UiTokens.Spacing.MD));
+        panel.addView(Ui.notice(this, PickerImport.sourceNote(this)));
+        dialog.show();
     }
 
     /** 次级链接只指向真实「扩展已安装/暂无来源」说明，P1-B 未就绪时不打开假市场。 */
@@ -908,8 +993,12 @@ public final class MainActivity extends Activity {
                         slot.removeAllViews();
                         if(resolved!=null&&!organizing&&bookPage==0) renderContinueCard(slot,resolved,resumeBook);
                     }
-                    // 主操作按状态迁移：有续读→继续阅读为唯一 primary，导入降 secondary；空库→导入升 primary。
-                    applyImportButtonStyle(resolved==null);
+                    // 主操作按状态迁移：有续读→继续阅读为唯一 primary，导入保持无底文字；
+                    // 只有「整个书库为空」才给导入实心强调——不能用「无续读记录」代替空库判定，
+                    // 否则 3 本书但进度不可恢复时导入会莫名变成绿色实心按钮。
+                    boolean emptyShelf = books.isEmpty() && !searching && !favoriteFilter
+                            && currentFormat == 0 && ALL_BOOKS.equals(currentFolder);
+                    applyImportButtonStyle(emptyShelf);
                     populateShelf(list, folders, books, searching, tagsOnly, filter, tags);
                     if (BuildConfig.DEBUG && request == libraryRequest) {
                         Log.d("PERF_SHELF", "request=" + request
@@ -957,17 +1046,21 @@ public final class MainActivity extends Activity {
         else summary = "本层 · " + folders.size() + " 个文件夹 / " + books.size() + " 本书";
         if (formatFilter > 0) summary += " · 已应用：" + formatFilterLabel();
         if (favoritesOnly) summary += " · 已应用：珍藏";
-        TextView status = Ui.text(this, summary, 13, Ui.color(this, UiTokens.Role.SECONDARY));
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        list.addView(status);
-        Ui.gap(list, 12);
+        if (countLabel != null) {
+            countLabel.setText(summary);
+        } else {
+            TextView status = Ui.text(this, summary, 12, Ui.color(this, UiTokens.Role.SECONDARY));
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            list.addView(status);
+            Ui.gap(list, 12);
+        }
         int totalItems = folders.size() + books.size();
         int pages = Math.max(1, (totalItems + ITEMS_PER_PAGE - 1) / ITEMS_PER_PAGE);
         bookPage = Math.max(0, Math.min(bookPage, pages - 1));
         int start = bookPage * ITEMS_PER_PAGE;
         int end = Math.min(start + ITEMS_PER_PAGE, totalItems);
         LinearLayout gridRow=null;int gridColumn=0;
-        int columns=Math.max(2,(getResources().getConfiguration().screenWidthDp-(wide()?264:32))/156);
+        int columns=Math.max(2,(getResources().getConfiguration().screenWidthDp-(wide()?264:32))/(wide()?150:112));
         for(int i=start;i<end;i++){
             if(i<folders.size()){addFolderRow(list,folders.get(i));continue;}
             BookStore.Book current=books.get(i-folders.size());visibleBooks.add(current);
@@ -1058,17 +1151,18 @@ public final class MainActivity extends Activity {
         return -1;
     }
 
-    /** 导入按钮主次迁移：有续读→次操作描边，空库→唯一实心 PRIMARY。 */
+    /** 导入按钮主次迁移：默认无底文字；仅整个书库为空时给唯一实心 PRIMARY 引导导入。 */
     private void applyImportButtonStyle(boolean primary) {
         if (importButton == null) return;
-        int bg = Ui.color(this, primary ? UiTokens.Role.ACCENT : UiTokens.Role.SURFACE);
-        int fg = Ui.color(this, primary ? UiTokens.Role.ON_ACCENT : UiTokens.Role.PRIMARY);
+        // v4-A：默认保持原型右上角「＋ 导入」的无底文字形态；只有书库为空、需要引导导入时
+        // 才临时给实心强调，仍复用 linkButton 的 48dp 命中区与 14sp 字号。
+        int fg = Ui.color(this, primary ? UiTokens.Role.ON_ACCENT : UiTokens.Role.ACCENT);
         importButton.setTextColor(fg);
-        android.graphics.drawable.GradientDrawable shape =
-                Ui.shape(bg, UiTokens.radiusDp(UiTokens.Radius.BUTTON), this);
-        if (!primary) shape.setStroke(Ui.dp(this, 1), Ui.color(this, UiTokens.Role.DIVIDER));
+        android.graphics.drawable.GradientDrawable shape = primary
+                ? Ui.shape(Ui.color(this, UiTokens.Role.ACCENT), UiTokens.radiusDp(UiTokens.Radius.BUTTON), this)
+                : null;
         importButton.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Ui.color(this, UiTokens.Role.PRIMARY) & 0x18FFFFFF),
+                android.content.res.ColorStateList.valueOf(Ui.color(this, UiTokens.Role.ACCENT) & 0x18FFFFFF),
                 shape, null));
     }
 
@@ -1076,26 +1170,49 @@ public final class MainActivity extends Activity {
      *  按钮仍走 open(book)，不改阅读页的位置恢复逻辑。 */
     private void renderContinueCard(LinearLayout slot, ResolvedContinueReading r, BookStore.Book book) {
         LinearLayout card = Ui.tokenCard(this, UiTokens.Role.ACCENT_SOFT, UiTokens.Radius.CONTINUE_CARD);
-        int pad = UiTokens.spacingDp(UiTokens.Spacing.LG);
-        card.setPadding(pad, pad, pad, pad);
-        TextView cover = Ui.text(this, book.title.substring(0, Math.min(4, book.title.length())), 14, Color.WHITE);
-        cover.setGravity(Gravity.CENTER);
-        cover.setBackground(Ui.coverShape(this, covers[Math.floorMod(book.id.hashCode(), covers.length)]));
-        card.addView(cover, new LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 84)));
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        Ui.pad(card, UiTokens.spacingDp(UiTokens.Spacing.LG));
+        // 封面占位：浅底 + 竖排衬线书名；没有真实封面图时不假装有图。
+        android.widget.FrameLayout cover = new android.widget.FrameLayout(this);
+        cover.setBackground(Ui.shape(Ui.coverTint(this, book.title), UiTokens.radiusDp(UiTokens.Radius.COVER), this));
+        cover.addView(Ui.verticalTitle(this, book.title, 15, Ui.color(this, UiTokens.Role.PRIMARY), 5),
+                new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        TextView mark = Ui.text(this, "OPENLEAF ORIGINAL", 7, Ui.color(this, UiTokens.Role.SECONDARY));
+        mark.setLetterSpacing(0.08f);
+        android.widget.FrameLayout.LayoutParams markParams = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        markParams.setMargins(Ui.dp(this, 8), 0, 0, Ui.dp(this, 8));
+        cover.addView(mark, markParams);
+        card.addView(cover, new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 136)));
         LinearLayout info = Ui.column(this);
-        info.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
-        info.addView(Ui.tokenText(this, "继续阅读", UiTokens.Typography.AUX, UiTokens.Role.PRIMARY));
-        TextView title = Ui.tokenText(this, book.title, UiTokens.Typography.GROUP_TITLE, UiTokens.Role.PRIMARY);
-        title.setMaxLines(2);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        info.addView(title);
-        info.addView(Ui.tokenText(this, r.format.name() + " · " + r.positionText,
-                UiTokens.Typography.AUX, UiTokens.Role.PRIMARY));
-        card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-        Button resume = Ui.primaryToken(this, "继续阅读", () -> open(book), "继续阅读 " + book.title);
-        card.addView(resume, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0, -2, 1);
+        infoParams.leftMargin = Ui.dp(this, 16);
+        card.addView(info, infoParams);
+        info.addView(Ui.text(this, "继续上次的阅读", 11, Ui.color(this, UiTokens.Role.SECONDARY)));
+        TextView heading = Ui.text(this, book.title, 22, Ui.color(this, UiTokens.Role.PRIMARY));
+        heading.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL));
+        heading.setMaxLines(2);
+        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(heading);
+        Ui.gap(info, 4);
+        TextView position = Ui.text(this, r.positionText, 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        position.setMaxLines(2);
+        info.addView(position);
+        Ui.gap(info, 10);
+        // 装饰性进度线：不写具体百分比，避免伪造读数。
+        LinearLayout track = Ui.row(this);
+        View done = new View(this);
+        done.setBackgroundColor(Ui.color(this, UiTokens.Role.ACCENT));
+        View rest = new View(this);
+        rest.setBackgroundColor(Ui.color(this, UiTokens.Role.DIVIDER));
+        track.addView(done, new LinearLayout.LayoutParams(0, Ui.dp(this, 2), 4));
+        track.addView(rest, new LinearLayout.LayoutParams(0, Ui.dp(this, 2), 6));
+        info.addView(track);
+        Ui.gap(info, 12);
+        Button resume = Ui.primaryToken(this, "继续阅读 →", () -> open(book), "继续阅读 " + book.title);
+        info.addView(resume, new LinearLayout.LayoutParams(-1, Ui.dp(this, 44)));
         card.setContentDescription("继续阅读 " + book.title + "，" + r.positionText);
-        slot.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        card.setOnClickListener(v -> open(book));
+        slot.addView(card);
         Ui.gap(slot, UiTokens.spacingDp(UiTokens.Spacing.LG));
     }
 
@@ -1230,30 +1347,32 @@ public final class MainActivity extends Activity {
     }
 
     private void addFolderRow(LinearLayout list, BookStore.Folder folder) {
-        LinearLayout row = Ui.row(this);
-        Ui.pad(row, 14);
-        row.setBackground(Ui.shape(Color.WHITE, 14, this));
+        LinearLayout row = Ui.tokenCard(this, UiTokens.Role.SURFACE, UiTokens.Radius.CARD);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Ui.pad(row, 12);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = Ui.dp(this, 10);
+        params.bottomMargin = Ui.dp(this, 8);
         list.addView(row, params);
-        TextView icon = Ui.text(this, "▣", 25, Ui.GREEN);
+        TextView icon = Ui.text(this, "▤", 18, Ui.color(this, UiTokens.Role.ACCENT));
         icon.setGravity(Gravity.CENTER);
-        row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 52)));
+        row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 44)));
         LinearLayout info = Ui.column(this);
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView name = Ui.title(this, folder.name, 16);
+        TextView name = Ui.text(this, folder.name, 16, Ui.color(this, UiTokens.Role.PRIMARY));
+        name.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         name.setMaxLines(2);
         info.addView(name);
-        info.addView(Ui.text(this, folder.bookCount + " 本（当前层）", 12, Ui.MUTED));
-        row.addView(Ui.text(this, "›", 22, Ui.MUTED));
+        info.addView(Ui.micro(this, folder.bookCount + " 本（当前层）"));
+        row.addView(Ui.text(this, "›", 20, Ui.color(this, UiTokens.Role.SECONDARY)));
         row.setContentDescription("打开文件夹 " + folder.name + "，" + folder.bookCount + " 本，当前层");
         row.setOnClickListener(v -> enterFolder(folder));
-        if(!BookStore.UNCLASSIFIED.equals(folder.id))row.setOnLongClickListener(v->{
-            new AlertDialog.Builder(this).setTitle(folder.name).setItems(new String[]{"重命名","删除文件夹"},(d,which)->{
-                Intent intent=new Intent(this,OrganizeBooksActivity.class).putExtra("action",which==0?"rename":"delete")
-                        .putExtra("folderId",folder.id).putExtra("folderName",folder.name);
-                startActivityForResult(intent,REQUEST_ORGANIZE);
-            }).show();return true;
+        if (!BookStore.UNCLASSIFIED.equals(folder.id)) row.setOnLongClickListener(v -> {
+            new AlertDialog.Builder(this).setTitle(folder.name).setItems(new String[]{"重命名", "删除文件夹"}, (d, which) -> {
+                Intent intent = new Intent(this, OrganizeBooksActivity.class).putExtra("action", which == 0 ? "rename" : "delete")
+                        .putExtra("folderId", folder.id).putExtra("folderName", folder.name);
+                startActivityForResult(intent, REQUEST_ORGANIZE);
+            }).show();
+            return true;
         });
     }
 
@@ -1293,40 +1412,43 @@ public final class MainActivity extends Activity {
     }
 
     private void addBookCard(LinearLayout list, BookStore.Book book, List<String> tags) {
-        LinearLayout card = Ui.row(this);
-        Ui.pad(card, 14);
-        card.setBackground(Ui.shape(Color.WHITE, 16, this));
+        LinearLayout card = Ui.tokenCard(this, UiTokens.Role.SURFACE, UiTokens.Radius.CARD);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        Ui.pad(card, 12);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = Ui.dp(this, 12);
+        params.bottomMargin = Ui.dp(this, 8);
         list.addView(card, params);
-        if(organizing){
-            CheckBox check=new CheckBox(this);check.setChecked(selectedBookIds.contains(book.id));
-            check.setContentDescription("选择书籍 "+book.title);
-            check.setOnCheckedChangeListener((button,checked)->setBookSelected(book.id,checked));
-            card.addView(check);visibleChecks.put(book.id,check);
+        if (organizing) {
+            CheckBox check = new CheckBox(this);
+            check.setChecked(selectedBookIds.contains(book.id));
+            check.setContentDescription("选择书籍 " + book.title);
+            check.setOnCheckedChangeListener((button, checked) -> setBookSelected(book.id, checked));
+            card.addView(check);
+            visibleChecks.put(book.id, check);
         }
-        TextView cover = Ui.text(this, book.title.substring(0, Math.min(8, book.title.length())), 17, Color.WHITE);
-        cover.setGravity(Gravity.CENTER);
-        Ui.pad(cover, 10);
-        cover.setBackground(Ui.shape(covers[Math.floorMod(book.id.hashCode(), covers.length)], 5, this));
-        card.addView(cover, new LinearLayout.LayoutParams(Ui.dp(this, 68), Ui.dp(this, 98)));
+        android.widget.FrameLayout coverFrame = new android.widget.FrameLayout(this);
+        coverFrame.setBackground(Ui.shape(Ui.coverTint(this, book.title), UiTokens.radiusDp(UiTokens.Radius.COVER), this));
+        coverFrame.addView(Ui.verticalTitle(this, book.title, 12, Ui.color(this, UiTokens.Role.PRIMARY), 5),
+                new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        card.addView(coverFrame, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 92)));
         LinearLayout info = Ui.column(this);
         LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0, -2, 1);
-        infoParams.leftMargin = Ui.dp(this, 16);
+        infoParams.leftMargin = Ui.dp(this, 14);
         card.addView(info, infoParams);
         LinearLayout titleLine = Ui.row(this);
-        TextView title = Ui.title(this, book.title, 17);
+        TextView title = Ui.text(this, book.title, 16, Ui.color(this, UiTokens.Role.PRIMARY));
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setMaxLines(2);
         titleLine.addView(title, Ui.weight());
         BookMetadataStore.Card meta = cardMetadata.get(book.id);
         if (meta != null && meta.favorite) {
             // 星标是装饰色，刻意不随主题变化。
-            TextView star = Ui.text(this, "★", 17, 0xFFBA7517);
+            TextView star = Ui.text(this, "★", 15, 0xFFBA7517);
             star.setContentDescription("已珍藏");
             titleLine.addView(star);
         }
         info.addView(titleLine);
-        Ui.gap(info, 8);
+        Ui.gap(info, 4);
         SharedPreferences prefs = getSharedPreferences("reader", 0);
         int progress = prefs.getInt("progress_" + book.id, 0);
         if (book.format.equals("pdf")) {
@@ -1334,73 +1456,105 @@ public final class MainActivity extends Activity {
             progress = count > 0 ? Math.round(100f * (prefs.getInt("pdf_page_" + book.id, 0) + 1) / count) : 0;
         }
         info.addView(Ui.text(this, book.format.toUpperCase(Locale.ROOT) + " · "
-                + (progress == 0 ? "尚未开始" : "已读 " + progress + "%"), 12, Ui.MUTED));
+                + (progress == 0 ? "尚未开始" : "已读 " + progress + "%"), 12, Ui.color(this, UiTokens.Role.SECONDARY)));
         int pending = ChapterUpdateChecker.pendingCount(this, book.id);
-        if (pending > 0) info.addView(Ui.text(this, "● 有 " + pending + " 章更新", 12, Ui.GREEN));
-        Ui.gap(info, 8);
-        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setProgress(progress);
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.GREEN));
-        info.addView(bar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 4)));
-        card.setContentDescription("打开 " + book.title);
-        card.setOnClickListener(v -> {if(organizing)toggleBook(book.id);else open(book);});
-        Button delete=Ui.button(this,"删除",()->openDelete(book));
-        delete.setContentDescription("删除选项 "+book.title);
-        addTagPills(info, tags, Ui.GREEN, 12);
+        if (pending > 0) info.addView(Ui.text(this, "● 有 " + pending + " 章更新", 12, Ui.color(this, UiTokens.Role.ACCENT)));
+        addTagPills(info, tags, Ui.color(this, UiTokens.Role.SECONDARY), 11);
         if (!organizing) {
             LinearLayout actions = Ui.row(this);
-            Button details = Ui.button(this, "详情", () -> startActivity(new Intent(this, BookDetailActivity.class).putExtra("bookId", book.id)));
-            details.setContentDescription("书籍详情 " + book.title);
-            actions.addView(details, Ui.weight()); actions.addView(delete, Ui.weight()); info.addView(actions);
+            actions.setGravity(Gravity.END);
+            Button details = Ui.linkButton(this, "详情", () -> startActivity(new Intent(this, BookDetailActivity.class).putExtra("bookId", book.id)), "书籍详情 " + book.title);
+            details.setTextSize(12);
+            Button delete = Ui.linkButton(this, "删除", () -> openDelete(book), "删除选项 " + book.title);
+            delete.setTextSize(12);
+            actions.addView(details);
+            actions.addView(delete);
+            info.addView(actions);
         }
-        card.setOnLongClickListener(v->{if(organizing)toggleBook(book.id);else showBookMenu(book);return true;});
+        card.setContentDescription("打开 " + book.title);
+        card.setOnClickListener(v -> { if (organizing) toggleBook(book.id); else open(book); });
+        card.setOnLongClickListener(v -> { if (organizing) toggleBook(book.id); else showBookMenu(book); return true; });
     }
 
-    private void addBookTile(LinearLayout row,BookStore.Book book,List<String> tags){
-        LinearLayout tile=Ui.column(this);Ui.pad(tile,8);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.bottomMargin=Ui.dp(this,20);row.addView(tile,lp);
-        LinearLayout cover=Ui.column(this);cover.setGravity(Gravity.CENTER);Ui.pad(cover,14);
-        int color=covers[Math.floorMod(book.id.hashCode(),covers.length)];cover.setBackground(Ui.shape(color,5,this));cover.setElevation(Ui.dp(this,3));
-        TextView mark=Ui.text(this,"OPENLEAF  /  青简",9,0xBBFFFFFF);mark.setLetterSpacing(.12f);cover.addView(mark);Ui.gap(cover,22);
-        TextView name=Ui.title(this,book.title,18);name.setTextColor(Color.WHITE);name.setGravity(Gravity.CENTER);name.setMaxLines(4);name.setEllipsize(android.text.TextUtils.TruncateAt.END);cover.addView(name,new LinearLayout.LayoutParams(-1,0,1));
-        BookMetadataStore.Card metadata=cardMetadata.get(book.id);
-        TextView format=Ui.text(this,(metadata!=null&&metadata.favorite?"★ ":"")+book.format.toUpperCase(Locale.ROOT),10,0xBBFFFFFF);format.setGravity(Gravity.CENTER);cover.addView(format);
-        android.widget.FrameLayout coverFrame=new android.widget.FrameLayout(this);coverFrame.setContentDescription("打开 "+book.title);coverFrame.addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        boolean hasCover=metadata!=null&&!metadata.coverName.isEmpty();
-        if(hasCover&&coverDecodesThisPage<4){
+    private void addBookTile(LinearLayout row, BookStore.Book book, List<String> tags) {
+        LinearLayout tile = Ui.column(this);
+        Ui.pad(tile, 4);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.bottomMargin = Ui.dp(this, 14);
+        row.addView(tile, lp);
+        android.widget.FrameLayout coverFrame = new android.widget.FrameLayout(this);
+        coverFrame.setBackground(Ui.shape(Ui.coverTint(this, book.title), UiTokens.radiusDp(UiTokens.Radius.COVER), this));
+        // 竖排书名限制在封面内并给底部角标留白：长标题不再压到 OPENLEAF ORIGINAL 上。
+        android.widget.FrameLayout.LayoutParams titleParams =
+                new android.widget.FrameLayout.LayoutParams(-1, -1, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        titleParams.setMargins(Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 28));
+        coverFrame.addView(Ui.verticalTitle(this, book.title, 16, Ui.color(this, UiTokens.Role.PRIMARY), 5),
+                titleParams);
+        TextView mark = Ui.text(this, "OPENLEAF ORIGINAL", 7, 0xFF6B7A6E);
+        mark.setLetterSpacing(0.08f);
+        android.widget.FrameLayout.LayoutParams markParams = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        markParams.setMargins(Ui.dp(this, 8), 0, 0, Ui.dp(this, 8));
+        coverFrame.addView(mark, markParams);
+        BookMetadataStore.Card metadata = cardMetadata.get(book.id);
+        boolean hasCover = metadata != null && !metadata.coverName.isEmpty();
+        if (hasCover && coverDecodesThisPage < 4) {
             coverDecodesThisPage++;
-            final String coverName=metadata.coverName;
-            // 只在确有封面要解码时创建占位；无封面的书回到 0.63 基线，零新增 View。
-            final TextView placeholder=Ui.text(this,"无封面",11,Ui.MUTED);placeholder.setBackgroundColor(Ui.PANEL);
-            placeholder.setPadding(Ui.dp(this,8),Ui.dp(this,4),Ui.dp(this,8),Ui.dp(this,4));placeholder.setGravity(Gravity.CENTER);
-            coverFrame.addView(placeholder,new android.widget.FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
-            android.widget.ImageView image=new android.widget.ImageView(this);image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            image.setContentDescription(book.title+" 封面");image.setImageBitmap(null);
-            coverFrame.addView(image,new android.widget.FrameLayout.LayoutParams(-1,-1));
-            long request=libraryRequest;worker.execute(()->{try{
-                android.graphics.Bitmap bitmap=CoverCache.preview(this,coverName,420);
-                runOnUiThread(()->{if(!isDestroyed()&&request==libraryRequest&&bitmap!=null){
-                    image.setImageBitmap(bitmap);placeholder.setVisibility(View.GONE);
-                }});
-            }catch(Exception ignored){}});
+            final String coverName = metadata.coverName;
+            android.widget.ImageView image = new android.widget.ImageView(this);
+            image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            image.setContentDescription(book.title + " 封面");
+            coverFrame.addView(image, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            long request = libraryRequest;
+            worker.execute(() -> {
+                try {
+                    android.graphics.Bitmap bitmap = CoverCache.preview(this, coverName, 420);
+                    runOnUiThread(() -> {
+                        if (!isDestroyed() && request == libraryRequest && bitmap != null) image.setImageBitmap(bitmap);
+                    });
+                } catch (Exception ignored) { }
+            });
         }
-        boolean wall=hideBookTitles&&!organizing&&gridMode; // 封面墙：只留封面，不改变长按/点击/批量选择语义
-        cover.setContentDescription("打开 "+book.title);
-        tile.addView(coverFrame,new LinearLayout.LayoutParams(-1,Ui.dp(this,wall?240:184)));coverFrame.setOnClickListener(v->{if(organizing)toggleBook(book.id);else open(book);});
-        if(!wall){
-            Ui.gap(tile,10);
-            TextView title=Ui.title(this,book.title,14);title.setSingleLine();title.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(title);
-            if(metadata!=null&&!metadata.author.isEmpty()){TextView author=Ui.text(this,metadata.author,11,Ui.MUTED);author.setSingleLine();author.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(author);}
-            SharedPreferences reading=getSharedPreferences("reader",0);int progress=reading.getInt("progress_"+book.id,0);
-            if(book.format.equals("pdf")){int count=reading.getInt("pdf_count_"+book.id,0);progress=count>0?Math.round(100f*(reading.getInt("pdf_page_"+book.id,0)+1)/count):0;}
-            tile.addView(Ui.text(this,progress>0?"已读 "+progress+"%":"尚未开始阅读",11,Ui.MUTED));
+        boolean wall = hideBookTitles && !organizing && gridMode; // 封面墙：只留封面，不改变长按/点击/批量选择语义
+        coverFrame.setContentDescription("打开 " + book.title);
+        tile.addView(coverFrame, new LinearLayout.LayoutParams(-1, Ui.dp(this, wall ? 208 : 150)));
+        coverFrame.setOnClickListener(v -> { if (organizing) toggleBook(book.id); else open(book); });
+        if (!wall) {
+            Ui.gap(tile, 6);
+            TextView title = Ui.text(this, book.title, 14, Ui.color(this, UiTokens.Role.PRIMARY));
+            title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            title.setSingleLine();
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tile.addView(title);
+            if (metadata != null && !metadata.author.isEmpty()) {
+                TextView author = Ui.text(this, metadata.author, 11, Ui.color(this, UiTokens.Role.SECONDARY));
+                author.setSingleLine();
+                author.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tile.addView(author);
+            }
+            SharedPreferences reading = getSharedPreferences("reader", 0);
+            int progress = reading.getInt("progress_" + book.id, 0);
+            if (book.format.equals("pdf")) {
+                int count = reading.getInt("pdf_count_" + book.id, 0);
+                progress = count > 0 ? Math.round(100f * (reading.getInt("pdf_page_" + book.id, 0) + 1) / count) : 0;
+            }
+            tile.addView(Ui.micro(this, progress > 0 ? "已读 " + progress + "%"
+                    : book.format.toUpperCase(Locale.ROOT) + " · 未读"));
             int pending = ChapterUpdateChecker.pendingCount(this, book.id);
-            if(pending>0) tile.addView(Ui.text(this,"● 有 "+pending+" 章更新",11,Ui.GREEN));
-            addTagPills(tile, tags, Ui.MUTED, 11);
+            if (pending > 0) tile.addView(Ui.text(this, "● 有 " + pending + " 章更新", 11, Ui.color(this, UiTokens.Role.ACCENT)));
+            addTagPills(tile, tags, Ui.color(this, UiTokens.Role.SECONDARY), 11);
         }
-        if(organizing){CheckBox check=new CheckBox(this);check.setText("选择");check.setChecked(selectedBookIds.contains(book.id));check.setContentDescription("选择书籍 "+book.title);check.setOnCheckedChangeListener((v,checked)->setBookSelected(book.id,checked));tile.addView(check);visibleChecks.put(book.id,check);}
-        else if(!wall){Button details=Ui.button(this,"详情  ·  书评",()->startActivity(new Intent(this,BookDetailActivity.class).putExtra("bookId",book.id)));details.setContentDescription("书籍详情 "+book.title);tile.addView(details,new LinearLayout.LayoutParams(-1,Ui.dp(this,40)));}
-        tile.setContentDescription("打开 "+book.title);tile.setOnClickListener(v->{if(organizing)toggleBook(book.id);else open(book);});cover.setOnClickListener(v->{if(organizing)toggleBook(book.id);else open(book);});
-        tile.setOnLongClickListener(v->{showBookMenu(book);return true;});
+        if (organizing) {
+            CheckBox check = new CheckBox(this);
+            check.setText("选择");
+            check.setChecked(selectedBookIds.contains(book.id));
+            check.setContentDescription("选择书籍 " + book.title);
+            check.setOnCheckedChangeListener((v, checked) -> setBookSelected(book.id, checked));
+            tile.addView(check);
+            visibleChecks.put(book.id, check);
+        }
+        tile.setContentDescription("打开 " + book.title);
+        tile.setOnClickListener(v -> { if (organizing) toggleBook(book.id); else open(book); });
+        tile.setOnLongClickListener(v -> { showBookMenu(book); return true; });
     }
 
     /** 书卡长按菜单：在线书多一项「检查更新」，兑现书源页那句「可在书架中检查更新」。 */
@@ -1817,40 +1971,72 @@ public final class MainActivity extends Activity {
 
     private void network() {
         LinearLayout body = content();
-        Button onlineSearch=Ui.primary(this, "在线搜书 · Legado 书源", () ->
-                startActivity(new Intent(this, LegadoActivity.class)));
-        onlineSearch.setContentDescription("在线搜书");
-        body.addView(onlineSearch);
+        LinearLayout titleRow = Ui.row(this);
+        titleRow.setGravity(Gravity.BOTTOM);
+        titleRow.addView(Ui.hero(this, "媒体"), Ui.weight());
+        body.addView(titleRow);
+        body.addView(Ui.subtitle(this, "声音、漫画与来源，都在这里。"));
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
+
+        // 本地内容入口为主：每个入口都打开真实的内置能力，不做来源聚合假象。
+        body.addView(Ui.sectionTitle(this, "本地内容"));
         Ui.gap(body, 8);
-        body.addView(Ui.button(this, "OPDS 目录 / 漫画源 / 音乐源", () ->
-                startActivity(new Intent(this, CatalogActivity.class)),"浏览 OPDS 目录与媒体源"));
-        body.addView(Ui.button(this, "本地文件 / 音频播放", () ->
-                startActivity(new Intent(this, LocalFilesActivity.class)),"浏览本地文件与音频播放"));
-        Ui.gap(body, 12);
-        body.addView(Ui.text(this, "READ THE WEB", 12, Ui.GREEN));
-        Ui.gap(body, 12);
-        body.addView(Ui.title(this, "沿着好奇心，继续读。", 25));
-        Ui.gap(body, 12);
-        body.addView(Ui.text(this, "输入 HTTPS 网址阅读静态网页。首版关闭 JavaScript，部分动态网站和登录页面无法使用。", 15, Ui.MUTED));
-        Ui.gap(body, 20);
+        LinearLayout localCard = Ui.groupCard(this);
+        localCard.addView(Ui.groupRow(this, "♫", "听书", "当前章节或选中文字，交给系统朗读", () -> startActivity(new Intent(this, TtsActivity.class)), "打开听书"));
+        localCard.addView(Ui.rule(this));
+        localCard.addView(Ui.groupRow(this, "▶", "音频", "本地音频播放与播放列表", () -> startActivity(new Intent(this, AudioPlayerActivity.class)), "打开音频播放器"));
+        localCard.addView(Ui.rule(this));
+        localCard.addView(Ui.groupRow(this, "▣", "漫画", "CBZ / CBR 与图片目录", () -> startActivity(new Intent(this, ComicActivity.class)), "打开漫画阅读器"));
+        localCard.addView(Ui.rule(this));
+        localCard.addView(Ui.groupRow(this, "⇧", "本地文件", "从系统文件选择器导入", () -> startActivity(new Intent(this, LocalFilesActivity.class)), "浏览本地文件"));
+        body.addView(localCard);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
+
+        // 来源为次：只列真实存在的来源入口与边界。
+        body.addView(Ui.sectionTitle(this, "内容来源"));
+        Ui.gap(body, 8);
+        LinearLayout sourceCard = Ui.groupCard(this);
+        sourceCard.addView(Ui.groupRow(this, "⌘", "OPDS 目录 / 漫画源 / 音乐源", "导入 JSON 源，仅静态 HTTPS", () -> startActivity(new Intent(this, CatalogActivity.class)), "浏览 OPDS 目录与媒体源"));
+        sourceCard.addView(Ui.rule(this));
+        sourceCard.addView(Ui.groupRow(this, "≡", "Legado 书源", "导入书源，只在打开时联网", () -> startActivity(new Intent(this, LegadoActivity.class)), "在线搜书"));
+        body.addView(sourceCard);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
+
+        body.addView(Ui.sectionTitle(this, "网页"));
+        Ui.gap(body, 8);
+        body.addView(Ui.subtitle(this, "输入 HTTPS 网址阅读静态网页。首版关闭 JavaScript，部分动态网站和登录页面无法使用。"));
+        Ui.gap(body, 10);
+        LinearLayout urlRow = Ui.row(this);
+        urlRow.setBackground(Ui.pill(this, Ui.color(this, UiTokens.Role.SOFT)));
+        urlRow.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 6), 0);
         EditText url = new EditText(this);
         url.setHint("https://example.org/article");
         url.setSingleLine(true);
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         url.setContentDescription("输入 HTTPS 网页地址");
-        body.addView(url);
-        body.addView(Ui.button(this, "打开网页", () -> openUrl(url.getText().toString()),"打开输入的网页"));
-        Ui.gap(body, 24);
-        body.addView(Ui.title(this, "网页收藏", 18));
-        Ui.gap(body, 10);
+        url.setBackground(null);
+        url.setPadding(0, 0, 0, 0);
+        url.setTextSize(14);
+        url.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
+        url.setHintTextColor(Ui.color(this, UiTokens.Role.SECONDARY));
+        urlRow.addView(url, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1));
+        urlRow.addView(Ui.linkButton(this, "打开", () -> openUrl(url.getText().toString()), "打开输入的网页"));
+        body.addView(urlRow);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
+
+        body.addView(Ui.sectionTitle(this, "网页收藏"));
+        Ui.gap(body, 8);
         try {
             org.json.JSONArray bookmarks = new org.json.JSONArray(getSharedPreferences("web", 0)
                     .getString("bookmarks", "[]"));
-            if (bookmarks.length() == 0) body.addView(Ui.text(this, "打开网页后，点“收藏”保存在这里。", 14, Ui.MUTED));
+            if (bookmarks.length() == 0) body.addView(Ui.micro(this, "打开网页后，点“收藏”保存在这里。"));
             for (int i = 0; i < bookmarks.length(); i++) {
                 String address = bookmarks.getString(i);
-                Button item = Ui.button(this, address, () -> openUrl(address),"打开网页收藏 "+address);
+                Button item = Ui.linkButton(this, address, () -> openUrl(address), "打开网页收藏 " + address);
                 item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                item.setSingleLine(true);
+                item.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                item.setMaxLines(1);
                 item.setOnLongClickListener(v -> {
                     new AlertDialog.Builder(this).setTitle("移除此收藏？").setMessage(address)
                             .setNegativeButton("取消", null).setPositiveButton("移除", (d, w) -> {
@@ -1884,49 +2070,64 @@ public final class MainActivity extends Activity {
 
     private void about() {
         LinearLayout body = content();
-        body.addView(Ui.tokenText(this,"我的",UiTokens.Typography.PAGE_TITLE,UiTokens.Role.PRIMARY));
-        Ui.gap(body,UiTokens.spacingDp(UiTokens.Spacing.LG));
+        LinearLayout titleRow = Ui.row(this);
+        titleRow.setGravity(Gravity.BOTTOM);
+        titleRow.addView(Ui.hero(this, "我的"), Ui.weight());
+        body.addView(titleRow);
+        body.addView(Ui.subtitle(this, "阅读、文件与自己的偏好。"));
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
 
         // 阅读与记录：旧「想法」「记录」外开入口迁入，原内容与编辑态不变。
-        body.addView(Ui.text(this,"阅读与记录",18,Ui.color(this,UiTokens.Role.PRIMARY)));
-        Ui.gap(body,6);
-        body.addView(Ui.button(this,"想法",()->startActivity(new Intent(this,IdeasActivity.class)),"打开想法（阅读与记录）"));
-        body.addView(Ui.button(this,"阅读记录",()->startActivity(new Intent(this,StatsActivity.class)),"查看阅读记录（阅读与记录）"));
-        Ui.gap(body,16);
+        body.addView(Ui.sectionTitle(this, "阅读与记录"));
+        Ui.gap(body, 8);
+        LinearLayout readCard = Ui.groupCard(this);
+        readCard.addView(Ui.groupRow(this, "✎", "想法", "摘录与随记", () -> startActivity(new Intent(this, IdeasActivity.class)), "打开想法（阅读与记录）"));
+        readCard.addView(Ui.rule(this));
+        readCard.addView(Ui.groupRow(this, "▤", "阅读记录", "时长与趋势", () -> startActivity(new Intent(this, StatsActivity.class)), "查看阅读记录（阅读与记录）"));
+        body.addView(readCard);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
 
         // 文件与任务：备份恢复与任务中心按任务归位。
-        body.addView(Ui.text(this,"文件与任务",18,Ui.color(this,UiTokens.Role.PRIMARY)));
-        Ui.gap(body,6);
-        body.addView(Ui.button(this,"书库备份与恢复",()->startActivity(new Intent(this,BackupActivity.class)),"备份与恢复书库"));
-        body.addView(Ui.button(this,"任务中心",()->startActivity(new Intent(this,JobsActivity.class)),"查看导入与下载任务"));
-        Ui.gap(body,16);
+        body.addView(Ui.sectionTitle(this, "文件与任务"));
+        Ui.gap(body, 8);
+        LinearLayout fileCard = Ui.groupCard(this);
+        fileCard.addView(Ui.groupRow(this, "⇩", "书库备份与恢复", "带校验的 .zip 备份", () -> startActivity(new Intent(this, BackupActivity.class)), "备份与恢复书库"));
+        fileCard.addView(Ui.rule(this));
+        fileCard.addView(Ui.groupRow(this, "↻", "任务中心", "导入与下载任务", () -> startActivity(new Intent(this, JobsActivity.class)), "查看导入与下载任务"));
+        body.addView(fileCard);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
 
         // 数据与设置：关于文本/版本/许可证留我的；旧「应用插件」转向「扩展」一级目的地。
-        body.addView(Ui.text(this,"数据与设置",18,Ui.color(this,UiTokens.Role.PRIMARY)));
-        Ui.gap(body,6);
+        body.addView(Ui.sectionTitle(this, "数据与设置"));
+        Ui.gap(body, 8);
+        LinearLayout settingsCard = Ui.groupCard(this);
         // DIR-03：方向是真实用户偏好，入口落在「我的 → 数据与设置」，与 reader/theme 正交。
-        body.addView(Ui.button(this,"外观与阅读偏好",this::showDirectionSettings,
+        settingsCard.addView(Ui.groupRow(this, "◐", "外观与阅读偏好", "三个外观方向，与阅读主题无关", this::showDirectionSettings,
                 "选择外观方向：安静书房、效率工具或内容画廊；只改界面外观，不影响阅读主题"));
-        Ui.gap(body,6);
-        body.addView(Ui.button(this,"应用插件与扩展",()->{tab=NavDestination.EXTENSIONS.id();show();},"打开扩展（原应用插件入口）"));
-        body.addView(Ui.button(this,"第三方许可与声明",this::showThirdPartyLicenses,"查看第三方许可与声明"));
-        Ui.gap(body,20);
+        settingsCard.addView(Ui.rule(this));
+        settingsCard.addView(Ui.groupRow(this, "✧", "应用插件与扩展", "本地 JSON 插件", () -> { tab = NavDestination.EXTENSIONS.id(); show(); }, "打开扩展（原应用插件入口）"));
+        settingsCard.addView(Ui.rule(this));
+        settingsCard.addView(Ui.groupRow(this, "ℹ", "第三方许可与声明", "MIT License", this::showThirdPartyLicenses, "查看第三方许可与声明"));
+        body.addView(settingsCard);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XXL));
 
         // 关于文本（版本/许可证/边界）原样保留，仅把备份入口路径表述更新为「我的」。
-        body.addView(Ui.text(this,"OPEN SOURCE · OFFLINE FIRST",12,Ui.color(this,UiTokens.Role.SECONDARY)));
-        Ui.gap(body,16);
-        body.addView(Ui.text(this,"青简 OpenLeaf",30,Ui.color(this,UiTokens.Role.PRIMARY)));
-        Ui.gap(body,6);
+        body.addView(Ui.text(this, "OPEN SOURCE · OFFLINE FIRST", 11, Ui.color(this, UiTokens.Role.SECONDARY)));
+        Ui.gap(body, 12);
+        TextView brand = Ui.text(this, "青简 OpenLeaf", 30, Ui.color(this, UiTokens.Role.PRIMARY));
+        brand.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL));
+        body.addView(brand);
+        Ui.gap(body, 6);
         String buildLabel = "开发版";
         try {
             String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             if (version != null && !version.isEmpty()) buildLabel = version + "  /  " + buildLabel;
         } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
-        body.addView(Ui.text(this, buildLabel, 14, Ui.color(this,UiTokens.Role.SECONDARY)));
-        Ui.gap(body,16);
-        Ui.gap(body,24);
-        body.addView(Ui.text(this,"让每一本书，都有安静的一页。",20,Ui.color(this,UiTokens.Role.SECONDARY)));
-        Ui.gap(body,24);
+        body.addView(Ui.text(this, buildLabel, 14, Ui.color(this, UiTokens.Role.SECONDARY)));
+        Ui.gap(body, 16);
+        Ui.gap(body, 24);
+        body.addView(Ui.text(this, "让每一本书，都有安静的一页。", 20, Ui.color(this, UiTokens.Role.SECONDARY)));
+        Ui.gap(body, 24);
         body.addView(Ui.text(this,
                 "本地优先\n普通书籍通过系统授权直接读取原文件。阅读进度、标签和收藏保存在本机应用目录。"
                 + "\n\n来源归档\n扫描文件夹导入的书按原目录层级浏览；单文件导入在未分类。重新扫描原目录，可为已导入书籍补充归档。全局搜索和全部书籍包含所有藏书；详情勾选「珍藏」后可在本页按「★ 珍藏」筛选。"
@@ -1940,7 +2141,7 @@ public final class MainActivity extends Activity {
                 + "\n书源规则变化时可一键重新解析目录（保留进度与已缓存章节）；下载支持可验证时的断点续传，标识不符则明确重下；任务中心可重试失败项。"
                 + "\n仅在主动打开网址或书源时联网。"
                 + "\n\n无障碍\n支持系统大字体；音量键翻页仅在阅读内容聚焦时生效，控件聚焦时交给系统。"
-                + "\n\n开源许可\nMIT License。完整源代码、构建方式与已知限制见项目 README。", 15, Ui.color(this,UiTokens.Role.SECONDARY)));
+                + "\n\n开源许可\nMIT License。完整源代码、构建方式与已知限制见项目 README。", 15, Ui.color(this, UiTokens.Role.SECONDARY)));
     }
 
     /**

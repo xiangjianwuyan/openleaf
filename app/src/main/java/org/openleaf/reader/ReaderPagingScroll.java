@@ -16,16 +16,27 @@ import org.openleaf.reader.core.PageMotionPolicy;
 final class ReaderPagingScroll extends ScrollView {
     interface Turns { boolean turn(int direction); }
 
+    /** 短按分区：yFraction 为按下点在视口内的比例（0 顶、1 底）。 */
+    interface Taps {
+        void tap(float yFraction);
+
+        /** 滚动模式已经到顶/到底还继续朝该方向滑：direction 1 向下、-1 向上。 */
+        default void edge(int direction) { }
+    }
+
     private final float slop;
     private final float swipeDistance;
     private final Turns turns;
-    private boolean paged, selection, swiping, multi, previous, next;
+    private final Taps taps;
+    private boolean paged, selection, swiping, multi, moved, previous, next;
     private float downX, downY;
+    private long downTime;
     private int pageBottom = -1;
 
-    ReaderPagingScroll(Context context, Turns turns) {
+    ReaderPagingScroll(Context context, Turns turns, Taps taps) {
         super(context);
         this.turns = turns;
+        this.taps = taps;
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         swipeDistance = 48f * context.getResources().getDisplayMetrics().density;
     }
@@ -100,24 +111,46 @@ final class ReaderPagingScroll extends ScrollView {
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (!paged) return super.dispatchTouchEvent(event);
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             downX = event.getX();
             downY = event.getY();
+            downTime = event.getEventTime();
             swiping = false;
             multi = false;
+            moved = false;
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             multi = true;
-        } else if (action == MotionEvent.ACTION_MOVE && !swiping && !multi && !selection
-                && event.getEventTime() - event.getDownTime() < ViewConfiguration.getLongPressTimeout()) {
+        }
+        if (!paged) {
+            // 滚动模式：短按分区翻屏/切换工具条；到顶到底继续滑则接上一章/下一章，
+            // 长按仍交给 TextView 选词标注。
+            if (action == MotionEvent.ACTION_UP && !multi && !selection) {
+                float dy = event.getY() - downY;
+                boolean shortTap = event.getEventTime() - downTime < ViewConfiguration.getLongPressTimeout()
+                        && Math.abs(event.getX() - downX) < slop && Math.abs(dy) < slop;
+                if (shortTap) {
+                    if (taps != null) taps.tap(event.getY() / Math.max(1f, getHeight()));
+                } else if (Math.abs(dy) > slop * 3 && taps != null) {
+                    if (dy < 0 && !canScrollVertically(1)) taps.edge(1);
+                    else if (dy > 0 && !canScrollVertically(-1)) taps.edge(-1);
+                }
+            }
+            return super.dispatchTouchEvent(event);
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
             float dx = Math.abs(event.getX() - downX);
-            if (dx > slop * 2 && dx > Math.abs(event.getY() - downY) * 1.5f) {
-                MotionEvent cancel = MotionEvent.obtain(event);
-                cancel.setAction(MotionEvent.ACTION_CANCEL);
-                super.dispatchTouchEvent(cancel);
-                cancel.recycle();
-                swiping = true;
+            float dy = Math.abs(event.getY() - downY);
+            if (dx > slop || dy > slop) moved = true;
+            if (!swiping && !multi && !selection
+                    && event.getEventTime() - downTime < ViewConfiguration.getLongPressTimeout()) {
+                if (dx > slop * 2 && dx > dy * 1.5f) {
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    swiping = true;
+                }
             }
         }
         if (swiping) {
@@ -129,8 +162,17 @@ final class ReaderPagingScroll extends ScrollView {
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) swiping = false;
             return true;
         }
-        // Do not deliver taps to lines deliberately clipped off the current page.
-        if (action == MotionEvent.ACTION_DOWN && pageBottom >= 0 && event.getY() > pageBottom) return true;
+        if (action == MotionEvent.ACTION_UP && !multi && !selection && !moved
+                && event.getEventTime() - downTime < ViewConfiguration.getLongPressTimeout()) {
+            // 短按交给阅读页做分区翻页；先给子视图发 CANCEL，避免它把这次点击当成选词/链接点击。
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            if (taps != null) taps.tap(event.getY() / Math.max(1f, getHeight()));
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) swiping = false;
         return super.dispatchTouchEvent(event) || action == MotionEvent.ACTION_DOWN;
     }
 

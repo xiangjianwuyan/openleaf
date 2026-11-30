@@ -26,37 +26,44 @@ final class ExtensionScreen {
 
     /** 把两个真实分区渲染进「扩展」一级页的内容容器。 */
     static void render(Activity a, LinearLayout body) {
-        body.addView(Ui.tokenText(a, "扩展", UiTokens.Typography.PAGE_TITLE, UiTokens.Role.PRIMARY));
-        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.LG));
-        showDiscoverBoundary(a, body);
+        // v4-A 页首：与书库/媒体/我的使用同一套衬线标题 + 副标题 + 右上真实入口。
+        LinearLayout titleRow = Ui.row(a);
+        titleRow.setGravity(android.view.Gravity.BOTTOM);
+        titleRow.addView(Ui.hero(a, "扩展"), Ui.weight());
+        titleRow.addView(Ui.iconButton(a, "⚙", () -> a.startActivity(new Intent(a, PluginActivity.class)),
+                "打开插件管理与安装入口"));
+        body.addView(titleRow);
+        body.addView(Ui.subtitle(a, "按需添加，让本地能力更合你的习惯。"));
         Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.LG));
         showInstalled(a, body);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
+        showDiscoverBoundary(a, body);
     }
 
     /** 发现：只有真实边界文案与真实来源入口；无在线市场、无虚构插件、无假权限勾选。 */
     static void showDiscoverBoundary(Activity a, LinearLayout body) {
-        body.addView(Ui.text(a, "发现", 18, Ui.color(a, UiTokens.Role.PRIMARY)));
-        Ui.gap(body, 6);
-        body.addView(Ui.text(a,
-                "当前内置目录 / 本地 JSON，无在线市场；暂无可在线发现的扩展来源。"
-                        + "本地导入、阅读、播放与数据设置均可正常使用。",
-                14, Ui.color(a, UiTokens.Role.SECONDARY)));
+        body.addView(Ui.sectionTitle(a, "发现"));
         Ui.gap(body, 8);
-        body.addView(Ui.secondaryToken(a, "插件源：内置目录 / 本地 JSON",
+        // 真实边界声明：不复制原型里的虚构插件与「有更新」假状态。
+        body.addView(Ui.notice(a,
+                "当前只有内置目录与本地 JSON 两种来源，没有在线市场，也没有可在线发现的扩展。"));
+        Ui.gap(body, 10);
+        LinearLayout card = Ui.groupCard(a);
+        card.addView(Ui.groupRow(a, "⌘", "插件源", "内置目录 / 本地 JSON，安装后默认禁用",
                 () -> a.startActivity(new Intent(a, PluginActivity.class)),
                 "打开真实插件源面板：内置目录或本地 JSON；查看用途和访问范围后确认安装"));
+        body.addView(card);
     }
 
     /** 已安装：逐条复用 PluginScreen 视图构建真实清单，详情含用途/开发者/访问范围/容量边界。 */
     static void showInstalled(Activity a, LinearLayout body) {
-        body.addView(Ui.text(a, "已安装", 18, Ui.color(a, UiTokens.Role.PRIMARY)));
+        body.addView(Ui.sectionTitle(a, "已安装"));
         Ui.gap(body, 6);
         try {
             List<PluginStore.Installed> entries = new PluginStore(a).list();
             int enabled = 0;
             for (PluginStore.Installed entry : entries) if (entry.enabled) enabled++;
-            body.addView(Ui.text(a, entries.size() + " 个已安装 · " + enabled + " 个已启用", 13,
-                    Ui.color(a, UiTokens.Role.SECONDARY)));
+            body.addView(Ui.micro(a, entries.size() + " 个已安装 · " + enabled + " 个已启用"));
             if (entries.isEmpty()) {
                 Ui.gap(body, 12);
                 LinearLayout empty = PluginScreen.card(a, PluginScreen.SOFT);
@@ -82,9 +89,9 @@ final class ExtensionScreen {
 
     /** 单条已安装卡片：状态与来源真实，详情文案全部来自 PluginScreen 单一真源。 */
     private static void installedCard(Activity a, LinearLayout body, PluginStore.Installed entry) {
-        Ui.gap(body, 12);
+        Ui.gap(body, 10);
         LinearLayout card = PluginScreen.card(a, PluginScreen.SURFACE);
-        card.addView(PluginScreen.heading(a, entry.manifest.name, 18));
+        card.addView(PluginScreen.heading(a, entry.manifest.name, 17));
         Ui.gap(card, 4);
         card.addView(PluginScreen.state(a,
                 entry.source.label + " · " + (entry.enabled ? "已启用" : "已禁用"), entry.enabled));
@@ -94,9 +101,9 @@ final class ExtensionScreen {
         card.addView(PluginScreen.text(a, "开发者：" + PluginScreen.developer(entry.source), 13, PluginScreen.MUTED));
         card.addView(PluginScreen.text(a, "ID：" + entry.manifest.id, 13, PluginScreen.MUTED));
         body.addView(card);
-        Ui.gap(body, 8);
+        Ui.gap(body, 6);
         body.addView(PluginScreen.accessCard(a));
-        Ui.gap(body, 8);
+        Ui.gap(body, 6);
         body.addView(PluginScreen.boundaryCard(a));
     }
 }

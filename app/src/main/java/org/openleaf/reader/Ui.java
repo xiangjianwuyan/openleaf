@@ -111,4 +111,215 @@ final class Ui {
 
     /** v4 危险实心按钮前景：A/B 白、C 深。 */
     static int onStatus(Context c){return UiTokens.onStatus(UiPrefs.direction(c));}
+
+    // ---- v4-A 视觉层：原型 A「安静书房」的排版/容器工具；全部为追加，未改上方任何签名 ----
+
+    /** 页首衬线大标题：28sp serif，PRIMARY 墨色；行距与前后由调用方控制。 */
+    static TextView hero(Context c,String text){
+        TextView v=tokenText(c,text,UiTokens.Typography.HERO,UiTokens.Role.PRIMARY);
+        v.setLetterSpacing(0.02f);v.setIncludeFontPadding(false);return v;
+    }
+
+    /** 页首副标题：12sp SECONDARY，带 3dp 行距。 */
+    static TextView subtitle(Context c,String text){
+        TextView v=tokenText(c,text,UiTokens.Typography.TAB_LABEL,UiTokens.Role.SECONDARY);
+        v.setLineSpacing(dp(c,3),1f);return v;
+    }
+
+    /** 元信息：11sp SECONDARY（计数、封面下方状态行）。 */
+    static TextView micro(Context c,String text){
+        return tokenText(c,text,UiTokens.Typography.MICRO,UiTokens.Role.SECONDARY);
+    }
+
+    /** 分组标题 18sp。 */
+    static TextView sectionTitle(Context c,String text){
+        return tokenText(c,text,UiTokens.Typography.GROUP_TITLE,UiTokens.Role.PRIMARY);
+    }
+
+    /** 无底色的文字动作（右上角「＋ 导入」）：ACCENT 字、48dp 命中区、无描边。 */
+    static Button linkButton(Context c,String label,Runnable onClick,String desc){
+        Button b=new Button(c);b.setText(label);b.setTextSize(14);b.setTextColor(color(c,UiTokens.Role.ACCENT));
+        b.setAllCaps(false);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(color(c,UiTokens.Role.ACCENT)&0x18FFFFFF),null,null));
+        b.setStateListAnimator(null);b.setElevation(0);b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));
+        b.setMinWidth(dp(c,48));b.setMinimumWidth(dp(c,48));b.setPadding(dp(c,10),0,dp(c,10),0);
+        b.setOnClickListener(v->onClick.run());if(desc!=null)b.setContentDescription(desc);return b;
+    }
+
+    /** 胶囊底：原型搜索框/筛选 chip 使用固定 22dp 圆角。 */
+    static GradientDrawable pill(Context c,int color){return shape(color,22,c);}
+
+    /** 图标按钮：22sp 字形 + 48dp 命中区，无底色（返回/清除/更多）。 */
+    static Button iconButton(Context c,String glyph,Runnable onClick,String desc){
+        Button b=new Button(c);b.setText(glyph);b.setTextSize(20);b.setTextColor(color(c,UiTokens.Role.PRIMARY));
+        b.setAllCaps(false);
+        android.graphics.drawable.ShapeDrawable halo=new android.graphics.drawable.ShapeDrawable(
+                new android.graphics.drawable.shapes.OvalShape());
+        halo.getPaint().setColor(Color.WHITE);
+        b.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(color(c,UiTokens.Role.PRIMARY)&0x14FFFFFF),null,halo));
+        b.setStateListAnimator(null);b.setElevation(0);b.setMinWidth(dp(c,48));b.setMinimumWidth(dp(c,48));
+        b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));b.setPadding(0,0,0,0);
+        b.setOnClickListener(v->onClick.run());if(desc!=null)b.setContentDescription(desc);return b;
+    }
+
+    /** 下划线 tab：选中=15sp medium PRIMARY + 2dp ACCENT 下划线；未选=14sp SECONDARY。 */
+    static LinearLayout tab(Context c,String label,boolean selected,Runnable onClick,String desc){
+        LinearLayout col=new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        col.setBaselineAligned(false);
+        col.setPadding(dp(c,10),dp(c,6),dp(c,10),0);
+        TextView t=new TextView(c);
+        t.setText(label);
+        t.setTextSize(selected?15:14);
+        t.setTextColor(color(c,selected?UiTokens.Role.PRIMARY:UiTokens.Role.SECONDARY));
+        t.setTypeface(Typeface.create(selected?"sans-serif-medium":"sans-serif",Typeface.NORMAL));
+        t.setSingleLine(true);
+        t.setIncludeFontPadding(false);
+        t.setGravity(android.view.Gravity.CENTER);
+        col.addView(t,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        View underline=new View(c);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,selected?22:1),dp(c,2));
+        lp.topMargin=dp(c,6);
+        underline.setLayoutParams(lp);
+        underline.setBackgroundColor(selected?color(c,UiTokens.Role.ACCENT):Color.TRANSPARENT);
+        col.addView(underline,lp);
+        col.setOnClickListener(v->onClick.run());
+        col.setClickable(true);
+        col.setFocusable(true);
+        col.setMinimumHeight(dp(c,48));
+        if(desc!=null)col.setContentDescription(desc);
+        return col;
+    }
+
+    /** 筛选 chip：选中=ACCENT 实心 + ON_ACCENT 字；未选=SURFACE + 1dp DIVIDER 描边。 */
+    static TextView chip(Context c,String label,boolean selected,Runnable onClick,String desc){
+        TextView t=new TextView(c);t.setText(label);t.setTextSize(13);
+        t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        t.setTextColor(selected?color(c,UiTokens.Role.ON_ACCENT):color(c,UiTokens.Role.PRIMARY));
+        GradientDrawable bg=shape(selected?color(c,UiTokens.Role.ACCENT):color(c,UiTokens.Role.SURFACE),22,c);
+        if(!selected)bg.setStroke(dp(c,1),color(c,UiTokens.Role.DIVIDER));
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(
+                color(c,UiTokens.Role.PRIMARY)&0x14FFFFFF),bg,null));
+        t.setPadding(dp(c,16),dp(c,9),dp(c,16),dp(c,9));
+        t.setMinimumHeight(dp(c,40));t.setGravity(android.view.Gravity.CENTER);
+        t.setOnClickListener(v->onClick.run());if(desc!=null)t.setContentDescription(desc);
+        return t;
+    }
+
+    /** 底部/操作栏图标项：上下排列的字形 + 11sp 标签，选中=ACCENT 胶囊底。 */
+    static LinearLayout iconAction(Context c,String glyph,String label,boolean selected,Runnable onClick,String desc){
+        LinearLayout col=column(c);col.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dp(c,4),dp(c,6),dp(c,4),dp(c,6));
+        int fg=selected?color(c,UiTokens.Role.ACCENT):color(c,UiTokens.Role.SECONDARY);
+        TextView icon=text(c,glyph,20,fg);icon.setGravity(android.view.Gravity.CENTER);
+        icon.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+        TextView caption=text(c,label,11,fg);caption.setGravity(android.view.Gravity.CENTER);
+        if(selected)caption.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        col.addView(icon);col.addView(caption);
+        if(selected)col.setBackground(shape(color(c,UiTokens.Role.ACCENT_SOFT),14,c));
+        col.setMinimumHeight(dp(c,56));
+        col.setContentDescription(desc==null?label:desc);
+        col.setOnClickListener(v->onClick.run());
+        return col;
+    }
+
+    /** 分组卡片：SURFACE 底 + CARD 圆角，行内用 groupRow。 */
+    static LinearLayout groupCard(Context c){
+        LinearLayout card=tokenCard(c,UiTokens.Role.SURFACE,UiTokens.Radius.CARD);
+        card.setPadding(dp(c,4),dp(c,4),dp(c,4),dp(c,4));return card;
+    }
+
+    /** 分组列表行：字形图标 + 标题/副标题 + 右侧 ›；last 行不画分隔线。 */
+    static LinearLayout groupRow(Context c,String glyph,String title,String sub,Runnable onClick,String desc){
+        LinearLayout row=row(c);
+        row.setPadding(dp(c,12),dp(c,10),dp(c,8),dp(c,10));
+        row.setMinimumHeight(dp(c,56));
+        TextView icon=text(c,glyph,18,color(c,UiTokens.Role.ACCENT));
+        icon.setGravity(android.view.Gravity.CENTER);icon.setMinWidth(dp(c,32));
+        row.addView(icon);
+        LinearLayout labels=column(c);labels.setPadding(dp(c,8),0,dp(c,8),0);
+        TextView name=text(c,title,16,color(c,UiTokens.Role.PRIMARY));
+        name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        labels.addView(name);
+        if(sub!=null&&!sub.isEmpty())labels.addView(micro(c,sub));
+        row.addView(labels,weight());
+        TextView chevron=text(c,"›",20,color(c,UiTokens.Role.SECONDARY));
+        chevron.setContentDescription(null);
+        row.addView(chevron);
+        row.setOnClickListener(v->onClick.run());
+        if(desc!=null)row.setContentDescription(desc);
+        return row;
+    }
+
+    /** 1dp 分隔线，与 CARD 内边距对齐。 */
+    static View rule(Context c){
+        View v=new View(c);v.setBackgroundColor(color(c,UiTokens.Role.DIVIDER));
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1,Math.max(1,dp(c,1))));return v;
+    }
+
+    /** 提示条：SOFT 底 + 12sp SECONDARY + 左侧 3dp ACCENT 竖条。 */
+    static LinearLayout notice(Context c,String message){
+        LinearLayout box=row(c);
+        box.setBackground(shape(color(c,UiTokens.Role.SOFT),12,c));
+        box.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));
+        View bar=new View(c);bar.setBackgroundColor(color(c,UiTokens.Role.ACCENT));
+        box.addView(bar,new LinearLayout.LayoutParams(dp(c,3),-1));
+        TextView t=text(c,message,12,color(c,UiTokens.Role.SECONDARY));
+        t.setLineSpacing(dp(c,2),1f);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(c,10);
+        box.addView(t,lp);return box;
+    }
+
+    /** 封面浅色底：按 key 稳定取 A 方向低饱和色，白字/深墨字都保持可读。 */
+    static int coverTint(Context c,String key){
+        final int[] tints={0xFFDEE8D6,0xFFEFDCD6,0xFFDCE4EA,0xFFECE3CF,0xFFE3E1EC,0xFFDCE7E4};
+        int hash=key==null?0:key.hashCode();
+        return tints[Math.abs(hash)%tints.length];
+    }
+
+    /** 竖排衬线书名：仅 CJK 逐字换行；连字符外语书名回退横向衬线两行，避免逐字断词。 */
+    static TextView verticalTitle(Context c,String title,int sizeSp,int color,int maxLines){
+        String clean=title==null?"":title.trim();
+        boolean hasCjk=false,hasLatin=false;
+        for(int i=0;i<clean.length();i++){
+            char ch=clean.charAt(i);
+            if(Character.isWhitespace(ch))continue;
+            Character.UnicodeScript sc=Character.UnicodeScript.of(ch);
+            if(sc==Character.UnicodeScript.HAN||sc==Character.UnicodeScript.HIRAGANA
+                    ||sc==Character.UnicodeScript.KATAKANA||sc==Character.UnicodeScript.HANGUL)hasCjk=true;
+            else if(Character.isLetterOrDigit(ch)||ch=='\'')hasLatin=true;
+        }
+        // 纯 CJK 才竖排；含拉丁/数字的混排标题回退横排，避免 “Beta 合成” 被拆成 B/e/t/a/合/成。
+        boolean cjk=hasCjk&&!hasLatin;
+        TextView t=new TextView(c);
+        if(cjk){
+            StringBuilder sb=new StringBuilder();
+            for(int i=0;i<clean.length();i++){
+                char ch=clean.charAt(i);
+                if(Character.isWhitespace(ch))continue;
+                if(sb.length()>0)sb.append("\n");
+                sb.append(ch);
+            }
+            t.setText(sb.toString());
+            int chars=sb.length()==0?0:clean.replace(" ","").length();
+            int size=chars>=8?Math.max(11,sizeSp-4):chars>=5?Math.max(12,sizeSp-2):sizeSp;
+            t.setTextSize(size);
+            t.setLineSpacing(0f,1f);
+            t.setMaxLines(Math.max(maxLines,Math.min(9,chars)));
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }else{
+            t.setText(clean);
+            t.setTextSize(sizeSp);
+            t.setLineSpacing(dp(c,2),1f);
+            t.setMaxLines(2);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        t.setTextColor(color);
+        t.setTypeface(Typeface.create("serif",Typeface.NORMAL));
+        t.setIncludeFontPadding(false);t.setGravity(android.view.Gravity.CENTER);
+        return t;
+    }
 }

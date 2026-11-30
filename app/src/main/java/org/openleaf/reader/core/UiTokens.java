@@ -25,13 +25,14 @@ public final class UiTokens {
     /** 状态底令牌（非 Role，保持 Role=12）：WARN / DANGER。 */
     public enum Status { WARN, DANGER }
 
-    /** 字级（v3 §5）：页面标题 24sp / 分组 18sp / 正文 16sp / 辅助 14sp / tab 标签 12sp 例外。 */
-    public enum Typography { PAGE_TITLE, GROUP_TITLE, BODY, AUX, TAB_LABEL }
+    /** 字级（v3 §5）：页面标题 24sp / 分组 18sp / 正文 16sp / 辅助 14sp / tab 标签 12sp 例外。
+     *  v4-A 追加 HERO（28sp 衬线页首）与 MICRO（11sp 元信息），旧值一行未改。 */
+    public enum Typography { PAGE_TITLE, GROUP_TITLE, BODY, AUX, TAB_LABEL, HERO, MICRO }
 
-    /** 圆角（原型 CSS 实际值优先，见规格 §2.3）。 */
+    /** 圆角（原型 CSS 实际值优先，见规格 §2.3）。v4-A 追加 COVER（封面 10dp）。 */
     public enum Radius {
         BUTTON, INPUT, CARD, CONTINUE_CARD, SEGMENT_CONTAINER, SEGMENT_ITEM,
-        PANEL, DIALOG, PILL, TAB_SELECTED, COVER_LEFT, COVER_RIGHT
+        PANEL, DIALOG, PILL, TAB_SELECTED, COVER_LEFT, COVER_RIGHT, COVER
     }
 
     /** 间距栅格（v3 §5）：4/8/12/16/24/32dp，页边 16dp。 */
@@ -155,12 +156,15 @@ public final class UiTokens {
             case BODY: return 16;
             case AUX: return 14;
             case TAB_LABEL: return 12;
+            case HERO: return 28;
+            case MICRO: return 11;
             default: throw new IllegalArgumentException("Typography: " + t);
         }
     }
 
-    /** 字体族：标题级 medium，其余常规 sans。 */
+    /** 字体族：标题级 medium，其余常规 sans；HERO 走衬线，与阅读正文同一气质。 */
     public static String fontFamily(Typography t) {
+        if (t == Typography.HERO) return "serif";
         return (t == Typography.PAGE_TITLE || t == Typography.GROUP_TITLE)
                 ? "sans-serif-medium" : "sans-serif";
     }
@@ -180,6 +184,7 @@ public final class UiTokens {
             case TAB_SELECTED: return 14;
             case COVER_LEFT: return 6;
             case COVER_RIGHT: return 12;
+            case COVER: return 10;
             default: throw new IllegalArgumentException("Radius: " + r);
         }
     }

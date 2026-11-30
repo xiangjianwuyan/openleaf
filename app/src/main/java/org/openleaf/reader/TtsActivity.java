@@ -32,9 +32,12 @@ public final class TtsActivity extends Activity implements TtsPlaybackService.Li
     /** 从阅读页直接传入选中文本。 */
     public static final String EXTRA_SPEAK_TEXT = "openleaf.speakText";
 
-    private TextView titleView, chapterView, sentenceView, sleepView;
+    private TextView titleView, chapterView, sentenceView, sleepView, rateView;
     private android.widget.Button playButton;
     private SeekBar speedBar;
+    /** 系统没有可用语音引擎时才显示这一块（给出明确的下一步，而不是死按钮）。 */
+    private LinearLayout engineMissing;
+    private TextView engineMissingText;
     /** 渲染快照时回填语速滑杆，避免触发监听又反过来下命令。 */
     private boolean bindingSpeed;
 
@@ -69,67 +72,147 @@ public final class TtsActivity extends Activity implements TtsPlaybackService.Li
 
     private void buildUi() {
         LinearLayout root = Ui.column(this);
-        // v4 I2b：整页 chrome 走方向令牌；朗读内容仍由 TtsPlaybackService 提供，与正文纸色正交。
         Ui.mount(this, root, Ui.color(this, UiTokens.Role.BACKGROUND));
-        TextView heading = Ui.title(this, "听书", 22);
-        heading.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
-        root.addView(heading);
-        titleView = Ui.text(this, "", 15, Ui.color(this, UiTokens.Role.PRIMARY));
-        root.addView(titleView);
-        chapterView = Ui.text(this, "未选择书籍", 13, Ui.color(this, UiTokens.Role.SECONDARY));
-        root.addView(chapterView);
-        Ui.gap(root, 8);
-        sentenceView = Ui.text(this, "点击「朗读」开始", 17, Ui.color(this, UiTokens.Role.PRIMARY));
+        android.widget.ScrollView scroller = new android.widget.ScrollView(this);
+        scroller.setFillViewport(true);
+        LinearLayout page = Ui.column(this);
+        int edge = Ui.dp(this, 20);
+        page.setPadding(edge, Ui.dp(this, 8), edge, Ui.dp(this, 24));
+        scroller.addView(page, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        root.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        page.addView(Ui.hero(this, "听书"));
+        page.addView(Ui.subtitle(this, "朗读在后台继续，锁屏也不中断。"));
+        Ui.gap(page, 16);
+
+        LinearLayout card = Ui.groupCard(this);
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+        card.addView(Ui.micro(this, "正在朗读"));
+        titleView = Ui.text(this, "", 18, Ui.color(this, UiTokens.Role.PRIMARY));
+        titleView.setMaxLines(2);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleView.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        card.addView(titleView);
+        chapterView = Ui.text(this, "未选择书籍", 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        chapterView.setMaxLines(1);
+        card.addView(chapterView);
+        Ui.gap(card, 10);
+        card.addView(Ui.rule(this));
+        Ui.gap(card, 10);
+        sentenceView = Ui.text(this, "点击「播放」开始朗读", 15, Ui.color(this, UiTokens.Role.PRIMARY));
         sentenceView.setMinLines(3);
-        root.addView(sentenceView);
-        Ui.gap(root, 12);
+        sentenceView.setMaxLines(8);
+        sentenceView.setLineSpacing(Ui.dp(this, 4), 1f);
+        card.addView(sentenceView);
+        page.addView(card);
+        Ui.gap(page, 14);
 
-        LinearLayout sentenceRow = Ui.row(this);
-        sentenceRow.addView(Ui.secondaryToken(this, "⏮ 上一句",
-                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_PREV_SENTENCE), "上一句"));
-        playButton = Ui.primaryToken(this, "▶ 朗读",
-                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_TOGGLE), "朗读或暂停");
-        sentenceRow.addView(playButton);
-        sentenceRow.addView(Ui.secondaryToken(this, "⏭ 下一句",
-                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_NEXT_SENTENCE), "下一句"));
-        root.addView(sentenceRow);
+        engineMissing = Ui.column(this);
+        engineMissingText = Ui.micro(this, "");
+        engineMissingText.setLineSpacing(Ui.dp(this, 2), 1f);
+        engineMissing.addView(engineMissingText);
+        Ui.gap(engineMissing, 6);
+        engineMissing.addView(Ui.secondaryToken(this, "打开语音设置", () -> {
+            // 系统没有公开常量；AOSP 与 MIUI 都用这个 action 打开「文字转语音」设置页
+            Intent ttsSettings = new Intent("com.android.settings.TTS_SETTINGS");
+            try {
+                startActivity(ttsSettings);
+            } catch (RuntimeException noSettings) {
+                Toast.makeText(this, "没找到语音设置页，可在系统设置里搜索「文字转语音」",
+                        Toast.LENGTH_LONG).show();
+            }
+        }, "打开系统的文字转语音设置"));
+        engineMissing.setVisibility(android.view.View.GONE);
+        page.addView(engineMissing);
 
-        LinearLayout chapterRow = Ui.row(this);
-        chapterRow.addView(Ui.secondaryToken(this, "上一章",
-                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_PREV_CHAPTER), "上一章"));
-        chapterRow.addView(Ui.secondaryToken(this, "下一章",
-                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_NEXT_CHAPTER), "下一章"));
-        chapterRow.addView(Ui.secondaryToken(this, MediaSessionIdentity.TTS.stopLabel(),
-                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_STOP), "停止听书朗读"));
-        root.addView(chapterRow);
+        LinearLayout transport = Ui.row(this);
+        transport.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        transport.addView(Ui.secondaryToken(this, "⏮ 上一句",
+                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_PREV_SENTENCE), "上一句"), Ui.weight());
+        playButton = Ui.primaryToken(this, "▶ 播放",
+                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_TOGGLE), "播放或暂停");
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1.3f);
+        playLp.setMargins(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
+        transport.addView(playButton, playLp);
+        transport.addView(Ui.secondaryToken(this, "下一句 ⏭",
+                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_NEXT_SENTENCE), "下一句"), Ui.weight());
+        page.addView(transport);
+        Ui.gap(page, 10);
 
+        LinearLayout chapters = Ui.row(this);
+        chapters.addView(chip("上一章", () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_PREV_CHAPTER)));
+        chapters.addView(chip("下一章", () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_NEXT_CHAPTER)));
+        chapters.addView(chip(MediaSessionIdentity.TTS.stopLabel(),
+                () -> TtsPlaybackService.command(this, TtsPlaybackService.ACTION_STOP)));
+        page.addView(chapters);
+        Ui.gap(page, 18);
+
+        page.addView(Ui.sectionTitle(this, "语速"));
+        rateView = Ui.micro(this, "当前 1.00×");
         speedBar = new SeekBar(this);
         speedBar.setMax(TtsPlaybackService.RATES.length - 1);
         speedBar.setProgress(1);
+        android.content.res.ColorStateList accent =
+                android.content.res.ColorStateList.valueOf(Ui.color(this, UiTokens.Role.ACCENT));
+        speedBar.setProgressTintList(accent);
+        speedBar.setThumbTintList(accent);
         speedBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!bindingSpeed && fromUser) TtsPlaybackService.setSpeed(TtsActivity.this, progress);
+                if (rateView != null) rateView.setText("当前 " + String.format(java.util.Locale.ROOT, "%.2f",
+                        TtsPlaybackService.RATES[Math.max(0,
+                                Math.min(TtsPlaybackService.RATES.length - 1, progress))]) + "×");
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        root.addView(speedBar, new LinearLayout.LayoutParams(-1, -2));
-        root.addView(Ui.text(this, "语速 0.75× — 2×", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        page.addView(speedBar, new LinearLayout.LayoutParams(-1, -2));
+        page.addView(rateView);
+        Ui.gap(page, 18);
 
-        root.addView(Ui.text(this, "定时对象：" + MediaSessionIdentity.TTS.objectLabel()
-                + "（与本地音频是不同会话，互不影响）。", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        page.addView(Ui.sectionTitle(this, "定时停止"));
         LinearLayout sleepRow = Ui.row(this);
-        sleepRow.addView(Ui.secondaryToken(this, "睡眠 15 分", () -> TtsPlaybackService.setSleep(this, 15), "听书睡眠 15 分钟"));
-        sleepRow.addView(Ui.secondaryToken(this, "睡眠 30 分", () -> TtsPlaybackService.setSleep(this, 30), "听书睡眠 30 分钟"));
-        sleepRow.addView(Ui.secondaryToken(this, "本章结束", () -> TtsPlaybackService.setSleepChapterEnd(this), "听书本章结束后停止"));
-        root.addView(sleepRow);
-        sleepView = Ui.text(this, "睡眠：关", 12, Ui.color(this, UiTokens.Role.SECONDARY));
-        root.addView(sleepView);
-        Ui.gap(root, 12);
-        root.addView(Ui.text(this, "退出本页朗读不会中断；锁屏后仍会继续，可在通知栏控制。", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
-        Ui.gap(root, 8);
-        root.addView(Ui.secondaryToken(this, "选择 TXT 文件", this::pickBook, "选择 TXT 文件朗读"));
-        root.addView(Ui.secondaryToken(this, "返回", this::finish, "返回上一页"));
+        // 先本地回显，再由服务快照覆盖：没有朗读引擎/服务未起来时点按也要有反馈。
+        sleepRow.addView(chip("15 分钟", () -> {
+            TtsPlaybackService.setSleep(this, 15);
+            if (sleepView != null) sleepView.setText("睡眠：15 分钟后停止");
+        }));
+        sleepRow.addView(chip("30 分钟", () -> {
+            TtsPlaybackService.setSleep(this, 30);
+            if (sleepView != null) sleepView.setText("睡眠：30 分钟后停止");
+        }));
+        sleepRow.addView(chip("本章结束", () -> {
+            TtsPlaybackService.setSleepChapterEnd(this);
+            if (sleepView != null) sleepView.setText("睡眠：本章结束后停止");
+        }));
+        page.addView(sleepRow);
+        sleepView = Ui.micro(this, "睡眠：关");
+        page.addView(sleepView);
+        Ui.gap(page, 18);
+
+        page.addView(Ui.notice(this, "定时只作用于听书朗读，与本地音频是不同会话，互不影响。"));
+        Ui.gap(page, 16);
+        page.addView(Ui.secondaryToken(this, "选择 TXT 文件", this::pickBook, "选择 TXT 文件朗读"));
+        Ui.gap(page, 8);
+        page.addView(Ui.secondaryToken(this, "返回", this::finish, "返回上一页"));
+    }
+
+    /** 听书页的胶囊按钮：描边底、48dp 命中、间距 8dp。 */
+    private TextView chip(String label, Runnable action) {
+        TextView view = new TextView(this);
+        view.setText(label);
+        view.setTextSize(13);
+        view.setGravity(android.view.Gravity.CENTER);
+        view.setMinHeight(Ui.dp(this, 40));
+        view.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        view.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
+        view.setBackground(Ui.shape(Ui.color(this, UiTokens.Role.SURFACE), 20, this));
+        view.setOnClickListener(v -> action.run());
+        view.setContentDescription(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        view.setLayoutParams(lp);
+        return view;
     }
 
     private void pickBook() {
@@ -190,7 +273,18 @@ public final class TtsActivity extends Activity implements TtsPlaybackService.Li
         chapterView.setText(snapshot.hasSource ? snapshot.chapterLabel : "未选择书籍");
         sentenceView.setText(snapshot.sentence == null || snapshot.sentence.isEmpty()
                 ? "点击「朗读」开始" : snapshot.sentence);
-        playButton.setText(snapshot.playing ? "⏸ 暂停" : "▶ 朗读");
+        playButton.setText(snapshot.playing ? "⏸ 暂停" : "▶ 播放");
+        // ready=false 且已经开书：说明系统语音引擎初始化失败或没有中文语音。
+        // 这时播放按钮点了不会有声，必须直接告诉用户下一步，而不是让他反复点。
+        boolean noEngine = snapshot.hasSource && !snapshot.ready && !snapshot.preparing;
+        if (engineMissing != null) {
+            engineMissing.setVisibility(noEngine ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (noEngine && engineMissingText != null) {
+                engineMissingText.setText("这台设备没有可用的中文语音引擎，朗读无法发声。"
+                        + "请在系统的「文字转语音」设置里选择或安装一个引擎，再回到这里点播放。");
+            }
+        }
+        if (noEngine) sentenceView.setText("语音引擎不可用，暂时无法朗读。");
         sleepView.setText(snapshot.sleepLabel);
         if (speedBar.getProgress() != snapshot.speedIndex) {
             bindingSpeed = true;
