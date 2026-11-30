@@ -27,13 +27,10 @@ final class PluginScreen {
     static final int EDGE = 0xFFD9E0D6;
     static final int REMOVE = 0xFF87453E;
 
-    // P1-A：真实访问范围/容量边界文案单一真源，安装确认页与扩展详情共用，照抄真实实现。
-    static final String ACCESS_SCOPE =
-            "只读你主动选择的 UTF-8 TXT / MD（最多 1 MiB）。不保留文件授权、不写入、不上传。";
-    static final String DEFAULT_DISABLED =
-            "安装默认禁用，需手动启用后才能运行。";
-    static final String CAPACITY_BOUNDARY =
-            "清单 ≤16 KiB · 最多 20 个 · schema 1 / txt-report · 标题前缀 1–8 · 标题候选 ≤20 · 文本 ≤1 MiB（UTF-8 TXT / MD）";
+    // P1-A 文案真源在 PluginBoundary；这里是别名，调用方零改动（不得在本文件复制边界文案）。
+    static final String ACCESS_SCOPE       = PluginBoundary.ACCESS_SCOPE;
+    static final String DEFAULT_DISABLED   = PluginBoundary.DEFAULT_DISABLED;
+    static final String CAPACITY_BOUNDARY  = PluginBoundary.CAPACITY_BOUNDARY;
 
     private PluginScreen() { }
 
@@ -61,6 +58,11 @@ final class PluginScreen {
         Ui.gap(boundary, 6);
         boundary.addView(text(c, "以上为当前本地 JSON 引擎的真实上限；无在线市场与自动更新。", 13, MUTED));
         return boundary;
+    }
+
+    /** 能力专属说明 View，供安装确认与结果页共用；文案来自 PluginBoundary 单真源。 */
+    static TextView capabilityNoteView(Context c, String capability) {
+        return text(c, PluginBoundary.capabilityNote(capability), 13, MUTED);
     }
 
     static void mount(Activity activity, LinearLayout root) {

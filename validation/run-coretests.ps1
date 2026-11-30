@@ -64,7 +64,7 @@ $coreTestsDir = Join-Path $src "core-tests"
 $tests = @(Get-ChildItem -LiteralPath $coreTestsDir -Filter *Test.java -File)
 
 # 三个纯 JVM app 层类被 core 测试直接引用（0.61 中它们不在 core/ 包内）。
-$helpers = @((Join-Path $src "app\src\main\java\org\openleaf\reader\LocalTextDocument.java"), (Join-Path $src "app\src\main\java\org\openleaf\reader\PluginTextReport.java"), (Join-Path $src "app\src\main\java\org\openleaf\reader\ReaderPaging.java"))
+$helpers = @((Join-Path $src "app\src\main\java\org\openleaf\reader\LocalTextDocument.java"), (Join-Path $src "app\src\main\java\org\openleaf\reader\PluginTextReport.java"), (Join-Path $src "app\src\main\java\org\openleaf\reader\ReaderPaging.java"), (Join-Path $src "app\src\main\java\org\openleaf\reader\PluginBoundary.java"))
 # 两个 Probe 是测试辅助类；StyleDraftProbe 需 android.jar 且无测试引用，不进入纯 JVM 编译集。
 $probes = @(Get-ChildItem -LiteralPath $coreTestsDir -Filter *Probe.java -File | Where-Object { $_.Name -ne "StyleDraftProbe.java" } | ForEach-Object { $_.FullName })
 Write-Output ("core sources: " + $coreSrc.Count + " ; helpers: " + $helpers.Count + " ; probes: " + $probes.Count + " ; tests: " + $tests.Count)

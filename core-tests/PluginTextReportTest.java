@@ -24,7 +24,12 @@ public final class PluginTextReportTest {
         check(PluginTextReport.analyze("# abc\u202edef", List.of("# ")).examples().get(0).text().equals("# abcdef"), "strip bidi control chars from previews");
         check("{}".equals(PluginTextReport.readUtf8(new ByteArrayInputStream(new byte[]{(byte)0xef, (byte)0xbb, (byte)0xbf, '{', '}'}), 5)), "UTF-8 BOM and exact size");
         check("text".equals(PluginTextReport.readUtf8(new ByteArrayInputStream("text".getBytes(StandardCharsets.UTF_8)), 4)), "exact byte limit");
-        rejects(() -> PluginTextReport.readUtf8(new ByteArrayInputStream(new byte[5]), 4), "byte limit +1");
+        rejectsWithKind(() -> PluginTextReport.readUtf8(new ByteArrayInputStream(new byte[5]), 4),
+                PluginBoundary.FailureKind.INPUT_TOO_LARGE, "byte limit +1 → INPUT_TOO_LARGE (streamed)");
+        rejectsWithKind(() -> PluginTextReport.readUtf8(
+                new ByteArrayInputStream(new byte[PluginTextReport.MAX_TEXT_BYTES + 1]),
+                PluginTextReport.MAX_TEXT_BYTES),
+                PluginBoundary.FailureKind.INPUT_TOO_LARGE, "1 MiB+1 streamed → INPUT_TOO_LARGE (no declaredLength)");
         rejects(() -> PluginTextReport.readUtf8(new ByteArrayInputStream(new byte[]{(byte)0xc3, 0x28}), 10), "malformed UTF-8");
         rejects(() -> PluginTextReport.analyze("a\u0000b", Arrays.asList("a")), "binary control characters");
         Thread.currentThread().interrupt();
@@ -41,6 +46,11 @@ public final class PluginTextReportTest {
     private static void rejects(Throwing action, String name) throws IOException {
         try { action.run(); }
         catch (IOException expected) { check(true, name); return; }
+        throw new AssertionError(name);
+    }
+    private static void rejectsWithKind(Throwing action, PluginBoundary.FailureKind kind, String name) throws IOException {
+        try { action.run(); }
+        catch (PluginBoundary.BoundaryFailure f) { check(f.kind() == kind, name); return; }
         throw new AssertionError(name);
     }
 }
