@@ -27,7 +27,7 @@ final class PluginTextReport {
             int n = stream.read(bytes, 0, Math.min(available + 1, bytes.length));
             if (n < 0) break;
             if (n == 0) throw new IOException("所选文件读取中断");
-            if (n > available) throw new IOException("文件超出大小限制（" + (limit / 1024) + " KiB）");
+            if (n > available) throw PluginBoundary.inputTooLarge(limit);
             buffer.write(bytes, 0, n);
         }
         byte[] raw = buffer.toByteArray();

@@ -36,6 +36,8 @@ public final class PluginActivity extends Activity {
     private CancellationSignal signal;
     private Future<?> task;
     private AlertDialog resultDialog;
+    // §5 #12：取消强制点显式产出 CANCELLED；取消后仍返回的结果判 PROVIDER_UNRESPONSIVE。
+    private volatile PluginBoundary.FailureKind cancelKind;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -143,7 +145,8 @@ public final class PluginActivity extends Activity {
         if (result != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
-            error("必须从系统选择一个文档", null);
+            // §5 #2：来源 scheme 强制点，显式产出 INVALID_PARAMS，不用中文 message 反推。
+            error(PluginBoundary.failure(PluginBoundary.FailureKind.INVALID_PARAMS, "必须从系统选择一个文档"));
             return;
         }
         if (request == PICK_PLUGIN) {
@@ -156,7 +159,9 @@ public final class PluginActivity extends Activity {
             try {
                 PluginStore.Installed entry = store.get(runId);
                 if (entry == null || !entry.enabled) {
-                    error("插件已禁用或移除，未读取任何文件", null);
+                    // §5 #10：运行前 enabled 复查，显式产出 RUNTIME_ERROR。
+                    error(PluginBoundary.failure(PluginBoundary.FailureKind.RUNTIME_ERROR,
+                            "插件已禁用或移除，未读取任何文件"));
                     return;
                 }
                 executeRead("正在分析所选文本…", current -> {
@@ -171,7 +176,7 @@ public final class PluginActivity extends Activity {
     private String read(Uri uri, int limit, CancellationSignal current) throws IOException {
         try (AssetFileDescriptor descriptor = getContentResolver().openAssetFileDescriptor(uri, "r", current)) {
             if (descriptor == null) throw new IOException("无法打开所选文件");
-            if (descriptor.getDeclaredLength() > limit) throw new IOException("文件超出大小限制（" + (limit / 1024) + " KiB）");
+            if (descriptor.getDeclaredLength() > limit) throw PluginBoundary.inputTooLarge(limit);
             try (InputStream stream = descriptor.createInputStream()) {
                 return PluginTextReport.readUtf8(stream, limit);
             }
@@ -184,6 +189,7 @@ public final class PluginActivity extends Activity {
         if (signal != null) return;
         CancellationSignal current = new CancellationSignal();
         signal = current;
+        cancelKind = null;
         source.setEnabled(false);
         installed.setVisibility(View.GONE);
         Ui.gap(activityStatus, 12);
@@ -205,13 +211,26 @@ public final class PluginActivity extends Activity {
                 Runnable result = operation.read(current);
                 runOnUiThread(() -> finishRead(current, result));
             } catch (IOException | RuntimeException e) {
-                runOnUiThread(() -> finishRead(current, () -> error("操作未完成", e)));
+                // §3.3 兜底：未知异常经 classify 显式落 RUNTIME_ERROR；BoundaryFailure 保持自身 kind。
+                PluginBoundary.BoundaryFailure failure = PluginBoundary.classify(e);
+                runOnUiThread(() -> {
+                    // 取消后 worker 抛出的异常属正常协作取消（CANCELLED 已在 cancelRead 产出），不再弹陈旧错误框。
+                    if (signal == current) finishRead(current, () -> error(failure));
+                });
             }
         });
     }
 
     private void finishRead(CancellationSignal current, Runnable result) {
-        if (signal != current || isFinishing() || isDestroyed()) return;
+        if (signal != current || isFinishing() || isDestroyed()) {
+            // §5 #12：取消后仍收到成功结果 → 远程 provider 未响应 signal.cancel()，显式产出 PROVIDER_UNRESPONSIVE。
+            if (cancelKind != null && signal == null && !isFinishing() && !isDestroyed()) {
+                cancelKind = null;
+                error(PluginBoundary.providerUnresponsive());
+            }
+            return;
+        }
+        cancelKind = null;
         signal = null;
         task = null;
         source.setEnabled(true);
@@ -227,6 +246,8 @@ public final class PluginActivity extends Activity {
         task = null;
         if (previous != null) previous.cancel(true);
         if (current != null) {
+            // §3.3：用户取消显式产出 CANCELLED（静默，不弹框）；陈旧结果由 finishRead 判 PROVIDER_UNRESPONSIVE。
+            cancelKind = PluginBoundary.FailureKind.CANCELLED;
             // Remote providers can ignore cancellation; detach the stale UI result regardless.
             new Thread(current::cancel, "OpenLeaf-plugin-cancel").start();
             source.setEnabled(true);
@@ -249,6 +270,9 @@ public final class PluginActivity extends Activity {
         Ui.gap(body, 10);
         // P1-A：访问范围文案与扩展详情共用同一构建器，保持真实实现单一真源。
         body.addView(PluginScreen.accessCard(this));
+        Ui.gap(body, 8);
+        // L4 能力专属说明由 PluginBoundary 查表产生（无权限勾选）；本分支 capability 单一真源为 PluginManifest.CAPABILITY。
+        body.addView(PluginScreen.capabilityNoteView(this, PluginManifest.CAPABILITY));
         PluginScreen.show(new AlertDialog.Builder(this).setTitle("确认安装：" + manifest.name)
                 .setView(PluginScreen.dialogBody(this, body))
                 .setNegativeButton("取消", null).setPositiveButton("安装（默认禁用）", (dialog, which) -> {
@@ -351,7 +375,7 @@ public final class PluginActivity extends Activity {
         }
         body.addView(findings);
         Ui.gap(body, 10);
-        body.addView(PluginScreen.text(this, "仅按字面前缀匹配，不会改动正文或阅读器目录。结果仅显示在此面板。", 13, PluginScreen.MUTED));
+        body.addView(PluginScreen.capabilityNoteView(this, PluginManifest.CAPABILITY));
         resultDialog = PluginScreen.show(new AlertDialog.Builder(this).setTitle(entry.manifest.name + " · 结果")
                 .setView(PluginScreen.dialogBody(this, body)).setPositiveButton("完成", null));
     }
@@ -363,6 +387,12 @@ public final class PluginActivity extends Activity {
             display.append('「').append(prefix).append('」');
         }
         return display.toString();
+    }
+
+    /** 强制点显式产出的边界失败：标题为真实分类 kind，正文为 PluginBoundary 单真源文案，不靠 message 反推。 */
+    private void error(PluginBoundary.BoundaryFailure failure) {
+        new AlertDialog.Builder(this).setTitle(failure.kind().name())
+                .setMessage(failure.message()).setPositiveButton("确定", null).show();
     }
 
     private void error(String title, Exception e) {
