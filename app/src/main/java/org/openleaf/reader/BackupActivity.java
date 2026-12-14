@@ -9,10 +9,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.openleaf.reader.core.BackupExportVerification;
 import org.openleaf.reader.core.BackupManifest;
 
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -61,8 +61,23 @@ public final class BackupActivity extends Activity {
                         + "· 恢复为追加式合并，不会删除设备上已有的书。", 13, Ui.MUTED));
 
         status = Ui.text(this, "", 13, Ui.MUTED);
+        status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Ui.pad(status, 12);
         body.addView(status);
+        worker.execute(() -> {
+            String message;
+            try {
+                int count = LibraryRestore.pendingBatchCount(this);
+                if (count == 0) return;
+                message = "有 " + count + " 个恢复批次未确认完成。可从备份恢复入口重新选择原备份。";
+            } catch (java.io.IOException error) {
+                message = "无法读取恢复批次记录。";
+            }
+            String notice = message;
+            runOnUiThread(() -> {
+                if (!isDestroyed() && !busy && status.length() == 0) status.setText(notice);
+            });
+        });
     }
 
     private void chooseExport() {
@@ -98,27 +113,39 @@ public final class BackupActivity extends Activity {
         busy = true;
         status.setText("正在准备导出…");
         worker.execute(() -> {
-            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                if (out == null) throw new java.io.IOException("无法写入目标文件");
+            String result;
+            try {
                 Set<BackupManifest.Part> parts = new HashSet<>(Arrays.asList(
                         BackupManifest.Part.LIBRARY, BackupManifest.Part.ARCHIVE,
                         BackupManifest.Part.CATALOG));
                 LibraryBackup backup = new LibraryBackup(this, stage ->
                         runOnUiThread(() -> status.setText("导出：" + stage)));
-                int entries = backup.export(out, parts);
+                int entries = BackupExportVerification.writeAndVerify(
+                        getContentResolver().openOutputStream(uri, "wt"),
+                        () -> {
+                            runOnUiThread(() -> status.setText("正在回读并校验备份…"));
+                            return getContentResolver().openInputStream(uri);
+                        }, out -> backup.export(out, parts));
                 List<String> missing = backup.missingFiles();
-                StringBuilder done = new StringBuilder("导出完成，共 ").append(entries).append(" 个条目。");
+                StringBuilder done = new StringBuilder("导出完成，已通过完整性校验，共 ")
+                        .append(entries).append(" 个条目。");
                 if (!missing.isEmpty()) {
                     int shown = Math.min(missing.size(), 5);
                     done.append(missing.size()).append(" 个书文件缺失，已跳过：")
                             .append(String.join("、", missing.subList(0, shown)))
                             .append(missing.size() > shown ? " 等" : "");
                 }
-                final String doneText = done.toString();
-                runOnUiThread(() -> status.setText(doneText));
+                result = done.toString();
+            } catch (BackupExportVerification.VerificationException error) {
+                result = "导出文件未通过校验：" + error.getMessage() + "。请另选位置重新导出。";
             } catch (Exception error) {
-                runOnUiThread(() -> status.setText("导出失败：" + error.getMessage()));
-            } finally { busy = false; }
+                result = "导出失败：" + error.getMessage();
+            }
+            final String message = result;
+            runOnUiThread(() -> {
+                busy = false;
+                if (!isDestroyed()) status.setText(message);
+            });
         });
     }
 
@@ -151,7 +178,7 @@ public final class BackupActivity extends Activity {
                     runOnUiThread(() -> status.setText(message.toString()));
                     return;
                 }
-                int restored = restore.commit(plan);
+                int restored = restore.commitTracked(plan);
                 // 阶段 3-B 收尾：commit 可能生成非致命 Issue（如跳过悬挂统计行）。
                 // 必须在成功分支展示，否则等同静默丢弃——用户看不到"哪些数据被跳过"。
                 // 全新备份 issues=0 时文案保持逐字不变，保证既有判据零回归。
@@ -170,7 +197,8 @@ public final class BackupActivity extends Activity {
                     status.setText(done.toString());
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> status.setText("恢复失败：" + error.getMessage()));
+                String prefix = error instanceof LibraryRestore.PreferenceWriteException ? "恢复未完成：" : "恢复失败：";
+                runOnUiThread(() -> status.setText(prefix + error.getMessage()));
             } finally { busy = false; }
         });
     }

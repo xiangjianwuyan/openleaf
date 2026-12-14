@@ -17,7 +17,30 @@ public final class PendingWriteStore {
     static final String PREPARED = "PREPARED", COMMITTED = "COMMITTED",
             ACKNOWLEDGED = "ACKNOWLEDGED", FAILED = "FAILED", CONFLICT = "CONFLICT";
 
+    private static final java.util.Set<String> ACTIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final LibraryDatabase database;
+
+    boolean isCurrent(Record record) {
+        try (Cursor cursor = database.getReadableDatabase().query("pending_writes",
+                new String[]{"state", "error"}, "id=?", new String[]{record.id}, null, null, null)) {
+            return cursor.moveToFirst() && record.state.equals(cursor.getString(0))
+                    && java.util.Objects.equals(record.error, cursor.getString(1));
+        }
+    }
+
+    static boolean isActive(String id) { return ACTIVE.contains(id); }
+    static void finishWrite(String id) { if (id != null) ACTIVE.remove(id); }
+
+    // Serialize all writes and recovery for one target document, not just one journal ID.
+    private static final java.util.Map<String, Object> TARGET_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+    static Object targetLock(String targetUri) {
+        return TARGET_LOCKS.computeIfAbsent(targetUri == null ? "" : targetUri, key -> new Object());
+    }
+
+    String prepareActive(String targetUri, String documentKey, byte[] oldHash, byte[] intendedHash,
+                         long size, boolean replaceOriginal, String bookId) {
+        return prepare(targetUri, documentKey, oldHash, intendedHash, size, replaceOriginal, bookId, true);
+    }
 
     public PendingWriteStore(Context context) { database = LibraryDatabase.get(context); }
 
@@ -41,6 +64,11 @@ public final class PendingWriteStore {
 
     public String prepare(String targetUri, String documentKey, byte[] oldHash, byte[] intendedHash,
                    long size, boolean replaceOriginal, String bookId) {
+        return prepare(targetUri, documentKey, oldHash, intendedHash, size, replaceOriginal, bookId, false);
+    }
+
+    private String prepare(String targetUri, String documentKey, byte[] oldHash, byte[] intendedHash,
+                           long size, boolean replaceOriginal, String bookId, boolean active) {
         String id = UUID.randomUUID().toString();
         long now = System.currentTimeMillis();
         ContentValues row = new ContentValues();
@@ -54,7 +82,13 @@ public final class PendingWriteStore {
         row.put("book_id", bookId);
         row.put("state", PREPARED);
         row.put("created_at", now); row.put("updated_at", now);
-        database.getWritableDatabase().insert("pending_writes", null, row);
+        if (active) ACTIVE.add(id);
+        try {
+            database.getWritableDatabase().insertOrThrow("pending_writes", null, row);
+        } catch (RuntimeException failure) {
+            finishWrite(id);
+            throw failure;
+        }
         return id;
     }
 
@@ -70,6 +104,14 @@ public final class PendingWriteStore {
     public void acknowledge(String id) {
         if (id == null) return;
         database.getWritableDatabase().delete("pending_writes", "id=?", new String[]{id});
+    }
+
+    Record findById(String id) {
+        if (id == null) return null;
+        try (Cursor cursor = database.getReadableDatabase().query("pending_writes", null,
+                "id=?", new String[]{id}, null, null, null)) {
+            return cursor.moveToFirst() ? fromCursor(cursor) : null;
+        }
     }
 
     public List<Record> unfinished() {

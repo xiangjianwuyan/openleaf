@@ -7,6 +7,8 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -29,6 +31,9 @@ public final class DigestExportTest {
     private static Class<?> digestClass, lineClass;
     private static Method export;
 
+    /** 预编译支持目录：只有存在时才优先使用，缺失时退回 Android SDK 的 org.json。 */
+    private static final String SUPPORT = "core-tests/t02build";
+
     public static void main(String[] args) throws Exception {
         try {
             prepare();
@@ -45,32 +50,53 @@ public final class DigestExportTest {
         if (failed > 0) System.exit(1);
     }
 
-    /** 编译真实 NotePackage + DigestBuilder 到临时目录，并反射拿到导出方法。 */
+    /** 编译真实 NotePackage + DigestBuilder（+ ChapterSurvey 依赖）到临时目录，并反射拿到导出方法。 */
     private static void prepare() throws Exception {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) throw new IllegalStateException("需要 JDK（系统 Java 编译器不可用）");
         File noteSource = new File("app/src/main/java/org/openleaf/reader/NotePackage.java");
         File digestSource = new File("app/src/main/java/org/openleaf/reader/core/DigestBuilder.java");
+        File surveySource = new File("app/src/main/java/org/openleaf/reader/core/ChapterSurvey.java");
+        File lazySource = new File("app/src/main/java/org/openleaf/reader/core/LazyChapterBook.java");
         if (!noteSource.isFile() || !digestSource.isFile())
-            throw new IllegalStateException("请在 openleaf 目录下运行本测试");
+            throw new IllegalStateException("请在源码根目录（含 app/ 与 core-tests/）下运行本测试");
 
         tempDir = Files.createTempDirectory("digest-export-test");
         String original = new String(Files.readAllBytes(noteSource.toPath()), StandardCharsets.UTF_8);
-        String patched = original.replace("import android.content.Context;\n", "");
-        if (patched.equals(original))
+        String patched = original.replace("\r\n", "\n")
+                .replace("import android.content.Context;\n", "");
+        if (patched.contains("import android.content.Context;"))
             throw new IllegalStateException("NotePackage.java 缺少 android.content.Context import");
         Path patchedSource = tempDir.resolve("NotePackage.java");
         Files.write(patchedSource, (patched + STUBS).getBytes(StandardCharsets.UTF_8));
 
-        int rc = compiler.run(null, null, System.err,
+        List<String> args = new ArrayList<>(Arrays.asList(
                 "-encoding", "UTF-8", "--release", "17",
-                "-cp", "core-tests/t02build",       // org.json 已预编译于此
+                "-nowarn", "-sourcepath", "app/src/main/java",
                 "-d", tempDir.toString(),
-                digestSource.getPath(), patchedSource.toString());
+                digestSource.getPath(), patchedSource.toString()));
+
+        String support = SUPPORT;
+        String cp = support;
+        File androidJar = androidJar();
+        if (!new File(support + "/org/json/JSONObject.class").isFile()) {
+            if (androidJar == null)
+                throw new IllegalStateException(
+                        "缺少 org.json：请先准备 " + SUPPORT + "，或设置 ANDROID_HOME 指向含 android.jar 的 SDK");
+            cp = androidJar.getPath();
+        }
+        args.add("-cp");
+        args.add(cp);
+
+        int rc = compiler.run(null, null, System.err, args.toArray(new String[0]));
         if (rc != 0) throw new IllegalStateException("编译 NotePackage 失败（exit " + rc + "）");
 
-        URL[] urls = { tempDir.toUri().toURL(), new File("core-tests/t02build").toURI().toURL() };
-        loader = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader());
+        List<URL> urls = new ArrayList<>();
+        urls.add(tempDir.toUri().toURL());
+        if (new File(support).isDirectory()) urls.add(new File(support).toURI().toURL());
+        if (cp.equals(support) && androidJar != null) urls.add(androidJar.toURI().toURL());
+        if (!cp.equals(support)) urls.add(new File(cp).toURI().toURL());
+        loader = new URLClassLoader(urls.toArray(new URL[0]), ClassLoader.getPlatformClassLoader());
         digestClass = loader.loadClass("org.openleaf.reader.core.DigestBuilder$Digest");
         lineClass = loader.loadClass("org.openleaf.reader.core.DigestBuilder$Line");
         Class<?> noteClass = loader.loadClass("org.openleaf.reader.NotePackage");
@@ -78,7 +104,25 @@ public final class DigestExportTest {
         export.setAccessible(true);
     }
 
-    /** 最小桩类：只为让 NotePackage 整体通过编译；与本测试断言的纯函数无关。 */
+    /** 依次尝试 ANDROID_JAR、ANDROID_HOME/platforms/* 下的最新 android.jar。 */
+    private static File androidJar() {
+        String direct = System.getenv("ANDROID_JAR");
+        if (direct != null && new File(direct).isFile()) return new File(direct);
+        String home = System.getenv("ANDROID_HOME");
+        if (home == null) home = System.getenv("ANDROID_SDK_ROOT");
+        if (home == null) return null;
+        File platforms = new File(home, "platforms");
+        File[] dirs = platforms.listFiles();
+        if (dirs == null) return null;
+        Arrays.sort(dirs);
+        for (int i = dirs.length - 1; i >= 0; i--) {
+            File jar = new File(dirs[i], "android.jar");
+            if (jar.isFile()) return jar;
+        }
+        return null;
+    }
+
+/** 最小桩类：只为让 NotePackage 整体通过编译；与本测试断言的纯函数无关。 */
     private static final String STUBS = """
             
             class Context { }
@@ -95,14 +139,21 @@ public final class DigestExportTest {
                 static final int SORT_CHAPTER = 0;
                 static final String TYPE_BOOKMARK = "bookmark";
                 static final String TYPE_HIGHLIGHT = "highlight";
+                static final String STYLE_HIGHLIGHT = "highlight";
                 static final String STYLE_UNDERLINE = "underline";
                 static final String STYLE_STRIKE = "strike";
+                static final String[] STYLES = {STYLE_HIGHLIGHT, STYLE_UNDERLINE, STYLE_STRIKE};
                 static final class Anchor {
                     final int chapter, start, end, spineIndex, sourceStart;
                     final String quote;
+                    final String cfiPath;
                     Anchor(int chapter, int start, int end, int spineIndex, int sourceStart, String quote) {
+                        this(chapter, start, end, spineIndex, sourceStart, quote, "");
+                    }
+                    Anchor(int chapter, int start, int end, int spineIndex, int sourceStart, String quote, String cfiPath) {
                         this.chapter = chapter; this.start = start; this.end = end;
                         this.spineIndex = spineIndex; this.sourceStart = sourceStart; this.quote = quote;
+                        this.cfiPath = cfiPath == null ? "" : cfiPath;
                     }
                 }
                 static final class Record {
@@ -115,6 +166,7 @@ public final class DigestExportTest {
                 java.util.List<Record> list(String bookId) { return java.util.Collections.emptyList(); }
                 java.util.List<Record> list(String bookId, int sort, int limit) { return java.util.Collections.emptyList(); }
                 String insert(String bookId, Anchor anchor, String type, int color, String note) { return ""; }
+                String insert(String bookId, Anchor anchor, String type, int color, String note, String style) { return ""; }
             }
             class IdeaStore {
                 static final class Idea {

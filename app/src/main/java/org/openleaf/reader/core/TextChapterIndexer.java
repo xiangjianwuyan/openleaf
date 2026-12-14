@@ -1,7 +1,7 @@
 package org.openleaf.reader.core;
 
+import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
-import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.io.Reader;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
@@ -27,8 +28,8 @@ import java.util.List;
  *
  * 分章与切分语义与 BookParser.parseTxt 保持一致：
  * - 标题判定复用 TextChapterHeadings.isHeading（含 isolated 前后空行判定）
- * - 单章超过 MAX_CHAPTER_CHARS 时在段落/换行/空格处切分
- * - 编码检测：BOM（UTF-8/UTF-16LE/BE）→ 严格 UTF-8 → GB18030 回退
+ * - 每次解码及行片段有界，章节正文最多 MAX_CHAPTER_CHARS，避免切开代理对
+ * - 编码检测复用 TextEncoding，与导入验证及全量解析一致
  */
 public final class TextChapterIndexer {
     private TextChapterIndexer() { }
@@ -110,8 +111,9 @@ public final class TextChapterIndexer {
         List<ChapterMeta> chapters = new ArrayList<>();
         String bookTitle = fileTitle(file);
 
-        try (DataOutputStream out = new DataOutputStream(new FileOutputStream(cache))) {
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(cache), 65536)) {
             scan(file, charset, out, chapters, bookTitle, effective, override != null, matchBudgetMs);
+            out.flush();
         } catch (Exception failure) {
             if (cache.exists()) cache.delete();
             throw failure;
@@ -120,26 +122,9 @@ public final class TextChapterIndexer {
         return new Result(bookTitle, chapters, cache);
     }
 
-    /** BOM 检测 + UTF-8/GB18030 可用性判定。 */
+    /** Shared with import validation and eager parsing. */
     private static Charset detectCharset(File file) throws IOException {
-        byte[] prefix = new byte[3];
-        int length = 0;
-        try (InputStream in = new FileInputStream(file)) {
-            int n;
-            while (length < prefix.length && (n = in.read(prefix, length, prefix.length - length)) > 0) length += n;
-        }
-        if (length >= 2 && ((prefix[0] & 255) == 0xFF && (prefix[1] & 255) == 0xFE)) return StandardCharsets.UTF_16LE;
-        if (length >= 2 && ((prefix[0] & 255) == 0xFE && (prefix[1] & 255) == 0xFF)) return StandardCharsets.UTF_16BE;
-        if (length >= 3 && ((prefix[0] & 255) == 0xEF && (prefix[1] & 255) == 0xBB && (prefix[2] & 255) == 0xBF))
-            return StandardCharsets.UTF_8;
-        // 无 BOM：尝试严格 UTF-8，失败回退 GB18030
-        try {
-            Charset utf8 = StandardCharsets.UTF_8;
-            validateDecodable(file, utf8);
-            return utf8;
-        } catch (CharacterCodingException invalid) {
-            return Charset.forName("GB18030");
-        }
+        return TextEncoding.detect(file, null).charset;
     }
 
     private static void validateDecodable(File file, Charset charset) throws IOException {
@@ -155,25 +140,84 @@ public final class TextChapterIndexer {
      * forced=false 沿用 0.27.0 的 skip 逻辑；forced=true 时 skip 由文件实际 BOM 决定，
      * 修掉"用户强制 UTF-16 但文件无 BOM 时无条件 skip=2 丢前 2 字节"的坑。
      */
-    private static void scan(File file, Charset charset, DataOutputStream out,
+    // A bounded sample distinguishes novel chapters from compact numbered lists.
+    private static boolean hasNumberedChapterRun(File file, Charset charset, int skip) throws IOException {
+        try (InputStream raw = new FileInputStream(file)) {
+            for (int i = 0; i < skip; i++) if (raw.read() < 0) return false;
+            try (Reader reader = new java.io.BufferedReader(new InputStreamReader(raw, charset))) {
+                StringBuilder line = new StringBuilder(121);
+                boolean blankBefore = true, afterCr = false;
+                int previous = 0, previousStart = 0, run = 0, start = 0;
+                for (int offset = 0; offset < 131072; offset++) {
+                    if ((offset & 8191) == 0) checkCancelled();
+                    int ch = reader.read();
+                    if (ch < 0) break;
+                    if (afterCr && ch == '\n') { afterCr = false; start = offset + 1; continue; }
+                    afterCr = ch == '\r';
+                    if (ch != '\r' && ch != '\n') {
+                        if (line.length() < 121) line.append((char) ch);
+                        continue;
+                    }
+                    String heading = ChapterWriter.trim(line.toString());
+                    var candidate = blankBefore && line.length() < 121 ? TextChapterHeadings.numberedChapterLine(heading) : null;
+                    if (candidate != null) {
+                        run = candidate.number == previous + 1 && start - previousStart >= 256 ? run + 1 : 1;
+                        previous = candidate.number;
+                        previousStart = start;
+                        if (run == 3) return true;
+                    }
+                    blankBefore = heading.isEmpty() && line.length() < 121;
+                    line.setLength(0);
+                    start = offset + 1;
+                }
+                return false;
+            }
+        }
+    }
+
+    private static void scan(File file, Charset charset, OutputStream out,
                              List<ChapterMeta> chapters, String bookTitle, ChapterRule rule,
                              boolean forced, long matchBudgetMs) throws IOException {
         int skip = bomSkip(file, forced, charset);
+        boolean autoNumbered = (rule.mode() == ChapterRule.Mode.CONSERVATIVE || rule.mode() == ChapterRule.Mode.STANDARD
+                || rule.mode() == ChapterRule.Mode.LOOSE) && hasNumberedChapterRun(file, charset, skip);
         try (InputStream raw = new FileInputStream(file)) {
             for (int i = 0; i < skip; i++) if (raw.read() < 0) throw new IOException("TXT 编码标记不完整");
             try (Reader reader = new InputStreamReader(raw, charset)) {
-                BufferedReader lines = new BufferedReader(new FilterReader(reader) {
-                    @Override public int read(char[] buffer, int offset, int count) throws IOException {
-                        checkCancelled();
-                        return super.read(buffer, offset, count);
-                    }
-                }, 16384);
-                ChapterWriter writer = new ChapterWriter(out, chapters, bookTitle, rule, matchBudgetMs);
-                String line;
-                while ((line = lines.readLine()) != null) {
+                ChapterWriter writer = new ChapterWriter(out, chapters, bookTitle, rule, matchBudgetMs, autoNumbered);
+                char[] buffer = new char[16384];
+                StringBuilder line = new StringBuilder(8192);
+                int sourceOffset = 0, lineStart = 0;
+                boolean afterCr = false, longLine = false;
+                int count;
+                while ((count = reader.read(buffer)) != -1) {
                     checkCancelled();
-                    writer.consume(line);
+                    for (int i = 0; i < count; i++) {
+                        char value = buffer[i];
+                        if (afterCr && value == '\n') { afterCr = false; continue; }
+                        afterCr = false;
+                        if (value == '\r' || value == '\n') {
+                            if (longLine) writer.endLongLine(line.toString(), sourceOffset - line.length());
+                            else writer.consume(line.toString(), lineStart);
+                            line.setLength(0);
+                            sourceOffset++;
+                            lineStart = sourceOffset;
+                            longLine = false;
+                            afterCr = value == '\r';
+                        } else {
+                            line.append(value);
+                            sourceOffset++;
+                            if (line.length() == 8192) {
+                                if (longLine) writer.appendLongLine(line.toString(), sourceOffset - line.length());
+                                else writer.beginLongLine(line.toString(), lineStart);
+                                line.setLength(0);
+                                longLine = true;
+                            }
+                        }
+                    }
                 }
+                if (longLine) writer.endLongLine(line.toString(), sourceOffset - line.length());
+                else if (line.length() != 0) writer.consume(line.toString(), lineStart);
                 checkCancelled();
                 writer.finish();
             }
@@ -186,7 +230,7 @@ public final class TextChapterIndexer {
      */
     private static int bomSkip(File file, boolean forced, Charset charset) throws IOException {
         int skip = 0;
-        if (forced) {
+        if (forced || charset == StandardCharsets.UTF_16LE || charset == StandardCharsets.UTF_16BE) {
             byte[] head = new byte[3];
             int headLength = 0;
             try (InputStream in = new FileInputStream(file)) {
@@ -242,83 +286,189 @@ public final class TextChapterIndexer {
 
     /** 章节写出器：有界缓冲（单章超过上限即切分），标题处结算上一章。 */
     private static final class ChapterWriter {
-        private final DataOutputStream out;
+        private final OutputStream out;
         private final List<ChapterMeta> chapters;
         private final ChapterRule rule;
         private final StringBuilder content = new StringBuilder(BookParser.MAX_CHAPTER_CHARS + 256);
+        private final byte[] writeBuf = new byte[16384];
+        private long writtenBytes;
         private String chapterTitle;
         private int chapterSourceStart;
-        private long chapterChars;
         private boolean previousBlank = true;
-        private String pendingLine;      // 延迟一行判定 isolated（需要看下一行是否空白）
-        private boolean pendingBlank;
+        private String pendingLine;      // Only one bounded logical line is retained for isolated headings.
+        private boolean pendingBlank, pendingBeforeBlank;
+        private int pendingStart;
+        private char longMarker;
+        private int longMarkerWidth;
+        private boolean longMarkerEnded, longOtherContent;
         private char fence, fenceMarker;
         private int fenceWidth;
         private final long matchBudgetMs;
+        private TextChapterHeadings.NumberedTitle previousNumbered;
+        private int previousHeadingStart;
+        private boolean bodySinceHeading;
+        private static final int ADJACENT_HEADING_LIMIT = 256;
 
-        ChapterWriter(DataOutputStream out, List<ChapterMeta> chapters, String bookTitle, ChapterRule rule,
-                      long matchBudgetMs) {
+        private final boolean autoNumbered;
+
+        ChapterWriter(OutputStream out, List<ChapterMeta> chapters, String bookTitle, ChapterRule rule,
+                      long matchBudgetMs, boolean autoNumbered) {
             this.out = out; this.chapters = chapters; this.chapterTitle = bookTitle; this.rule = rule;
             this.matchBudgetMs = matchBudgetMs;
+            this.autoNumbered = autoNumbered;
         }
 
-        void consume(String rawLine) {
-            String line = rawLine.replace("\r", "");
+        void consume(String line, int sourceStart) throws IOException {
             boolean currentBlank = isBlank(line);
-            if (pendingLine != null) process(pendingLine, previousBlank && currentBlank);
-            previousBlank = pendingBlank;
+            if (pendingLine != null) {
+                process(pendingLine, pendingBeforeBlank, currentBlank, pendingStart);
+                previousBlank = pendingBlank;
+            }
+            pendingBeforeBlank = previousBlank;
             pendingLine = line;
             pendingBlank = currentBlank;
+            pendingStart = sourceStart;
         }
 
-        void finish() {
-            if (pendingLine != null) process(pendingLine, previousBlank);
+        void beginLongLine(String first, int sourceStart) throws IOException {
+            // A line longer than the heading budget is body text. Never retain it for readLine().
+            if (pendingLine != null) {
+                process(pendingLine, pendingBeforeBlank, false, pendingStart);
+                pendingLine = null;
+            }
+            previousBlank = false;
+            bodySinceHeading = true;
+            longMarker = 0;
+            longMarkerWidth = 0;
+            int leading = 0;
+            while (leading < 4 && first.charAt(leading) == ' ') leading++;
+            longMarkerEnded = false;
+            longOtherContent = leading >= 4 || (first.charAt(leading) != '`' && first.charAt(leading) != '~');
+            appendLongLine(first, sourceStart);
+        }
+
+        void appendLongLine(String part, int sourceStart) throws IOException {
+            // Retain enough fence state to keep headings after very long fenced lines correct.
+            for (int i = 0; i < part.length(); i++) {
+                char c = part.charAt(i);
+                if (longOtherContent) continue;
+                if (longMarker == 0) {
+                    if (isWs(c)) continue;
+                    if (c == '`' || c == '~') { longMarker = c; longMarkerWidth = 1; }
+                    else longOtherContent = true;
+                } else if (!longMarkerEnded && c == longMarker) longMarkerWidth++;
+                else {
+                    longMarkerEnded = true;
+                    if (!isWs(c)) longOtherContent = true;
+                }
+            }
+            append(part, sourceStart);
+        }
+
+        void endLongLine(String last, int sourceStart) throws IOException {
+            appendLongLine(last, sourceStart);
+            append("\n", sourceStart + last.length());
+            if (longMarkerWidth >= 3) {
+                if (fence == 0) { fence = longMarker; fenceMarker = longMarker; fenceWidth = longMarkerWidth; }
+                else if (longMarker == fenceMarker && longMarkerWidth >= fenceWidth && !longOtherContent) fence = 0;
+            }
+        }
+
+        void finish() throws IOException {
+            if (pendingLine != null) process(pendingLine, pendingBeforeBlank, true, pendingStart);
             flushChapter();
         }
 
-        private void process(String line, boolean isolated) {
+        private void process(String line, boolean beforeBlank, boolean afterBlank, int sourceStart) throws IOException {
             String heading = trim(line);
             char marker = heading.isEmpty() ? 0 : heading.charAt(0);
             int markerWidth = 0;
-            if (marker == '`' || marker == '~')
+            // A Markdown fence may be indented by at most three ASCII spaces.
+            int leading = 0;
+            while (leading < line.length() && leading < 4 && line.charAt(leading) == ' ') leading++;
+            boolean fenceIndent = leading < 4 && leading < line.length() && line.charAt(leading) == marker;
+            if (fenceIndent && (marker == '`' || marker == '~'))
                 while (markerWidth < heading.length() && heading.charAt(markerWidth) == marker) markerWidth++;
-            boolean isHeading = fence == 0 && markerWidth < 3 && rightTrimLeft(heading).length() <= 512
-                    && rule.isHeading(rightTrimLeft(heading), isolated, matchBudgetMs);
+            boolean eligible = fence == 0 && markerWidth < 3 && heading.length() <= 512;
+            boolean isHeading = eligible && rule.isHeading(heading, beforeBlank && afterBlank, matchBudgetMs);
+            var profiled = autoNumbered && eligible && beforeBlank ? TextChapterHeadings.numberedChapterLine(heading) : null;
+            boolean profileMatch = profiled != null && (previousNumbered == null ||
+                    (profiled.number >= previousNumbered.number && sourceStart - previousHeadingStart >= 256));
+            if (profileMatch) isHeading = true;
+            TextChapterHeadings.NumberedTitle numbered = profiled != null ? profiled : eligible
+                    && (isHeading || (beforeBlank && previousNumbered != null))
+                    ? TextChapterHeadings.numberedTitle(heading) : null;
+            boolean same = numbered != null && previousNumbered != null
+                    && numbered.number == previousNumbered.number && numbered.title.equals(previousNumbered.title);
+            boolean duplicate = same && ((profiled != null && isHeading)
+                    || (!bodySinceHeading && sourceStart - previousHeadingStart <= ADJACENT_HEADING_LIMIT));
+            // An accepted heading, intervening body, a preceding blank and a consecutive number
+            // are required before splitting on a weaker, non-isolated numeric title.
+            if (!isHeading && beforeBlank && bodySinceHeading && rule.mode() == ChapterRule.Mode.CONSERVATIVE
+                    && numbered != null && previousNumbered != null
+                    && numbered.number == previousNumbered.number + 1) isHeading = true;
             if (markerWidth >= 3) {
                 if (fence == 0) { fence = marker; fenceMarker = marker; fenceWidth = markerWidth; }
                 else if (marker == fenceMarker && markerWidth >= fenceWidth && markerWidth == heading.length()) fence = 0;
             }
-            if (isHeading) {
+            if (isHeading && !duplicate) {
                 flushChapter();
                 chapterTitle = heading.isEmpty() ? "第" + (chapters.size() + 1) + "章" : bounded(heading);
-                chapterSourceStart = lineStartOffset();
-                chapterChars = 0;
+                previousNumbered = numbered;
+                previousHeadingStart = sourceStart;
+                bodySinceHeading = false;
+            } else if (!duplicate && !heading.isEmpty()) {
+                bodySinceHeading = true;
             }
-            appendWithSplit(line);
+            // Duplicate headings remain in the text and at their original source offsets.
+            append(line, sourceStart);
+            append("\n", sourceStart + line.length());
         }
 
-        private void appendWithSplit(String line) {
-            String withNewline = line + "\n";
-            content.append(withNewline);
-            chapterChars += withNewline.length();
-            if (content.length() > BookParser.MAX_CHAPTER_CHARS) flushChapter();
+        private void append(String text, int sourceStart) throws IOException {
+            int len = text.length();
+            int pos = 0;
+            while (pos < len) {
+                int space = BookParser.MAX_CHAPTER_CHARS - content.length();
+                if (space <= 0) {
+                    int cut = BookParser.MAX_CHAPTER_CHARS;
+                    if (Character.isHighSurrogate(content.charAt(cut - 1)) && Character.isLowSurrogate(text.charAt(pos))) cut--;
+                    flushPrefix(cut);
+                    space = BookParser.MAX_CHAPTER_CHARS - content.length();
+                }
+                if (content.length() == 0) chapterSourceStart = sourceStart + pos;
+                int take = Math.min(space, len - pos);
+                content.append(text, pos, pos + take);
+                pos += take;
+            }
         }
 
-        private void flushChapter() {
-            if (content.length() == 0) return;
-            String text = content.toString();
-            byte[] encoded = text.getBytes(StandardCharsets.UTF_16LE);
-            try {
-                long offset = out.size();
-                out.write(encoded);
-                String key = chapterSourceStart >= 0 ? "src:" + chapterSourceStart : "chapter:" + chapters.size();
-                chapters.add(new ChapterMeta(chapterTitle, key, chapterSourceStart,
-                        text.length(), encoded.length, offset));
-            } catch (IOException e) { throw new IllegalStateException("写入章节缓存失败", e); }
-            content.setLength(0);
-        }
+        private void flushChapter() throws IOException { flushPrefix(content.length()); }
 
-        private int lineStartOffset() { return chapterChars == 0 ? chapterSourceStart + (int) chapterChars : (int) chapterChars; }
+        private void flushPrefix(int count) throws IOException {
+            if (count == 0) return;
+            checkCancelled();
+            if (chapters.size() >= BookParser.MAX_CHAPTERS)
+                throw new IOException("电子书章节数超过 " + BookParser.MAX_CHAPTERS + " 上限");
+            long offset = writtenBytes;
+            int byteSize = count * 2;
+            int pos = 0;
+            while (pos < count) {
+                int chunk = Math.min(count - pos, writeBuf.length / 2);
+                for (int i = 0; i < chunk; i++) {
+                    char c = content.charAt(pos + i);
+                    writeBuf[i * 2] = (byte) (c & 0xFF);
+                    writeBuf[i * 2 + 1] = (byte) ((c >>> 8) & 0xFF);
+                }
+                out.write(writeBuf, 0, chunk * 2);
+                pos += chunk;
+            }
+            writtenBytes += byteSize;
+            chapters.add(new ChapterMeta(chapterTitle, "src:" + chapterSourceStart, chapterSourceStart,
+                    count, byteSize, offset));
+            content.delete(0, count);
+            chapterSourceStart += count;
+        }
         private static boolean isBlank(String line) { return trim(line).isEmpty(); }
         private static String trim(String s) {
             int a = 0, b = s.length();

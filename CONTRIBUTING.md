@@ -6,7 +6,7 @@
 
 提交前运行核心解析器测试、assembleDebug 和 lintDebug。解析、路径校验和数据持久化变更应增加覆盖实际边界的测试。界面变更应在至少一台设备或模拟器上检查文字放大、横屏、返回与进度恢复。
 
-请保持变更范围清晰，勿提交生成文件、SDK、Gradle缓存、签名、访问令牌或受版权限制的书籍。新增依赖必须说明用途及许可。提交贡献表示你有权以本项目 MIT License 提供该贡献。
+请保持变更范围清晰，勿提交生成文件、SDK、Gradle缓存、签名、访问令牌或受版权限制的书籍。新增依赖请说明用途及版本。提交前请确认有权提供所提交的内容。
 
 ## 构建与测试
 
@@ -21,6 +21,10 @@ java -cp core-tests/build17 <测试名>
 ```
 
 完整构建（含 lint）：`gradle clean assembleDebug lintDebug`。提交前所有 core 测试类全跑一遍，不只是新增的那一个。
+
+## 新增排版项的流程
+
+`core/TypographyIntent.java` 是纯文字页与 EPUB 图文页排版意图的唯一真源。新增排版项时：先在 `TypographyIntent` 加档位、默认值与迁移规则；再分别接到 `ReaderStyle`/`ReaderActivity` 与 `TypographyCss`/`EpubActivity`；最后补 `core-tests/TypographyIntentTest` 与 `TypographyCssTest` 断言。禁止只在某一端新增偏好键——字号上限、行距档位与计数文案都曾因此漂移。
 
 ## 体验改动的三条门禁
 

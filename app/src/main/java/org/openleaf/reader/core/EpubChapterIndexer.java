@@ -1,10 +1,10 @@
 package org.openleaf.reader.core;
 
-import java.io.DataOutputStream;
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -81,8 +81,9 @@ public final class EpubChapterIndexer {
         File cache = File.createTempFile("openleaf-epub-idx-", ".bin", cacheDir);
         List<ChapterMeta> chapters = new ArrayList<ChapterMeta>();
         String[] bookTitle = new String[1];
-        try (DataOutputStream out = new DataOutputStream(new FileOutputStream(cache))) {
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(cache), 65536)) {
             bookTitle[0] = BookParser.indexEpub(file, new WriterSink(out, chapters));
+            out.flush();
         } catch (Exception failure) {
             if (cache.exists()) cache.delete();
             throw failure;
@@ -93,24 +94,53 @@ public final class EpubChapterIndexer {
 
     /** 把每个分片顺序写进缓存，并同步记录元数据。 */
     private static final class WriterSink implements BookParser.ChapterSink {
-        private final DataOutputStream out;
+        private final OutputStream out;
         private final List<ChapterMeta> chapters;
+        private final byte[] writeBuf = new byte[16384];
+        private long writtenBytes;
         private int globalOrdinal;
 
-        WriterSink(DataOutputStream out, List<ChapterMeta> chapters) {
+        WriterSink(OutputStream out, List<ChapterMeta> chapters) {
             this.out = out;
             this.chapters = chapters;
         }
 
         @Override
         public void accept(String title, String text, int spineIndex) throws IOException {
-            byte[] encoded = text.getBytes(StandardCharsets.UTF_16LE);
-            long offset = out.size();
-            out.write(encoded);
+            long offset = writtenBytes;
+            int len = text.length();
+            int cacheBytes = len * 2;
+            int pos = 0;
+            while (pos < len) {
+                int chunk = Math.min(len - pos, writeBuf.length / 2);
+                for (int i = 0; i < chunk; i++) {
+                    char c = text.charAt(pos + i);
+                    writeBuf[i * 2] = (byte) (c & 0xFF);
+                    writeBuf[i * 2 + 1] = (byte) ((c >>> 8) & 0xFF);
+                }
+                out.write(writeBuf, 0, chunk * 2);
+                pos += chunk;
+            }
+            writtenBytes += cacheBytes;
             String key = "spine:" + spineIndex + ":" + globalOrdinal;
             chapters.add(new ChapterMeta(title, key, spineIndex, -1,
-                    text.length(), text.getBytes(StandardCharsets.UTF_8).length, encoded.length, offset));
+                    len, utf8Length(text), cacheBytes, offset));
             globalOrdinal++;
+        }
+
+        private static int utf8Length(String text) {
+            int bytes = 0;
+            int len = text.length();
+            for (int i = 0; i < len; i++) {
+                char c = text.charAt(i);
+                if (c < 0x80) bytes += 1;
+                else if (c < 0x800) bytes += 2;
+                else if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(text.charAt(i + 1))) {
+                    bytes += 4;
+                    i++;
+                } else bytes += 3;
+            }
+            return bytes;
         }
     }
 }

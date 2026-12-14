@@ -53,6 +53,7 @@ public final class BulkFixtureProvider extends DocumentsProvider {
         String name = id.substring(id.lastIndexOf('/') + 1);
         String mime = name.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf") ? "application/pdf"
                 : name.toLowerCase(java.util.Locale.ROOT).endsWith(".epub") ? "application/epub+zip" : "text/plain";
+        if (id.startsWith("pipe/format-probe/")) mime = "application/octet-stream";
         add(cursor, id, name, mime, documentSize(id));
         return cursor;
     }
@@ -93,7 +94,20 @@ public final class BulkFixtureProvider extends DocumentsProvider {
         return new File(dir,android.util.Base64.encodeToString(id.getBytes(StandardCharsets.UTF_8),
                 android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE));
     }
+    private static final class FormatProbeFixture {
+        static final byte[] EPUB = createEpub();
+
+        private static byte[] createEpub() {
+            try { return EpubQaBootstrapActivity.epubBytes(); }
+            catch (Exception failure) { throw new IllegalStateException("Cannot create EPUB fixture", failure); }
+        }
+    }
+
     private static byte[] bytes(String id) {
+        if (id.equals("pipe/format-probe/book")) return FormatProbeFixture.EPUB;
+        if (id.equals("pipe/format-probe/broken")) {
+            return "%PDF-1.7\nTruncated document".getBytes(StandardCharsets.US_ASCII);
+        }
         if(CHANGED.contains(id))return ("Changed source: "+id).getBytes(StandardCharsets.UTF_8);
         if(id.endsWith(".pdf"))return "%PDF-1.7\nSynthetic fixture only.\n".getBytes(StandardCharsets.US_ASCII);
         if(id.endsWith("/same-a.txt")||id.endsWith("/same-b.txt"))return SHARED;
@@ -111,10 +125,38 @@ public final class BulkFixtureProvider extends DocumentsProvider {
         if(file.exists()&&!file.delete())throw new FileNotFoundException("Could not remove synthetic test file");
         DELETED.add(id);
     }
+    private ParcelFileDescriptor openBackupFixture(String id, String mode) throws FileNotFoundException {
+        File file = fixtureFile(getContext(), id);
+        // Instrumentation precreates only its own files; do not create arbitrary destinations here.
+        if (!file.isFile()) throw new FileNotFoundException("Unstaged backup fixture");
+        int flags = ParcelFileDescriptor.parseMode(mode);
+        if (!"r".equals(mode) || !id.endsWith("/truncated.zip")) return ParcelFileDescriptor.open(file, flags);
+        try (java.io.InputStream full = new java.io.FileInputStream(file)) {
+            byte[] prefix = new byte[8];
+            new java.io.DataInputStream(full).readFully(prefix);
+            ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+            try (java.io.OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
+                out.write(prefix);
+            } catch (java.io.IOException failure) {
+                pipe[0].close();
+                throw failure;
+            }
+            return pipe[0];
+        } catch (java.io.IOException failure) {
+            FileNotFoundException unavailable = new FileNotFoundException("Cannot produce truncated backup readback");
+            unavailable.initCause(failure);
+            throw unavailable;
+        }
+    }
+
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal cancellation)
             throws FileNotFoundException {
         if (cancellation != null) cancellation.throwIfCanceled();
         if(DELETED.contains(id))throw new FileNotFoundException("Synthetic document was deleted");
+        if (BuildConfig.APPLICATION_ID.equals("org.openleaf.reader.localreaderqa")
+                && id.matches("backup-export/[0-9a-f]{32}/(complete|truncated)\\.zip")) {
+            return openBackupFixture(id, mode);
+        }
         if (!"r".equals(mode)) throw new FileNotFoundException("Read-only fixture");
         if(id.startsWith("pipe/")) {
             try {

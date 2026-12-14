@@ -36,7 +36,9 @@ final class NotePackage {
             item.put("spineIndex", record.anchor.spineIndex);
             item.put("sourceStart", record.anchor.sourceStart);
             item.put("quote", record.anchor.quote);
+            item.put("cfiPath", record.anchor.cfiPath);
             item.put("type", record.type);
+            item.put("style", record.style);
             item.put("color", record.color);
             item.put("note", record.note);
             annotations.put(item);
@@ -56,7 +58,7 @@ final class NotePackage {
     }
 
     /**
-     * 导出为 Markdown / TXT / CSV。借鉴 Anx Reader (MIT) export_notes 与 Koodo export.ts 的列设计，
+     * 导出为 Markdown / TXT / CSV。借鉴 Anx Reader export_notes 与 Koodo export.ts 的列设计，
      * OpenLeaf 自行实现。CSV 使用 GBK 编码以兼容 Excel（见 exportCsvBytes）。
      */
     static String exportText(Context context, String bookId, String title, String format) throws Exception {
@@ -206,6 +208,8 @@ final class NotePackage {
             int spine = item.optInt("spineIndex", -1);
             int source = item.optInt("sourceStart", -1);
             String quote = item.optString("quote", "");
+            // 旧笔记文件没有 cfiPath：回落空串，按 TXT 锚点导入，行为与旧版一致。
+            String cfiPath = item.optString("cfiPath", "");
             String type = item.optString("type", AnnotationStore.TYPE_HIGHLIGHT);
             String note = item.optString("note", "");
             int color = item.optInt("color", 0xFFFFE6A3);
@@ -214,9 +218,12 @@ final class NotePackage {
                 continue;
             if (!AnnotationStore.TYPE_HIGHLIGHT.equals(type) && !AnnotationStore.TYPE_BOOKMARK.equals(type))
                 type = AnnotationStore.TYPE_HIGHLIGHT;
-            AnnotationStore.Anchor anchor = new AnnotationStore.Anchor(chapter, start, end, spine, source, quote);
+            String style = item.optString("style", AnnotationStore.STYLE_HIGHLIGHT);
+            if (!java.util.Arrays.asList(AnnotationStore.STYLES).contains(style))
+                style = AnnotationStore.STYLE_HIGHLIGHT;
+            AnnotationStore.Anchor anchor = new AnnotationStore.Anchor(chapter, start, end, spine, source, quote, cfiPath);
             // insert 写库失败返回 null：必须计入 failed，不能假装导入成功
-            if (store.insert(bookId, anchor, type, color, note) == null) failed++;
+            if (store.insert(bookId, anchor, type, color, note, style) == null) failed++;
             else imported++;
         }
         return new ImportResult(imported, failed, truncated);

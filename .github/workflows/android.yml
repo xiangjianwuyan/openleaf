@@ -25,22 +25,22 @@ jobs:
         run: |
           mkdir -p core-tests/out
           # 固定 JDK 17：JDK 27 的 XML 深度限制会让 BookParserTest 深度用例误报失败。
-          javac -encoding UTF-8 -d core-tests/out app/src/main/java/org/openleaf/reader/core/*.java \
+          javac -encoding UTF-8 -cp app/libs/re2j-1.8.jar -d core-tests/out app/src/main/java/org/openleaf/reader/core/*.java \
+            core-tests/EpubStreamingOomProbe.java \
             core-tests/BookParserTest.java core-tests/BookSearchTest.java core-tests/TextChapterHeadingsTest.java \
             core-tests/EpubTocTest.java core-tests/EpubIllustratedTest.java \
-            core-tests/EpubCfiTest.java core-tests/EpubCfiRenderTest.java
-          java -Xmx512m -cp core-tests/out BookParserTest
-          java -Xmx512m -cp core-tests/out BookSearchTest
-          java -Xmx512m -cp core-tests/out TextChapterHeadingsTest
-          java -Xmx512m -cp core-tests/out EpubTocTest
-          java -Xmx512m -cp core-tests/out EpubIllustratedTest
-          java -Xmx512m -cp core-tests/out EpubCfiTest
-          java -Xmx512m -cp core-tests/out EpubCfiRenderTest
+            core-tests/EpubCfiTest.java core-tests/EpubCfiRenderTest.java \
+            core-tests/ImportCompatibilityRegressionTest.java
+          for t in BookParserTest BookSearchTest TextChapterHeadingsTest EpubTocTest EpubIllustratedTest \
+                   EpubCfiTest EpubCfiRenderTest ImportCompatibilityRegressionTest; do
+            java -Xmx768m -cp core-tests/out:app/libs/re2j-1.8.jar "$t" || exit 1
+          done
       - name: Test feature cores
         run: |
           mkdir -p core-tests/features
           # 所有 core 类 + 纯 JVM 特性测试一起编译；依赖 Android 层的测试（如 CatalogProtocolTest）不在此组。
-          javac -encoding UTF-8 -d core-tests/features app/src/main/java/org/openleaf/reader/core/*.java \
+          javac -encoding UTF-8 -cp app/libs/re2j-1.8.jar:app/libs/jsoup-1.24.1.jar -d core-tests/features app/src/main/java/org/openleaf/reader/core/*.java \
+            app/src/main/java/org/openleaf/reader/EpubPageLayout.java \
             core-tests/FuzzySearchTest.java core-tests/ReadingHabitTest.java core-tests/SpeechTextTest.java \
             core-tests/AudioDspTest.java core-tests/OnlineLibraryTest.java core-tests/ComicFlowTest.java \
             core-tests/ComicSlotsTest.java core-tests/PrefetchFollowTest.java core-tests/AutoReadTest.java \
@@ -48,12 +48,24 @@ jobs:
             core-tests/OnlineReparseTest.java core-tests/SourceRuleVersionTest.java core-tests/BackupManifestTest.java \
             core-tests/DownloadResumeTest.java core-tests/ReadingLedgerTest.java core-tests/PlaybackQueueTest.java \
             core-tests/ReadingPaceTest.java core-tests/AudioCapabilityTest.java core-tests/AudioSleepTimerTest.java \
-            core-tests/ThemeResolverTest.java
+            core-tests/ThemeResolverTest.java core-tests/BookIndexCacheTest.java core-tests/ChapterCacheTest.java \
+            core-tests/CacheCleanupUseCaseTest.java core-tests/DegradationReporterTest.java \
+            core-tests/VideoGesturePolicyTest.java core-tests/VideoResumePolicyTest.java \
+            core-tests/ReplayGainPolicyTest.java core-tests/GaplessQueuePolicyTest.java \
+            core-tests/ComicViewerPolicyTest.java \
+            core-tests/BatchRenamePolicyTest.java core-tests/ArchiveVirtualProviderTest.java \
+            core-tests/CueSheetParserTest.java core-tests/LocalMusicTrackTest.java \
+            core-tests/ReaderCoordinatorCoreTest.java core-tests/MediaShadowPolicyTest.java \\
+            core-tests/EpubVideoLayoutTest.java core-tests/EpubVideoSourceTest.java
           for t in FuzzySearchTest ReadingHabitTest SpeechTextTest AudioDspTest OnlineLibraryTest ComicFlowTest \
                    ComicSlotsTest PrefetchFollowTest AutoReadTest TextChapterIndexerTest OnlineChapterTest \
                    OnlineReparseTest SourceRuleVersionTest BackupManifestTest DownloadResumeTest ReadingLedgerTest \
-                   PlaybackQueueTest ReadingPaceTest AudioCapabilityTest AudioSleepTimerTest ThemeResolverTest; do
-            java -Xmx512m -cp core-tests/features "$t" || exit 1
+                   PlaybackQueueTest ReadingPaceTest AudioCapabilityTest AudioSleepTimerTest ThemeResolverTest \
+                   BookIndexCacheTest ChapterCacheTest CacheCleanupUseCaseTest DegradationReporterTest \
+                   VideoGesturePolicyTest VideoResumePolicyTest ReplayGainPolicyTest GaplessQueuePolicyTest \
+                   ComicViewerPolicyTest BatchRenamePolicyTest ArchiveVirtualProviderTest \
+                   CueSheetParserTest LocalMusicTrackTest org.openleaf.reader.ReaderCoordinatorCoreTest MediaShadowPolicyTest EpubVideoLayoutTest EpubVideoSourceTest; do
+            java -Xmx512m -cp core-tests/features:app/libs/re2j-1.8.jar:app/libs/jsoup-1.24.1.jar "$t" || exit 1
           done
       - name: Build and lint
         run: gradle --no-daemon assembleDebug lintDebug

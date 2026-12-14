@@ -16,6 +16,16 @@ import java.util.Locale;
 public final class AiAssist {
     private AiAssist() { }
 
+    /** Endpoints are validated by the caller; an empty endpoint can never accept a key. */
+    public static String keyForEndpoint(String previousEndpoint, String previousKey,
+                                        String endpoint, String enteredKey) {
+        if (endpoint == null || endpoint.isEmpty()) return "";
+        String saved = previousKey == null ? "" : previousKey;
+        String entered = enteredKey == null ? "" : enteredKey.trim();
+        if (endpoint.equals(previousEndpoint)) return entered.isEmpty() ? saved : entered;
+        return entered.equals(saved) ? "" : entered;
+    }
+
     /** 单次请求最多发送的字符数（按码点），远小于整本书。 */
     public static final int MAX_INPUT_CHARS = 2000;
     /** 单次返回最多接受的字符数。 */

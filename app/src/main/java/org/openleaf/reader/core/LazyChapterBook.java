@@ -43,7 +43,9 @@ public final class LazyChapterBook implements AutoCloseable {
     private final long[] offsets;
     private final int[] byteLengths;
     private final File cacheFile;
+    private final boolean persistentCache;
     private final RandomAccessFile reader;
+    private final List<MobiChapters.TocEntry> toc;
     private final LinkedHashMap<Integer, String> loaded =
             new LinkedHashMap<Integer, String>(MAX_CACHED_CHAPTERS + 1, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<Integer, String> eldest) {
@@ -53,12 +55,21 @@ public final class LazyChapterBook implements AutoCloseable {
 
     private LazyChapterBook(String title, Section[] sections, long[] offsets, int[] byteLengths,
                             File cacheFile, RandomAccessFile reader) {
+        this(title, sections, offsets, byteLengths, cacheFile, reader, java.util.Collections.emptyList(), false);
+    }
+
+    private LazyChapterBook(String title, Section[] sections, long[] offsets, int[] byteLengths,
+                            File cacheFile, RandomAccessFile reader, List<MobiChapters.TocEntry> toc,
+                            boolean persistentCache) {
         this.title = title;
         this.sections = sections;
         this.offsets = offsets;
         this.byteLengths = byteLengths;
         this.cacheFile = cacheFile;
+        this.persistentCache = persistentCache;
         this.reader = reader;
+        this.toc = toc == null ? java.util.Collections.emptyList()
+                : java.util.Collections.unmodifiableList(toc);
     }
 
     public static LazyChapterBook open(File file, String format, File cacheDir) throws Exception {
@@ -88,6 +99,17 @@ public final class LazyChapterBook implements AutoCloseable {
     public static LazyChapterBook open(File file, String format, File cacheDir,
                                        ChapterRule rule, Charset override,
                                        long matchBudgetMs) throws Exception {
+        return openCached(file, format, cacheDir, rule, override, matchBudgetMs, null);
+    }
+
+    /**
+     * 带持久化索引缓存的开书入口。命中 {@link BookIndexCache} 时直接加载 .meta + .bin，免全本重扫。
+     *
+     * @param stableIdentity 可选稳定标识（如 bookId + sha256），使 SAF /proc/self/fd/N 也能命中持久缓存。
+     */
+    public static LazyChapterBook openCached(File file, String format, File cacheDir,
+                                             ChapterRule rule, Charset override,
+                                             long matchBudgetMs, String stableIdentity) throws Exception {
         if (cacheDir == null || (!cacheDir.isDirectory() && !cacheDir.mkdirs()))
             throw new IOException("无法创建章节缓存目录");
         String kind = format == null ? "" : format.trim().toLowerCase(java.util.Locale.ROOT);
@@ -96,21 +118,37 @@ public final class LazyChapterBook implements AutoCloseable {
             int dot = file.getName().lastIndexOf('.');
             kind = dot < 0 ? "" : file.getName().substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
         }
+        ChapterRule effectiveRule = ("txt".equals(kind) || "md".equals(kind))
+                ? (rule == null ? ChapterRule.conservative() : rule) : null;
+        Charset effectiveOverride = ("txt".equals(kind) || "md".equals(kind)) ? override : null;
+        String cacheKey = BookIndexCache.cacheKey(file, kind, effectiveRule, effectiveOverride, stableIdentity);
+        if (cacheKey != null) {
+            BookIndexCache.Entry hit = BookIndexCache.load(cacheDir, cacheKey);
+            if (hit != null) {
+                try {
+                    RandomAccessFile access = new RandomAccessFile(hit.binFile, "r");
+                    return new LazyChapterBook(hit.title, hit.sections, hit.offsets, hit.byteLengths,
+                            hit.binFile, access, hit.toc, true);
+                } catch (IOException ignored) {
+                    // 回退到冷建索引
+                }
+            }
+        }
         // TXT/MD 走流式索引：不再整本 decode 驻留内存，消除大书打开峰值
         if ("txt".equals(kind) || "md".equals(kind))
-            return openText(file, cacheDir, rule == null ? ChapterRule.conservative() : rule,
-                    override, matchBudgetMs);
+            return openText(file, cacheDir, effectiveRule, override, matchBudgetMs, cacheKey);
         // EPUB 走流式索引：逐 spine 写缓存，消除 BookContent 全本驻留（新增唯一分流点）
-        if ("epub".equals(kind)) return openEpub(file, cacheDir);
+        if ("epub".equals(kind)) return openEpub(file, cacheDir, cacheKey);
         // MOBI 走流式索引：逐段解码写 UTF-16LE 缓存，消除 BookContent 全本驻留（唯一分流点）
-        if ("mobi".equals(kind) || "prc".equals(kind) || "azw".equals(kind) || "azw3".equals(kind) || "azw4".equals(kind)) return openMobi(file, kind, cacheDir);
+        if ("mobi".equals(kind) || "prc".equals(kind) || "azw".equals(kind) || "azw3".equals(kind) || "azw4".equals(kind))
+            return openMobi(file, kind, cacheDir, cacheKey);
 
         BookParser.BookContent parsed = BookParser.parse(file, format);
         File cache = File.createTempFile("openleaf-chapters-", ".bin", cacheDir);
         List<Section> meta = new ArrayList<Section>(parsed.chapters.size());
         long[] offsets = new long[parsed.chapters.size()];
         int[] lengths = new int[parsed.chapters.size()];
-        try (DataOutputStream out = new DataOutputStream(new FileOutputStream(cache))) {
+        try (DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(new FileOutputStream(cache), 65536))) {
             for (int i = 0; i < parsed.chapters.size(); i++) {
                 BookParser.Chapter chapter = parsed.chapters.get(i);
                 byte[] encoded = chapter.text.getBytes(StandardCharsets.UTF_16LE);
@@ -123,17 +161,35 @@ public final class LazyChapterBook implements AutoCloseable {
                 meta.add(new Section(chapter.title, key, chapter.spineIndex, chapter.sourceStart,
                         chapter.text.length(), chapter.text.getBytes(StandardCharsets.UTF_8).length));
             }
+            out.flush();
         } catch (Exception failure) {
             if (cache.exists()) cache.delete();
             throw failure;
         }
-        RandomAccessFile access = new RandomAccessFile(cache, "r");
-        return new LazyChapterBook(parsed.title, meta.toArray(new Section[0]), offsets, lengths, cache, access);
+        return finishOpen(parsed.title, meta.toArray(new Section[0]), offsets, lengths,
+                cache, java.util.Collections.emptyList(), cacheDir, cacheKey);
+    }
+
+    private static LazyChapterBook finishOpen(String title, Section[] sections, long[] offsets, int[] lengths,
+                                              File tempBin, List<MobiChapters.TocEntry> toc,
+                                              File cacheDir, String cacheKey) throws IOException {
+        File persistentBin = cacheKey == null ? null
+                : BookIndexCache.commit(cacheDir, cacheKey, tempBin, title, sections, offsets, lengths, toc);
+        File targetFile = persistentBin != null ? persistentBin : tempBin;
+        boolean persistent = persistentBin != null;
+        RandomAccessFile access;
+        try {
+            access = new RandomAccessFile(targetFile, "r");
+        } catch (IOException failure) {
+            if (!persistent && targetFile.exists()) targetFile.delete();
+            throw failure;
+        }
+        return new LazyChapterBook(title, sections, offsets, lengths, targetFile, access, toc, persistent);
     }
 
     /** TXT/MD 流式打开：正文边读边写缓存，只留章节元数据。override 透传给索引器。 */
     private static LazyChapterBook openText(File file, File cacheDir, ChapterRule rule,
-                                            Charset override, long matchBudgetMs) throws Exception {
+                                            Charset override, long matchBudgetMs, String cacheKey) throws Exception {
         TextChapterIndexer.Result indexed = TextChapterIndexer.index(file, cacheDir, rule, override, matchBudgetMs);
         List<Section> meta = new ArrayList<>(indexed.chapters.size());
         long[] offsets = new long[indexed.chapters.size()];
@@ -145,12 +201,12 @@ public final class LazyChapterBook implements AutoCloseable {
             meta.add(new Section(chapter.title, chapter.chapterKey, chapter.spineIndex,
                     chapter.sourceStart, chapter.charCount, chapter.byteSize));
         }
-        RandomAccessFile access = new RandomAccessFile(indexed.cacheFile, "r");
-        return new LazyChapterBook(indexed.title, meta.toArray(new Section[0]), offsets, lengths, indexed.cacheFile, access);
+        return finishOpen(indexed.title, meta.toArray(new Section[0]), offsets, lengths,
+                indexed.cacheFile, java.util.Collections.emptyList(), cacheDir, cacheKey);
     }
 
     /** EPUB 流式打开：与 openText 的转换循环同构，只新增、不改既有方法。 */
-    private static LazyChapterBook openEpub(File file, File cacheDir) throws Exception {
+    private static LazyChapterBook openEpub(File file, File cacheDir, String cacheKey) throws Exception {
         EpubChapterIndexer.Result indexed = EpubChapterIndexer.index(file, cacheDir);
         List<Section> meta = new ArrayList<Section>(indexed.chapters.size());
         long[] offsets = new long[indexed.chapters.size()];
@@ -163,18 +219,12 @@ public final class LazyChapterBook implements AutoCloseable {
             meta.add(new Section(chapter.title, chapter.chapterKey, chapter.spineIndex,
                     chapter.sourceStart, chapter.charCount, chapter.byteSize));
         }
-        RandomAccessFile access;
-        try {
-            access = new RandomAccessFile(indexed.cacheFile, "r");
-        } catch (IOException failure) {
-            indexed.cacheFile.delete();
-            throw failure;
-        }
-        return new LazyChapterBook(indexed.title, meta.toArray(new Section[0]), offsets, lengths, indexed.cacheFile, access);
+        return finishOpen(indexed.title, meta.toArray(new Section[0]), offsets, lengths,
+                indexed.cacheFile, java.util.Collections.emptyList(), cacheDir, cacheKey);
     }
 
     /** MOBI 流式打开：与 openEpub 的转换循环同构，只新增、不改既有方法。 */
-    private static LazyChapterBook openMobi(File file, String kind, File cacheDir) throws Exception {
+    private static LazyChapterBook openMobi(File file, String kind, File cacheDir, String cacheKey) throws Exception {
         // 复用 BookParser 的判定口径：AZW4（Print Replica）明确不支持，分流处必须前置拒绝，
         // 不得因流式分流绕过原有 DRM/AZW4 防护（DRM 仍由 Bridge.stream 的 nativeIsEncrypted 前置拒绝）。
         if ("azw4".equals(kind))
@@ -191,19 +241,14 @@ public final class LazyChapterBook implements AutoCloseable {
             meta.add(new Section(chapter.title, chapter.chapterKey, chapter.spineIndex,
                     chapter.sourceStart, chapter.charCount, chapter.byteSize));
         }
-        RandomAccessFile access;
-        try {
-            access = new RandomAccessFile(indexed.cacheFile, "r");
-        } catch (IOException failure) {
-            indexed.cacheFile.delete();
-            throw failure;
-        }
-        return new LazyChapterBook(indexed.title, meta.toArray(new Section[0]), offsets, lengths, indexed.cacheFile, access);
+        return finishOpen(indexed.title, meta.toArray(new Section[0]), offsets, lengths,
+                indexed.cacheFile, indexed.toc, cacheDir, cacheKey);
     }
 
     public String title() { return title; }
     public int size() { return sections.length; }
     public Section meta(int index) { return sections[index]; }
+    public List<MobiChapters.TocEntry> toc() { return toc; }
 
     public synchronized String load(int index) throws IOException {
         if (index < 0 || index >= sections.length) throw new IndexOutOfBoundsException("章节序号无效");
@@ -251,7 +296,7 @@ public final class LazyChapterBook implements AutoCloseable {
 
     @Override public synchronized void close() {
         try { reader.close(); } catch (IOException ignored) { }
-        if (cacheFile.exists()) cacheFile.delete();
+        if (!persistentCache && cacheFile.exists()) cacheFile.delete();
         loaded.clear();
     }
 }

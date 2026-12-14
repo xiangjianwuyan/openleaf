@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:networkSecurityConfig="@xml/openleaf_qa_loopback">
         <!-- Debug-only QA entry: instrumentation cannot start activities on the Android 17 test device. -->
         <activity android:name=".EpubQaBootstrapActivity" android:exported="true" />
         <provider android:name=".BulkFixtureProvider" android:authorities="${applicationId}.debugfixtures" android:exported="true" android:permission="android.permission.MANAGE_DOCUMENTS" android:grantUriPermissions="true">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
+        <provider android:name=".TransferFixtureProvider" android:authorities="${applicationId}.transferqa" android:exported="true" android:permission="android.permission.MANAGE_DOCUMENTS" android:grantUriPermissions="true">
             <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
         </provider>
     </application>
@@ -18,5 +21,17 @@
     <instrumentation android:name="org.openleaf.reader.BackupRoundtripInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
     <instrumentation android:name="org.openleaf.reader.OnlineUpdateInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
     <instrumentation android:name="org.openleaf.reader.IndexCrossEntryInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.ShellSavedStateInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.NativeReaderInputInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
     <instrumentation android:name="org.openleaf.reader.EpubReaderInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.ComicInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.OlMobiJniProbe" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.ReaderViewportInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.ImportNavigationInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.TocFastScrollInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.TocFastScrollIntegrationInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.EpubOriginalStyleInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.AudioLifecycleInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.W05ResumeSeed" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.W05TalkBackGestureProbe" android:targetPackage="${applicationId}" android:functionalTest="true" />
 </manifest>

@@ -254,7 +254,7 @@ public final class BookParserTest {
     }
 
     private static void badZipPaths() throws Exception {
-        for (String path : new String[] {"../escape", "/absolute", "C:/drive", "OPS/../escape", "OPS\\escape"}) {
+        for (String path : new String[] {"../escape", "/absolute", "C:/drive", "./C:/drive", "OPS/../escape", "OPS\\escape"}) {
             Map<String, byte[]> entries = base();
             entries.put(path, bytes("unused"));
             expectFailure("路径", () -> parseZip(entries));
@@ -360,7 +360,7 @@ public final class BookParserTest {
     private static void duplicateManifest() throws Exception {
         Map<String, byte[]> entries = base();
         String item = "<item id='one' href='chapter.xhtml' media-type='application/xhtml+xml'/>";
-        entries.put("OPS/package.opf", bytes(opf(item + item, "<itemref idref='one'/>")));
+        entries.put("OPS/package.opf", bytes(opf(item + "<item id='one' href='other.xhtml' media-type='application/xhtml+xml'/>", "<itemref idref='one'/>")));
         expectFailure("id 重复", () -> parseZip(entries));
     }
 

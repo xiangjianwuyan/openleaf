@@ -1,14 +1,35 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android' version '2.2.10'
+}
 
 dependencies {
+    // RN brownfield: prebuilt AARs + hand-written host (no RN Gradle plugin source build).
+    implementation 'com.facebook.react:react-android:0.81.5'
+    implementation 'com.facebook.react:hermes-android:0.81.5'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation files('libs/jsoup-1.24.1.jar')
+    // 本机阅读：用户自定义正则按线性时间执行，避免灾难性回溯卡住阅读线程。
+    implementation files('libs/re2j-1.8.jar')
     // 0.14.0 T02: Media3 1.11.1（Q6 稳定版）；jsoup 行与 compileOptions 一字不动。
     implementation 'androidx.media3:media3-exoplayer:1.11.1'
     implementation 'androidx.media3:media3-ui:1.11.1'
     implementation 'androidx.media3:media3-session:1.11.1'
-    // 0.34.0 阶段 2-B（Q3 采纳）：junrar 支持 CBR/RAR，Apache-2.0；仅引入 RAR 解码，7z 后置。
+    // 0.34.0 阶段 2-B（Q3 采纳）：junrar 支持 CBR/RAR；仅引入 RAR 解码，7z 后置。
     implementation 'com.github.junrar:junrar:7.5.3'
+    // AI 请求用单次调用的总时限与连接取消，不改变其它网络入口。
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
+
+// Debug builds use Android's standard debug signing. Release builds are unsigned
+// until all four values are supplied through the build environment.
+def releaseStore = providers.environmentVariable('OPENLEAF_KEYSTORE_PATH').orNull
+def releaseStorePassword = providers.environmentVariable('OPENLEAF_STORE_PASSWORD').orNull
+def releaseAlias = providers.environmentVariable('OPENLEAF_KEY_ALIAS').orNull
+def releaseKeyPassword = providers.environmentVariable('OPENLEAF_KEY_PASSWORD').orNull
+def signRelease = [releaseStore, releaseStorePassword, releaseAlias, releaseKeyPassword].every { it?.trim() }
 
 android {
     namespace 'org.openleaf.reader'
@@ -19,38 +40,59 @@ android {
     // T01: pin the NDK used for the one-time ndk-build toolchain verification.
     ndkVersion '27.0.12077973'
     // T01: prebuilt libopenleafmobi.so (built from pinned libmobi sources) ships from jniLibs.
-    // No externalNativeBuild block: avoids duplicate .so packaging between jniLibs and ndk-build output.
+    // Venera JNI is reproducible via src/main/cpp/venera/build-prebuilt.py;
+    // packaging prebuilts avoids a Windows NDK non-ASCII toolchain path failure.
     sourceSets {
         main {
-            jniLibs.srcDirs = ['src/main/jniLibs']
+            jniLibs.srcDirs = ['src/main/jniLibs', 'src/main/cpp/venera/prebuilt']
         }
     }
-    // Beta 自签名配置：仅用于分发给朋友测试，不用于正式上架。
     signingConfigs {
-        beta {
-            storeFile file('release-beta.jks')
-            storePassword 'openleaf-beta-2026'
-            keyAlias 'openleaf-beta'
-            keyPassword 'openleaf-beta-2026'
-            v1SigningEnabled true
-            v2SigningEnabled true
+        if (signRelease) {
+            release {
+                storeFile file(releaseStore)
+                storePassword releaseStorePassword
+                keyAlias releaseAlias
+                keyPassword releaseKeyPassword
+                v1SigningEnabled true
+                v2SigningEnabled true
+            }
+        }
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'
+            universalApk false
         }
     }
     defaultConfig {
         applicationId 'org.openleaf.reader'
         minSdk 26
         targetSdk 35
-        versionCode 77
-        versionName '0.65.0'
+        versionCode 84
+        versionName '0.72.0'
+        testInstrumentationRunner 'org.openleaf.reader.EpubOptimizationInstrumentation'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
     buildTypes {
+        debug {
+            // Keep the full-fat QA build for adb debugging via -PlocalReaderQa.
+            splits.abi.enable !project.hasProperty('localReaderQa')
+            applicationIdSuffix project.hasProperty('localReaderQa') ? '.localreaderqa' : '.w05comparenew'
+        }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.beta
+            if (signRelease) {
+                signingConfig signingConfigs.release
+            }
         }
     }
     lint { abortOnError true }

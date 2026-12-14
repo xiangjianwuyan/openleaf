@@ -191,15 +191,16 @@ public final class BookDetailActivity extends Activity {
         return "未知错误（"+error.getClass().getSimpleName()+"）";
     }
 
-    private static final int PANEL = 0xFFFAFAF9, COVER_PANEL = 0xFFF2F1EE;
+    private static final int PANEL = Ui.BG, COVER_PANEL = Ui.PANEL; // 素笺 paper-bg / paper-inset
 
     private void build() {
         LinearLayout root = Ui.column(this);
         Ui.mount(this, root);
         LinearLayout header = Ui.row(this);
         header.setBackgroundColor(Color.WHITE);
-        header.setPadding(dp(18), dp(15), dp(18), dp(15));
-        TextView heading = Ui.title(this, "编辑书籍信息", 21);
+        header.setPadding(dp(8), dp(10), dp(14), dp(10));
+        header.addView(Ui.linkButton(this, "←", this::onBackPressed, "返回"));
+        TextView heading = Ui.title(this, "书籍详情", 19);
         heading.setTextColor(Ui.INK);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         header.addView(heading, Ui.weight());
@@ -207,20 +208,22 @@ public final class BookDetailActivity extends Activity {
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Ui.color(this, org.openleaf.reader.core.UiTokens.Role.BACKGROUND));
         LinearLayout body = Ui.column(this);
+        Ui.pad(body, 14);
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout hero = Ui.column(this);
-        hero.setBackgroundColor(COVER_PANEL);
-        Ui.pad(hero, 16);
-        body.addView(hero);
+        LinearLayout hero = Ui.groupCard(this);
+        Ui.pad(hero, 14);
+        body.addView(hero, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(body, 10);
         LinearLayout coverRow = Ui.row(this);
         coverRow.setGravity(Gravity.TOP);
         hero.addView(coverRow);
 
         FrameLayout coverFrame = new FrameLayout(this);
-        coverFrame.setBackground(Ui.shape(0xFFE7E5E4, 8, this));
+        coverFrame.setBackground(Ui.shape(Ui.color(this, org.openleaf.reader.core.UiTokens.Role.SOFT), org.openleaf.reader.core.UiTokens.radiusDp(org.openleaf.reader.core.UiTokens.Radius.COVER), this));
         coverFrame.setClipToOutline(true);
         int coverWidth = Math.min(112, Math.max(76, getResources().getConfiguration().screenWidthDp / 3));
         coverRow.addView(coverFrame, new LinearLayout.LayoutParams(dp(coverWidth), dp(coverWidth * 3 / 2)));
@@ -259,10 +262,9 @@ public final class BookDetailActivity extends Activity {
         });
         hero.addView(actionRow(chooseCover, removeCover));
 
-        LinearLayout form = Ui.column(this);
-        Ui.pad(form, 16);
-        form.setBackgroundColor(PANEL);
-        body.addView(form);
+        LinearLayout form = Ui.groupCard(this);
+        Ui.pad(form, 14);
+        body.addView(form, new LinearLayout.LayoutParams(-1, -2));
         description = field(form, "简介", "选填", 5, 16000, 16);
         review = field(form, "我的书评", "写下 200–300 字的阅读感受；留空可清除", 8, 2000, 16);
         review.setMinLines(4);
@@ -274,7 +276,7 @@ public final class BookDetailActivity extends Activity {
                 String value = s.toString().trim();
                 int count = value.codePointCount(0, value.length());
                 reviewCount.setText(count + " / 300 字 · 选填，填写时需 200–300 字");
-                reviewCount.setTextColor(count > 300 || count > 0 && count < 200 ? 0xFFAD493D : Ui.MUTED);
+                reviewCount.setTextColor(count > 300 || count > 0 && count < 200 ? Ui.color(BookDetailActivity.this, org.openleaf.reader.core.UiTokens.Role.DANGER) : Ui.MUTED);
             }
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
         });
@@ -344,7 +346,7 @@ public final class BookDetailActivity extends Activity {
         info.addView(listenRow);
 
         View rule = new View(this);
-        rule.setBackgroundColor(0xFFE7E5E4);
+        rule.setBackgroundColor(Ui.color(this, org.openleaf.reader.core.UiTokens.Role.DIVIDER));
         root.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
         LinearLayout footer = Ui.column(this);
         Ui.pad(footer, 8);
@@ -363,7 +365,7 @@ public final class BookDetailActivity extends Activity {
         save = Ui.button(this, "确定", this::saveDraft);
         save.setTextColor(Color.WHITE);
         save.setBackgroundTintList(new ColorStateList(
-                new int[][]{{-android.R.attr.state_enabled}, {}}, new int[]{0xFF68766D, Ui.GREEN}));
+                new int[][]{{-android.R.attr.state_enabled}, {}}, new int[]{Ui.color(this, org.openleaf.reader.core.UiTokens.Role.SECONDARY), Ui.color(this, org.openleaf.reader.core.UiTokens.Role.ACCENT)}));
         footer.addView(actionRow(cancel, save));
         root.addView(footer);
         root.setFocusableInTouchMode(true);

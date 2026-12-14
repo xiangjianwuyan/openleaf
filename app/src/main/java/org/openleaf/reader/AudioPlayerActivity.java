@@ -2,10 +2,8 @@ package org.openleaf.reader;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -15,11 +13,8 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.Build;
 import android.provider.OpenableColumns;
 import android.os.Bundle;
 import android.os.Handler;
@@ -36,10 +31,16 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.OptIn;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+
 import org.openleaf.reader.core.AudioCapability;
+import org.openleaf.reader.core.GaplessQueuePolicy;
 import org.openleaf.reader.core.Lyrics;
 import org.openleaf.reader.core.MediaSessionIdentity;
 import org.openleaf.reader.core.PlaybackQueue;
+import org.openleaf.reader.core.ReplayGainPolicy;
 import org.openleaf.reader.core.SpeechText;
 import org.openleaf.reader.core.UiTokens;
 
@@ -53,47 +54,47 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 本地音频播放器：借鉴 LocalPlayer（MIT）的队列状态机、音频焦点四态、耳机拔出暂停设计，
+ * 本地音频播放器：借鉴 LocalPlayer的队列状态机、音频焦点四态、耳机拔出暂停设计，
  * 由 OpenLeaf 自行用原生 Java 实现；0.14.0 T02 起播放内核改为 Media3 {@link OpenLeafPlayer}。队列以稳定标识（文件路径）持久化，
  * 支持 shuffle/repeat 三态、LRC 歌词、MediaSession 媒体键，进度按 ReadingHabit 的
  * 「跳变不计时 + 余数结转」口径折算为页数计入阅读统计。
  */
+@OptIn(markerClass = UnstableApi.class)
 public final class AudioPlayerActivity extends Activity {
     /** debug-only 播放状态日志 tag；所有日志由 debugLog 守卫。 */
     private static final String TAG = "OL-PlaybackState";
     /** debuggable 包才输出日志；onCreate 开头由 ApplicationInfo.FLAG_DEBUGGABLE 计算一次。 */
     private boolean debugLog;
-    /** 仅用于 debug 日志的播放器实例序号：创建时递增，释放时读取同一值。 */
-    private int debugInstanceSeq;
     /** 队列顺序枚举。 */
     private enum Repeat { NONE, ONE, ALL }
 
     private final List<String> queue = new ArrayList<>();
     private int currentIndex = -1;
-    private OpenLeafPlayer player;
     private Repeat repeat = Repeat.NONE;
     private boolean shuffled;
     private List<String> originalOrder;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private boolean pageVisible;
+    private boolean activityReleased;
+    private boolean explicitStopRequested;
+    private boolean tickerScheduled;
+    private long uiTickCount;
+    private OpenLeafMediaService service() { return OpenLeafMediaService.getInstance(); }
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            if (player != null && player.isPlaying()) {
-                // 歌词更新与计时解耦：没加载 LRC 也该计时，以前「有歌词才统计」漏掉了大多数曲目
-                if (lyrics != null) updateLyrics(player.position());
-                long now = player.position();
-                if (debugLog) android.util.Log.d(TAG, "position=" + now + " playing=" + player.isPlaying() + " idx=" + currentIndex);
-                tickAudioStats();
-                lastPosition = now;
-                updateProgress(now);
-                // 阶段 2-A：频谱刷新（UI 线程，只读 chain 的快照）
-                if (spectrumVisible && spectrumView != null && player != null) {
-                    AudioProcessorChain chain = player.audioChain();
-                    if (chain != null) { chain.refreshSpectrum(); spectrumView.setLevels(chain.drainSpectrum()); }
-                }
+            tickerScheduled = false;
+            OpenLeafMediaService svc = service();
+            if (!pageVisible || activityReleased || svc == null || !svc.isPlaying()) return;
+            uiTickCount++;
+            long now = svc.position();
+            lastPosition = now;
+            if (lyrics != null) updateLyrics(now);
+            updateProgress(now);
+            if (spectrumOn && spectrumVisible && spectrumView != null) {
+                AudioProcessorChain chain = svc.audioChain();
+                if (chain != null) { chain.refreshSpectrum(); spectrumView.setLevels(chain.drainSpectrum()); }
             }
-            if (player != null && !preparing && !playbackError) showTrackMetadata(player);
-            updatePlaybackStatus();
-            main.postDelayed(this, 1000);
+            scheduleUiTick();
         }
     };
 
@@ -111,69 +112,152 @@ public final class AudioPlayerActivity extends Activity {
                 pausePlayback();
                 sleepTimer.off();
                 sleepFired = true;
-                if (sleepView != null) sleepView.setText("睡眠：关");
+                if (pageVisible && sleepView != null) sleepView.setText("睡眠：关");
                 main.removeCallbacks(this); // 关掉后不再自转
                 return;
             }
-            long left = sleepTimer.remainingSeconds(now);
-            if (sleepView != null) {
-                sleepView.setText("睡眠：" + (left / 60) + ":" + String.format(Locale.ROOT, "%02d", left % 60));
-            }
+            refreshSleepText();
             main.postDelayed(this, 1000);
         }
     };
 
     private long lastPosition;
-    /** 听书计时的墙上起点；用 elapsedRealtime 避免用户改系统时间产生重复事件键。 */
-    private long audioStatsMark;
-    private long audioStatsSegment;
-
-    /**
-     * 每满 60 秒落一段 AUDIO 时长。按曲目 URI 的稳定指纹归属到非书媒体表，
-     * 绝不写 reading_time（它的 book_id 有外键，曲目 URI 曾在这里把主线程崩掉）。
-     */
-    private void tickAudioStats() {
-        long wall = SystemClock.elapsedRealtime();
-        if (audioStatsMark <= 0) { audioStatsMark = wall; audioStatsSegment = wall; return; }
-        long elapsed = wall - audioStatsMark;
-        if (elapsed < 60_000L) return;
-        audioStatsMark = wall;
-        String path = currentPath();
-        if (path == null || path.isEmpty()) return;
-        String key = org.openleaf.reader.core.MediaAttribution.fileKey(path);
-        String name = Uri.parse(path).getLastPathSegment();
-        try {
-            new ReadingStatsStore(this).addMediaSeconds(
-                    org.openleaf.reader.core.ReadingLedger.Kind.AUDIO,
-                    key, name, elapsed / 1000, audioStatsSegment);
-        } catch (RuntimeException ignored) {
-            // 统计失败不该打断播放
+    /** 按真实 isPlaying 状态累计；页面隐藏不改变计时，暂停与缓冲立即封段。 */
+    private long audioStatsMark = -1L;
+    private org.openleaf.reader.core.ReadingTimeWindow audioStatsWindow;
+    private org.openleaf.reader.core.PlaybackDayBuffer audioStatsBuffer = new org.openleaf.reader.core.PlaybackDayBuffer();
+    private String audioStatsPath = "";
+    private final Runnable audioStatsTicker = new Runnable() {
+        @Override public void run() {
+            if (activityReleased || audioStatsMark < 0) return;
+            accumulateAudioStats();
+            flushAudioStats(false);
+            checkpointLocalAudio();
+            if (!activityReleased && audioStatsMark >= 0) main.postDelayed(this, 60_000L);
         }
-        audioStatsSegment = wall;
+    };
+
+    private void accumulateAudioStats() {
+        if (audioStatsMark < 0) return;
+        long now = SystemClock.elapsedRealtime();
+        if (audioStatsWindow != null) audioStatsBuffer.add(audioStatsWindow, now);
+        audioStatsMark = now;
+        audioStatsWindow = new org.openleaf.reader.core.ReadingTimeWindow(now, System.currentTimeMillis(), java.time.ZoneId.systemDefault());
+    }
+
+    private void flushAudioStats(boolean force) {
+        long threshold = force ? ReadingStatsStore.MIN_SECONDS : 60L;
+        if (audioStatsPath.isEmpty() || audioStatsBuffer.pendingMillis() < threshold * 1000L) return;
+        String name = Uri.parse(audioStatsPath).getLastPathSegment();
+        var kind = org.openleaf.reader.core.ReadingLedger.Kind.AUDIO;
+        String key = org.openleaf.reader.core.MediaAttribution.fileKey(audioStatsPath);
+        String subject = org.openleaf.reader.core.MediaAttribution.id(kind, key);
+        try {
+            ReadingStatsStore store = new ReadingStatsStore(this);
+            org.openleaf.reader.core.PlaybackDayBuffer.Batch batch;
+            while ((batch = audioStatsBuffer.next(threshold, ReadingStatsStore.MAX_SECONDS)) != null) {
+                store.recordWindow(batch.id, subject, kind, batch.seconds, key, name);
+                audioStatsBuffer.complete(batch);
+            }
+        } catch (RuntimeException error) {
+            android.util.Log.w(TAG, "Audio statistics write failed", error);
+        }
+    }
+
+    private void syncAudioStats(boolean playing) {
+        main.removeCallbacks(audioStatsTicker);
+        accumulateAudioStats();
+        audioStatsMark = -1L;
+        audioStatsWindow = null;
+        if (!playing) {
+            flushAudioStats(true);
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        audioStatsWindow = new org.openleaf.reader.core.ReadingTimeWindow(now, System.currentTimeMillis(), java.time.ZoneId.systemDefault());
+        audioStatsMark = now;
+        main.postDelayed(audioStatsTicker, 60_000L);
+    }
+
+    private void scheduleUiTick() {
+        OpenLeafMediaService svc = service();
+        if (!pageVisible || activityReleased || svc == null || !svc.isPlaying() || tickerScheduled) return;
+        tickerScheduled = true;
+        main.postDelayed(ticker, spectrumOn && spectrumVisible ? 100L : 1000L);
+    }
+
+    private void syncSpectrumActivity() {
+        OpenLeafMediaService svc = service();
+        boolean active = pageVisible && !activityReleased && svc != null && svc.isPlaying()
+                && spectrumOn && spectrumVisible;
+        AudioProcessorChain chain = svc == null ? null : svc.audioChain();
+        if (chain != null) chain.setSpectrumActive(active);
+        if (!active && spectrumView != null) spectrumView.setLevels(null);
+    }
+
+    private void syncPlaybackActivity(boolean refresh) {
+        main.removeCallbacks(ticker);
+        tickerScheduled = false;
+        syncSpectrumActivity();
+        if (pageVisible && !activityReleased) {
+            if (refresh) {
+                OpenLeafMediaService svc = service();
+                if (svc != null && svc.mediaItemCount() > 0) {
+                    long position = svc.position();
+                    lastPosition = position;
+                    updateProgress(position);
+                    updateLyrics(position);
+                    if (!preparing && !playbackError) showTrackMetadata();
+                }
+                updatePlaybackStatus();
+                refreshSleepText();
+            }
+            scheduleUiTick();
+        }
+    }
+
+    private void refreshSleepText() {
+        if (!pageVisible || sleepView == null) return;
+        if (sleepTimer.kind() == SpeechText.SleepTimer.Kind.MINUTES) {
+            long left = sleepTimer.remainingSeconds(SystemClock.elapsedRealtime());
+            sleepView.setText("睡眠：" + (left / 60) + ":" + String.format(Locale.ROOT, "%02d", left % 60));
+        } else sleepView.setText("睡眠：关");
     }
     /** 切歌淡入迁到 {@link OpenLeafPlayer#startFadeIn()}（内部仍用 AudioDsp.GainRamp）。 */
 
     // v4 I2b：原静态色常量已移除，播控 chrome 统一走方向令牌 Ui.color(this, Role.X)。
     private TextView titleView, subtitleView, lyricView, elapsedView, durationView, stateView, mediaKeyHint;
-    private Button playButton, previousButton, nextButton, queueButton, shuffleView, repeatView, addButton;
+    private Button playButton, previousButton, nextButton, shuffleView, repeatView;
+    private TextView queueLabel;
     private RecordArtwork artwork;
+    private FrameLayout stageContainer;
+    private LinearLayout discStage;
+    private ScrollView fullLyricsScroll;
+    private LinearLayout fullLyricsList;
+    private boolean immersiveLyricsMode;
+    private long lyricOffsetMs = 0L;
+    private int lyricFontSp = 17;
+    private int lastFullLyricIndex = -2;
     private androidx.media3.common.MediaMetadata displayedMetadata;
     private boolean preparing, playbackError;
     private final java.util.Map<String, String> displayNames = new java.util.HashMap<>();
     private SeekBar seekBar;
     private boolean seeking;
-    private AudioManager audioManager;
-    private AudioFocusRequest focusRequest;
-    private boolean pausedByFocus, duckedByFocus;
-    private boolean becomingNoisyRegistered;
-    private android.media.session.MediaSession mediaSession;
 
     /** 歌词行由 core {@link Lyrics.Line} 承接（LRC / 增强 LRC / SRT / TXT）。 */
     private List<Lyrics.Line> lyrics = Collections.emptyList();
 
     private static final String PREF = "audio_player";
+    static final String EXTRA_PICK_AUDIO_ON_START = "org.openleaf.reader.extra.PICK_AUDIO_ON_START";
+    static final String EXTRA_PLAY_URIS = "play_uris";
+    static final String EXTRA_PLAY_INDEX = "play_index";
+    static final String EXTRA_PLAY_TITLES = "play_titles";
     private static final String KEY_QUEUE = "playback_queue";
     private static final String KEY_INDEX = "current_index";
+    private static final String KEY_RESUME_URI = "resume_uri";
+    private static final String KEY_RESUME_MS = "resume_position_ms";
+    private String resumeUri = "";
+    private long resumeMs;
     private static final String KEY_REPEAT = "repeat_mode";
     private static final String KEY_SHUFFLE = "shuffle";
     // 阶段 2-A 音效链配置
@@ -181,33 +265,203 @@ public final class AudioPlayerActivity extends Activity {
     private static final String KEY_CLIP_ON = "clip_enabled";
     private static final String KEY_EQ_GAINS = "eq_gains";
     private static final String KEY_SPECTRUM_ON = "spectrum_enabled";
+    private static final String KEY_PREAMP_DB = "preamp_db";
+    private static final String KEY_STEREO_WIDTH = "stereo_width";
+    private static final String KEY_LOUDNESS_ON = "loudness_enabled";
+    private static final String KEY_REVERB_WET = "reverb_wet";
+    // v0.73.0 ReplayGain 响度均衡配置
+    private static final String KEY_RG_MODE = "replay_gain_mode";
+    private static final String KEY_RG_PREAMP_DB = "replay_gain_preamp_db";
+    private static final String KEY_RG_PREVENT_CLIP = "replay_gain_prevent_clip";
     // 0.43.0 播放倍速与「下一首播放」
     private static final String KEY_SPEED = "playback_speed";
     private static final int REQ_PLAY_NEXT = 1003;
+    private final LocalPlaylistImport playlistImport = new LocalPlaylistImport(this, this::appendPlaylist);
     private float speed = 1f;
-    private boolean eqOn, clipOn, spectrumOn;
+    private boolean eqOn, clipOn, spectrumOn, loudnessOn;
+    private float preampDb = 0f;
+    private float stereoWidth = 1f;
+    private float reverbWet = 0f;
+    private int replayGainMode = ReplayGainPolicy.MODE_OFF;
+    private float replayGainPreampDb = 0f;
+    private boolean replayGainPreventClipping = true;
     private final float[] eqGains = new float[org.openleaf.reader.core.AudioEq.BANDS.length];
     private SpectrumView spectrumView;
     private boolean spectrumVisible;
 
+    private final OpenLeafMediaService.StateListener serviceListener = new OpenLeafMediaService.StateListener() {
+        @Override public void onMediaItemTransition(int index, String uri) {
+            if (activityReleased || isDestroyed()) return;
+            if (index >= 0 && index < queue.size()) {
+                currentIndex = index;
+                saveState();
+            }
+            customLyricsUri = null;
+            audioStatsPath = currentPath();
+            loadLyrics(audioStatsPath);
+            displayedMetadata = null;
+            playbackError = false;
+            preparing = false;
+            if (pageVisible) {
+                showTrackMetadata();
+                updateQueueButtonLabel();
+                syncPlaybackActivity(true);
+            }
+        }
+
+        @Override public void onIsPlayingChanged(boolean playing) {
+            if (activityReleased || isDestroyed()) return;
+            if (playing) {
+                preparing = false;
+                playbackError = false;
+            }
+            syncAudioStats(playing);
+            syncPlaybackActivity(true);
+        }
+
+        @Override public void onPlaybackStateChanged(int state) {
+            if (activityReleased || isDestroyed()) return;
+            if (state == Player.STATE_BUFFERING) {
+                preparing = true;
+            } else if (state == Player.STATE_READY) {
+                preparing = false;
+                playbackError = false;
+                if (lyrics.isEmpty() && !currentPath().isEmpty()) loadLyrics(currentPath());
+            } else if (state == Player.STATE_ENDED) {
+                preparing = false;
+                storeLocalAudioPosition("", 0L);
+            }
+            syncPlaybackActivity(true);
+        }
+
+        @Override public void onPlayerError(String reason) {
+            if (activityReleased || isDestroyed()) return;
+            showPlaybackError();
+            Toast.makeText(AudioPlayerActivity.this, "无法播放该音频", Toast.LENGTH_SHORT).show();
+        }
+
+        @Override public void onTracksChanged() {
+            if (!activityReleased && pageVisible) showTrackMetadata();
+        }
+
+        @Override public void onPositionDiscontinuity() {
+            if (activityReleased || isDestroyed()) return;
+            if (spectrumView != null) spectrumView.setLevels(null);
+            syncPlaybackActivity(true);
+        }
+
+        @Override public void onReplayGainUpdated(ReplayGainPolicy.Tag tag, float effectiveDb) {
+            if (!activityReleased && pageVisible) showTrackMetadata();
+        }
+
+        @Override public void onServiceReleased() {
+            if (activityReleased || isDestroyed()) return;
+            syncAudioStats(false);
+            syncPlaybackActivity(true);
+        }
+    };
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         debugLog = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         restoreState();
         buildUi();
-        registerBecomingNoisy();
-        setupMediaSession();
-        main.post(ticker);
+        OpenLeafMediaService.addListener(serviceListener);
+        OpenLeafMediaService.ensureStarted(this);
+        showMediaKeyHintOnce();
+        if (!handleIncomingMusicLibraryIntent(getIntent())) {
+            syncFromRunningService();
+            openAudioPickerIfRequested(getIntent());
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (!handleIncomingMusicLibraryIntent(intent)) {
+            syncFromRunningService();
+            openAudioPickerIfRequested(intent);
+        }
+    }
+
+    private void openAudioPickerIfRequested(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(EXTRA_PICK_AUDIO_ON_START, false)) return;
+        intent.removeExtra(EXTRA_PICK_AUDIO_ON_START);
+        main.post(this::pickAudio);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        pageVisible = true;
+        syncFromRunningService();
+        syncPlaybackActivity(true);
+    }
+
+    @Override protected void onStop() {
+        pageVisible = false;
+        OpenLeafMediaService svc = service();
+        if (svc != null) lastPosition = svc.position();
+        checkpointLocalAudio();
+        syncPlaybackActivity(false);
+        saveState();
+        super.onStop();
+    }
+
+    private boolean handleIncomingMusicLibraryIntent(Intent intent) {
+        if (intent == null) return false;
+        ArrayList<String> incoming = intent.getStringArrayListExtra(EXTRA_PLAY_URIS);
+        if (incoming == null || incoming.isEmpty()) return false;
+        ArrayList<String> incomingTitles = intent.getStringArrayListExtra(EXTRA_PLAY_TITLES);
+        if (incomingTitles != null) {
+            int n = Math.min(incoming.size(), incomingTitles.size());
+            for (int i = 0; i < n; i++) {
+                String u = incoming.get(i);
+                String t = incomingTitles.get(i);
+                if (u != null && !u.isEmpty() && t != null && !t.trim().isEmpty()) {
+                    displayNames.put(u, t.trim());
+                }
+            }
+        }
+        queue.clear();
+        queue.addAll(incoming);
+        int idx = Math.max(0, Math.min(intent.getIntExtra(EXTRA_PLAY_INDEX, 0), queue.size() - 1));
+        currentIndex = idx;
+        saveState();
+        updateQueueButtonLabel();
+        playCurrent();
+        return true;
+    }
+
+    private void syncFromRunningService() {
+        OpenLeafMediaService svc = service();
+        if (svc == null || svc.mediaItemCount() <= 0) return;
+        List<String> runningQueue = svc.queueSnapshot();
+        if (!runningQueue.isEmpty() && GaplessQueuePolicy.shouldRebuildPlaylist(queue, runningQueue)) {
+            queue.clear();
+            queue.addAll(runningQueue);
+        }
+        int idx = svc.currentIndex();
+        if (idx >= 0 && idx < queue.size()) currentIndex = idx;
+        audioStatsPath = currentPath();
+        if (lyrics.isEmpty() && !audioStatsPath.isEmpty()) loadLyrics(audioStatsPath);
+        pushServiceConfig(svc);
+        syncAudioStats(svc.isPlaying());
+        updateQueueButtonLabel();
     }
 
     @Override protected void onDestroy() {
+        activityReleased = true;
+        pageVisible = false;
+        OpenLeafMediaService.removeListener(serviceListener);
         main.removeCallbacks(ticker);
+        tickerScheduled = false;
         main.removeCallbacks(sleepTicker);
-        releasePlayer();
-        if (becomingNoisyRegistered) { unregisterReceiver(noisy); becomingNoisyRegistered = false; }
-        if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
-        abandonFocus();
+        main.removeCallbacks(audioStatsTicker);
+        syncAudioStats(false);
+        if (explicitStopRequested) {
+            OpenLeafMediaService svc = service();
+            if (svc != null) svc.stopAndClose();
+        }
         super.onDestroy();
     }
 
@@ -231,52 +485,79 @@ public final class AudioPlayerActivity extends Activity {
         scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
 
         LinearLayout toolbar = Ui.row(this);
-        toolbar.addView(iconButton("‹", "返回", this::finish));
-        TextView heading = Ui.title(this, "本地音频", 18);
-        heading.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
-        heading.setGravity(Gravity.CENTER);
-        toolbar.addView(heading, Ui.weight());
+        toolbar.addView(iconButton("⌄", "返回", this::finish));
+        LinearLayout topTitles = Ui.column(this);
+        topTitles.setGravity(Gravity.CENTER_HORIZONTAL);
+        titleView = Ui.title(this, "未选择音频", 17);
+        titleView.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
+        titleView.setGravity(Gravity.CENTER);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        subtitleView = Ui.text(this, "点此选择音频文件", 12, Ui.color(this, UiTokens.Role.ACCENT));
+        subtitleView.setGravity(Gravity.CENTER);
+        subtitleView.setMinHeight(Ui.dp(this, 48));
+        subtitleView.setSingleLine(true);
+        subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+        topTitles.addView(titleView);
+        topTitles.addView(subtitleView);
+        toolbar.addView(topTitles, Ui.weight());
         toolbar.addView(iconButton("⋯", "更多播放操作", this::openMoreMenu));
         page.addView(toolbar);
         Ui.gap(page, 8);
 
-        FrameLayout cover = new FrameLayout(this);
+        // 主舞台：黑胶唱臂视图 与 沉浸式全屏歌词视图 点击一键切换
+        stageContainer = new FrameLayout(this);
         GradientDrawable backdrop = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Ui.color(this, UiTokens.Role.SOFT), Ui.color(this, UiTokens.Role.SURFACE),
-                        Ui.color(this, UiTokens.Role.ACCENT_SOFT)});
+                new int[]{0xFF1F1C1A, 0xFF2B241E, 0xFF3E3024});
         backdrop.setCornerRadius(Ui.dp(this, 26));
-        cover.setBackground(backdrop);
-        int coverSize = Ui.dp(this, Math.max(112, Math.min(200,
-                getResources().getConfiguration().screenWidthDp - 72)));
+        stageContainer.setBackground(backdrop);
+        boolean landscape = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int screenWidthDp = getResources().getConfiguration().screenWidthDp;
+        int screenHeightDp = getResources().getConfiguration().screenHeightDp;
+        int coverSize = landscape
+                ? Ui.dp(this, Math.max(120, Math.min(168, Math.min(screenWidthDp - 64, screenHeightDp / 3))))
+                : Ui.dp(this, Math.max(168, Math.min(208, screenWidthDp - 64)));
+        int stageHeight = coverSize + Ui.dp(this, landscape ? 64 : 84);
+
+        discStage = Ui.column(this);
+        discStage.setGravity(Gravity.CENTER);
+        int stagePadding = landscape ? 8 : 10;
+        discStage.setPadding(Ui.dp(this, 16), Ui.dp(this, stagePadding), Ui.dp(this, 16), Ui.dp(this, stagePadding));
         artwork = new RecordArtwork(this);
         artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        cover.addView(artwork, new FrameLayout.LayoutParams(coverSize, coverSize, Gravity.CENTER));
-        page.addView(cover, new LinearLayout.LayoutParams(-1, coverSize + Ui.dp(this, 22)));
-        Ui.gap(page, 8);
-
-        lyricView = Ui.text(this, "未加载歌词", 14, Ui.color(this, UiTokens.Role.ACCENT));
+        discStage.addView(artwork, new LinearLayout.LayoutParams(coverSize, coverSize));
+        Ui.gap(discStage, 10);
+        lyricView = Ui.text(this, "轻点唱片或此处切换沉浸式歌词", 14, 0xFFF3ECE4);
         lyricView.setGravity(Gravity.CENTER);
-        lyricView.setMaxLines(2);
+        lyricView.setMaxLines(4);
+        lyricView.setLineSpacing(Ui.dp(this, 4), 1f);
         lyricView.setEllipsize(TextUtils.TruncateAt.END);
-        page.addView(lyricView, new LinearLayout.LayoutParams(-1, -2));
-        Ui.gap(page, 12);
+        discStage.addView(lyricView, new LinearLayout.LayoutParams(-1, -2));
+        discStage.setOnClickListener(v -> toggleImmersiveLyrics());
+        stageContainer.addView(discStage, new FrameLayout.LayoutParams(-1, -1));
+
+        fullLyricsScroll = new ScrollView(this);
+        fullLyricsScroll.setVisibility(View.GONE);
+        fullLyricsList = Ui.column(this);
+        fullLyricsList.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 24));
+        fullLyricsList.setOnClickListener(v -> toggleImmersiveLyrics());
+        fullLyricsScroll.addView(fullLyricsList, new ScrollView.LayoutParams(-1, -2));
+        stageContainer.addView(fullLyricsScroll, new FrameLayout.LayoutParams(-1, -1));
+
+        page.addView(stageContainer, new LinearLayout.LayoutParams(-1, stageHeight));
+        Ui.gap(page, 10);
+        // In portrait, use the full viewport to balance the art area and playback cluster.
+        // A ScrollView still permits scrolling on short screens because these weighted gaps collapse first.
+        if (!landscape) page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
 
         LinearLayout track = Ui.row(this);
-        LinearLayout trackInfo = Ui.column(this);
-        titleView = Ui.title(this, "未选择音频", 25);
-        titleView.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
-        titleView.setMaxLines(2);
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
-        trackInfo.addView(titleView);
-        subtitleView = Ui.text(this, "从设备选择音频文件", 14, Ui.color(this, UiTokens.Role.SECONDARY));
-        subtitleView.setMaxLines(2);
-        subtitleView.setEllipsize(TextUtils.TruncateAt.END);
-        trackInfo.addView(subtitleView);
-        track.addView(trackInfo, Ui.weight());
         stateView = Ui.text(this, "", 12, Ui.color(this, UiTokens.Role.ACCENT));
-        stateView.setGravity(Gravity.END);
-        stateView.setPadding(Ui.dp(this, 10), 0, 0, 0);
-        track.addView(stateView);
+        stateView.setGravity(Gravity.START);
+        track.addView(stateView, Ui.weight());
+        TextView stageSwitchHint = Ui.text(this, "点击唱片切换歌词", 11, Ui.color(this, UiTokens.Role.SECONDARY));
+        stageSwitchHint.setOnClickListener(v -> toggleImmersiveLyrics());
+        track.addView(stageSwitchHint);
         page.addView(track);
 
         seekBar = new SeekBar(this);
@@ -304,40 +585,43 @@ public final class AudioPlayerActivity extends Activity {
         timeRow.addView(durationView, Ui.weight());
         page.addView(timeRow);
         Ui.gap(page, 8);
+        if (!landscape) page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        int touchSize = Ui.dp(this, 48);
+        LinearLayout modes = Ui.row(this);
+        modes.setGravity(Gravity.CENTER);
+        shuffleView = controlIcon("", "随机播放", this::toggleShuffle);
+        shuffleView.setForegroundGravity(Gravity.CENTER);
+        repeatView = controlIcon("↻", "循环播放", this::toggleRepeat);
+        modes.addView(shuffleView, new LinearLayout.LayoutParams(touchSize, touchSize));
+        modes.addView(repeatView, new LinearLayout.LayoutParams(touchSize, touchSize));
+        page.addView(modes);
 
         LinearLayout controls = Ui.row(this);
         controls.setGravity(Gravity.CENTER);
-        previousButton = iconButton("⏮", "上一首", this::previous);
+        previousButton = controlIcon("⏮", "上一首", this::previous);
         playButton = iconButton("▶", "播放", this::togglePlay);
         playButton.setTextColor(Ui.color(this, UiTokens.Role.ON_ACCENT));
-        playButton.setTextSize(26);
-        playButton.setBackground(audioRipple(Ui.color(this, UiTokens.Role.ACCENT), 50));
-        nextButton = iconButton("⏭", "下一首", this::next);
-        controls.addView(previousButton, new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 50)));
-        LinearLayout.LayoutParams playSize = new LinearLayout.LayoutParams(Ui.dp(this, 68), Ui.dp(this, 68));
-        playSize.setMargins(Ui.dp(this, 22), 0, Ui.dp(this, 22), 0);
+        playButton.setTextSize(28);
+        playButton.setBackground(audioRipple(Ui.color(this, UiTokens.Role.ACCENT), 36));
+        nextButton = controlIcon("⏭", "下一首", this::next);
+        controls.addView(previousButton, new LinearLayout.LayoutParams(touchSize, touchSize));
+        LinearLayout.LayoutParams playSize = new LinearLayout.LayoutParams(Ui.dp(this, 72), Ui.dp(this, 72));
+        playSize.setMarginStart(Ui.dp(this, 20));
+        playSize.setMarginEnd(Ui.dp(this, 20));
         controls.addView(playButton, playSize);
-        controls.addView(nextButton, new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 50)));
+        controls.addView(nextButton, new LinearLayout.LayoutParams(touchSize, touchSize));
         page.addView(controls);
         Ui.gap(page, 12);
 
         LinearLayout quickRow = Ui.row(this);
-        addAction(quickRow, "歌词", this::openLyricsPanel);
-        queueButton = addAction(quickRow, "队列", this::openQueuePanel);
-        addAction(quickRow, "音效", this::openSoundPanel);
+        addTool(quickRow, "♩", "歌词", this::openLyricsPanel);
+        queueLabel = addTool(quickRow, "≡", "队列", this::openQueuePanel);
+        addTool(quickRow, "≋", "音效", this::openSoundPanel);
         page.addView(quickRow);
-        Ui.gap(page, 4);
-        LinearLayout modes = Ui.row(this);
-        shuffleView = addAction(modes, "", this::toggleShuffle);
-        repeatView = addAction(modes, "", this::toggleRepeat);
-        page.addView(modes);
-        Ui.gap(page, 6);
 
-        addButton = Ui.primaryToken(this, "＋ 添加音频", this::pickAudio, "添加本地音频文件");
-        page.addView(addButton, new LinearLayout.LayoutParams(-1, -2));
+        // The existing sleep menu reads this label as its countdown display state.
         sleepView = Ui.text(this, "睡眠：关", 12, Ui.color(this, UiTokens.Role.SECONDARY));
-        sleepView.setPadding(0, Ui.dp(this, 4), 0, 0);
-        page.addView(sleepView);
         mediaKeyHint = Ui.text(this, "", 12, Ui.color(this, UiTokens.Role.SECONDARY));
         mediaKeyHint.setVisibility(View.GONE);
         page.addView(mediaKeyHint);
@@ -357,7 +641,8 @@ public final class AudioPlayerActivity extends Activity {
     }
 
     private RippleDrawable audioRipple(int color, int radius) {
-        return new RippleDrawable(ColorStateList.valueOf(0x24000000), audioShape(color, radius), null);
+        int ink = Ui.color(this, UiTokens.Role.PRIMARY);
+        return new RippleDrawable(ColorStateList.valueOf(ink & 0x24FFFFFF), audioShape(color, radius), null);
     }
 
     private Button iconButton(String icon, String description, Runnable action) {
@@ -370,15 +655,59 @@ public final class AudioPlayerActivity extends Activity {
         return button;
     }
 
-    private Button addAction(LinearLayout row, String label, Runnable action) {
-        Button button = Ui.secondaryToken(this, label, action, label);
-        button.setMinimumHeight(Ui.dp(this, 48));
-        button.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        button.setBackground(audioRipple(Ui.color(this, UiTokens.Role.SURFACE), 12));
-        LinearLayout.LayoutParams params = Ui.weight();
-        if (row.getChildCount() > 0) params.setMarginStart(Ui.dp(this, 6));
-        row.addView(button, params);
+    private Button controlIcon(String glyph, String description, Runnable action) {
+        Button button = iconButton(glyph, description, action);
+        int ink = Ui.color(this, UiTokens.Role.PRIMARY);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(ink & 0x24FFFFFF),
+                null, audioShape(ink, 24)));
         return button;
+    }
+
+    private static final class ShuffleIcon extends android.graphics.drawable.Drawable {
+        private final int size;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path lines = new android.graphics.Path();
+
+        ShuffleIcon(int size, int color) {
+            this.size = size;
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.8f);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            lines.moveTo(3, 6);
+            lines.cubicTo(10, 6, 13, 18, 21, 18);
+            lines.moveTo(3, 18);
+            lines.cubicTo(10, 18, 13, 6, 21, 6);
+            lines.moveTo(17, 2);
+            lines.lineTo(21, 6);
+            lines.lineTo(17, 10);
+            lines.moveTo(17, 14);
+            lines.lineTo(21, 18);
+            lines.lineTo(17, 22);
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            canvas.save();
+            canvas.translate(bounds.left, bounds.top);
+            canvas.scale(bounds.width() / 24f, bounds.height() / 24f);
+            canvas.drawPath(lines, paint);
+            canvas.restore();
+        }
+
+        @Override public int getIntrinsicWidth() { return size; }
+        @Override public int getIntrinsicHeight() { return size; }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    private TextView addTool(LinearLayout row, String glyph, String label, Runnable action) {
+        LinearLayout button = Ui.iconAction(this, glyph, label, false, action, label);
+        row.addView(button, Ui.weight());
+        // Ui.iconAction puts the caption immediately after the decorative glyph.
+        return (TextView) button.getChildAt(1);
     }
 
     /** 用原绘唱片占位；只有音频内确有封面时才替换中心图案。 */
@@ -410,38 +739,63 @@ public final class AudioPlayerActivity extends Activity {
 
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
-            float x = getWidth() / 2f, y = getHeight() / 2f;
-            float radius = Math.min(x, y) * .90f;
-            paint.setColor(0x1A263D35);
-            c.drawCircle(x, y + radius * .055f, radius * 1.035f, paint);
-            paint.setColor(0xFF283933);
+            float x = getWidth() * 0.46f, y = getHeight() * 0.52f;
+            float radius = Math.min(getWidth(), getHeight()) * 0.42f;
+            // 外圈暖光阴影
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x40000000);
+            c.drawCircle(x, y + radius * .06f, radius * 1.04f, paint);
+            // 黑胶唱片主体与细密纹路
+            paint.setColor(0xFF141414);
             c.drawCircle(x, y, radius, paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Ui.dp(getContext(), 1));
-            paint.setColor(0xFF475951);
-            for (int i = 0; i < 6; i++) c.drawCircle(x, y, radius * (.52f + i * .078f), paint);
+            paint.setColor(0xFF282828);
+            for (int i = 0; i < 8; i++) c.drawCircle(x, y, radius * (.52f + i * .058f), paint);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xFF7DA491);
-            c.drawCircle(x, y, radius * .43f, paint);
+            paint.setColor(0xFF2A2623);
+            c.drawCircle(x, y, radius * .47f, paint);
             if (coverImage != null) {
-                float scale = radius * .86f / Math.min(coverImage.getWidth(), coverImage.getHeight());
+                float scale = radius * .92f / Math.min(coverImage.getWidth(), coverImage.getHeight());
                 int halfW = Math.round(coverImage.getWidth() * scale / 2f);
                 int halfH = Math.round(coverImage.getHeight() * scale / 2f);
                 coverBounds.set(Math.round(x) - halfW, Math.round(y) - halfH,
                         Math.round(x) + halfW, Math.round(y) + halfH);
                 int save = c.save();
                 coverClip.rewind();
-                coverClip.addCircle(x, y, radius * .43f, android.graphics.Path.Direction.CW);
+                coverClip.addCircle(x, y, radius * .46f, android.graphics.Path.Direction.CW);
                 c.clipPath(coverClip);
                 c.drawBitmap(coverImage, null, coverBounds, paint);
                 c.restoreToCount(save);
             } else {
-                paint.setColor(0xFFF1F6F1);
+                paint.setColor(0xFFF3ECE4);
                 paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                 paint.setTextAlign(Paint.Align.CENTER);
-                paint.setTextSize(radius * .45f);
+                paint.setTextSize(radius * .44f);
                 c.drawText("♪", x, y - (paint.ascent() + paint.descent()) / 2f, paint);
             }
+            // 右侧白色唱臂（pivot + 弧形杆 + 唱针头）
+            float px = x + radius * 1.02f;
+            float py = y - radius * 0.72f;
+            float tipX = x + radius * 0.88f;
+            float tipY = y + radius * 0.34f;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Ui.dp(getContext(), 4.5f));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(0xFFF2F2F2);
+            android.graphics.Path arm = new android.graphics.Path();
+            arm.moveTo(px, py);
+            arm.quadTo(px + radius * 0.16f, (py + tipY) * 0.52f, tipX, tipY);
+            c.drawPath(arm, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFFFFFFFF);
+            c.drawCircle(px, py, Ui.dp(getContext(), 11), paint);
+            paint.setColor(0xFFD6D6D6);
+            c.drawCircle(px, py, Ui.dp(getContext(), 4.5f), paint);
+            paint.setColor(0xFFFFFFFF);
+            c.drawRoundRect(tipX - Ui.dp(getContext(), 5), tipY - Ui.dp(getContext(), 7),
+                    tipX + Ui.dp(getContext(), 5), tipY + Ui.dp(getContext(), 7),
+                    Ui.dp(getContext(), 2), Ui.dp(getContext(), 2), paint);
         }
     }
 
@@ -462,11 +816,12 @@ public final class AudioPlayerActivity extends Activity {
         startActivityForResult(intent, REQ_PLAY_NEXT);
     }
 
-    /** 0.43.0：点击倍速按钮按固定档位循环，更新文案、持久化并立即作用于当前 player。 */
+    /** 0.43.0：点击倍速按钮按固定档位循环，更新文案、持久化并立即作用于当前服务。 */
     private void cycleSpeed() {
         speed = PlaybackQueue.SPEEDS[PlaybackQueue.nextSpeedIndex(currentSpeedIndex())];
         saveState();
-        if (player != null) player.setPlaybackSpeed(speed);
+        OpenLeafMediaService svc = service();
+        if (svc != null) svc.setPlaybackSpeed(speed);
     }
 
     /** 从 speed 反查最近档位下标；非档位值（如历史持久化的 1.1）先吸附再推进。 */
@@ -496,20 +851,33 @@ public final class AudioPlayerActivity extends Activity {
      * 频谱开」判定，EQ 开而五段全 0 dB 时位透明不算已处理；格式旁路只认 chain 的事实，
      * 无链时按 PCM 处理（那是用户主动全关，不是格式问题）。
      */
+    private boolean hasActiveDsp() {
+        return eqOn || clipOn || spectrumOn || loudnessOn
+                || replayGainMode != ReplayGainPolicy.MODE_OFF
+                || Math.abs(preampDb) > 1e-3f
+                || Math.abs(stereoWidth - 1f) > 1e-3f
+                || reverbWet > 1e-4f;
+    }
+
     private AudioCapability.Level currentAudioCapabilityLevel() {
-        boolean audibleRequested = eqOn || clipOn || spectrumOn;
-        boolean audibleActually = clipOn || spectrumOn;
+        boolean audibleRequested = hasActiveDsp();
+        boolean audibleActually = clipOn || spectrumOn || loudnessOn
+                || replayGainMode != ReplayGainPolicy.MODE_OFF
+                || Math.abs(preampDb) > 1e-3f
+                || Math.abs(stereoWidth - 1f) > 1e-3f
+                || reverbWet > 1e-4f;
         if (eqOn) {
             for (float gain : eqGains) {
                 if (Math.abs(gain) > 1e-6f) { audibleActually = true; break; }
             }
         }
-        AudioProcessorChain chain = player == null ? null : player.audioChain();
+        OpenLeafMediaService svc = service();
+        AudioProcessorChain chain = svc == null ? null : svc.audioChain();
         boolean formatPcm = chain == null || chain.lastFormatPcm();
         return AudioCapability.classify(formatPcm, audibleRequested, audibleActually);
     }
 
-    /** 阶段 2-A：音效面板（EQ 5 段 + softClip 限幅 + 实时频谱）。 */
+    /** 阶段 2-A + 0.68.0 XY-Music DSP 升级：EQ 预设 + 5 段均衡 + 响度前级增益 + 声场宽度 + 峰值限幅 + 实时频谱。 */
     @androidx.media3.common.util.UnstableApi
     private void openSoundPanel() {
         if (debugLog) android.util.Log.d(TAG, "panel=effect action=open");
@@ -520,13 +888,37 @@ public final class AudioPlayerActivity extends Activity {
         if (capabilityMessage.isEmpty()) capabilityNote.setVisibility(View.GONE);
         else capabilityNote.setText(capabilityMessage);
         panel.addView(capabilityNote);
-        panel.addView(Ui.text(this, "均衡器", 11, Ui.color(this, UiTokens.Role.SECONDARY))); // v2.2 分组小标题：不改任何控件行为
+        panel.addView(Ui.text(this, "均衡器与预设", 11, Ui.color(this, UiTokens.Role.SECONDARY))); // v2.2 分组小标题：不改任何控件行为
         addToggleRow(this, panel, "均衡器（5 段）", eqOn, v -> {
             eqOn = v; applyAudioChain(); saveState();
         });
         String[] names = {"60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz"};
         final SeekBar[] bars = new SeekBar[names.length];
         final TextView[] labels = new TextView[names.length];
+        android.widget.HorizontalScrollView presetScroll = new android.widget.HorizontalScrollView(this);
+        presetScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout presetRow = Ui.row(this);
+        for (int p = 0; p < org.openleaf.reader.core.AudioEq.PRESET_NAMES.length; p++) {
+            final int presetIdx = p;
+            Button pBtn = Ui.secondaryToken(this, org.openleaf.reader.core.AudioEq.PRESET_NAMES[p], () -> {
+                float[] preset = org.openleaf.reader.core.AudioEq.presetGains(presetIdx);
+                System.arraycopy(preset, 0, eqGains, 0, eqGains.length);
+                if (presetIdx > 0) eqOn = true;
+                for (int i = 0; i < bars.length; i++) {
+                    if (bars[i] != null) bars[i].setProgress(Math.round((eqGains[i] + 12f) * 10f));
+                    if (labels[i] != null) labels[i].setText(names[i] + " " + String.format(Locale.ROOT, "%+.1f dB", eqGains[i]));
+                }
+                applyAudioChain();
+                saveState();
+            }, "音效预设-" + org.openleaf.reader.core.AudioEq.PRESET_NAMES[p]);
+            pBtn.setSingleLine(true);
+            pBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+            if (p > 0) Ui.hgap(presetRow, 6);
+            presetRow.addView(pBtn, new LinearLayout.LayoutParams(-2, -2));
+        }
+        presetScroll.addView(presetRow);
+        panel.addView(presetScroll, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(panel, 6);
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             LinearLayout row = Ui.row(this);
@@ -550,6 +942,106 @@ public final class AudioPlayerActivity extends Activity {
             panel.addView(row);
             bars[idx] = bar;
         }
+        Ui.gap(panel, 6);
+        panel.addView(Ui.text(this, "响度与声场（DSP 管线）", 11, Ui.color(this, UiTokens.Role.SECONDARY)));
+        addToggleRow(this, panel, "自动响度归一化", loudnessOn, v -> {
+            loudnessOn = v; applyAudioChain(); saveState();
+        });
+        LinearLayout preampRow = Ui.row(this);
+        TextView preampLabel = Ui.text(this, String.format(Locale.ROOT, "前级 %+.1f dB", preampDb), 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        preampLabel.setMinWidth(Ui.dp(this, 92));
+        SeekBar preampBar = new SeekBar(this);
+        preampBar.setMax(240);
+        preampBar.setProgress(Math.round((preampDb + 12f) * 10f));
+        preampBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (!fromUser) return;
+                preampDb = p / 10f - 12f;
+                preampLabel.setText(String.format(Locale.ROOT, "前级 %+.1f dB", preampDb));
+            }
+        });
+        preampRow.addView(preampLabel);
+        preampRow.addView(preampBar, Ui.weight());
+        panel.addView(preampRow);
+
+        LinearLayout widthRow = Ui.row(this);
+        TextView widthLabel = Ui.text(this, "声场 " + Math.round(stereoWidth * 100f) + "%", 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        widthLabel.setMinWidth(Ui.dp(this, 92));
+        SeekBar widthBar = new SeekBar(this);
+        widthBar.setMax(150);
+        widthBar.setProgress(Math.round(stereoWidth * 100f));
+        widthBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (!fromUser) return;
+                stereoWidth = p / 100f;
+                widthLabel.setText("声场 " + p + "%");
+            }
+        });
+        widthRow.addView(widthLabel);
+        widthRow.addView(widthBar, Ui.weight());
+        panel.addView(widthRow);
+
+        LinearLayout reverbRow = Ui.row(this);
+        TextView reverbLabel = Ui.text(this, "混响 " + Math.round(reverbWet * 100f) + "%", 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        reverbLabel.setMinWidth(Ui.dp(this, 92));
+        SeekBar reverbBar = new SeekBar(this);
+        reverbBar.setMax(45);
+        reverbBar.setProgress(Math.round(reverbWet * 100f));
+        reverbBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (!fromUser) return;
+                reverbWet = p / 100f;
+                reverbLabel.setText("混响 " + p + "%");
+            }
+        });
+        reverbRow.addView(reverbLabel);
+        reverbRow.addView(reverbBar, Ui.weight());
+        panel.addView(reverbRow);
+
+        panel.addView(Ui.text(this, "ReplayGain 自动响度平衡（v0.73.0）", 11, Ui.color(this, UiTokens.Role.SECONDARY)));
+        final TextView rgStatusView = Ui.text(this, replayGainStatusLine(), 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        final Button[] rgModeBtn = new Button[1];
+        rgModeBtn[0] = Ui.secondaryToken(this, "ReplayGain 模式：" + ReplayGainPolicy.modeLabel(replayGainMode), () -> {
+            replayGainMode = (replayGainMode + 1) % 3;
+            rgModeBtn[0].setText("ReplayGain 模式：" + ReplayGainPolicy.modeLabel(replayGainMode));
+            applyAudioChain();
+            saveState();
+            rgStatusView.setText(replayGainStatusLine());
+        }, "切换 ReplayGain 模式");
+        panel.addView(rgModeBtn[0]);
+        addToggleRow(this, panel, "ReplayGain 防削波保护", replayGainPreventClipping, v -> {
+            replayGainPreventClipping = v;
+            applyAudioChain();
+            saveState();
+            rgStatusView.setText(replayGainStatusLine());
+        });
+        LinearLayout rgPreampRow = Ui.row(this);
+        TextView rgPreampLabel = Ui.text(this, String.format(Locale.ROOT, "RG 前级 %+.1f dB", replayGainPreampDb), 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        rgPreampLabel.setMinWidth(Ui.dp(this, 92));
+        SeekBar rgPreampBar = new SeekBar(this);
+        rgPreampBar.setMax(240);
+        rgPreampBar.setProgress(Math.round((replayGainPreampDb + 12f) * 10f));
+        rgPreampBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+            public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (!fromUser) return;
+                replayGainPreampDb = p / 10f - 12f;
+                rgPreampLabel.setText(String.format(Locale.ROOT, "RG 前级 %+.1f dB", replayGainPreampDb));
+            }
+        });
+        rgPreampRow.addView(rgPreampLabel);
+        rgPreampRow.addView(rgPreampBar, Ui.weight());
+        panel.addView(rgPreampRow);
+        panel.addView(rgStatusView);
+        Ui.gap(panel, 6);
+
         panel.addView(Ui.text(this, "动态与可视化", 11, Ui.color(this, UiTokens.Role.SECONDARY))); // v2.2 分组小标题
         addToggleRow(this, panel, "峰值限幅（softClip）", clipOn, v -> {
             clipOn = v; applyAudioChain(); saveState();
@@ -558,13 +1050,38 @@ public final class AudioPlayerActivity extends Activity {
             spectrumOn = v;
             spectrumVisible = v;
             if (spectrumView != null) spectrumView.setVisibility(v ? View.VISIBLE : View.GONE);
+            applyAudioChain();
             saveState();
         });
-        panel.addView(Ui.text(this, "音质相关内容需真机听感验证；模拟器无音频输出。", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
-        new AlertDialog.Builder(this).setTitle("音效").setView(panel)
+        OpenLeafMediaService svc = service();
+        AudioProcessorChain activeChain = svc == null ? null : svc.audioChain();
+        String specLine = svc == null ? "" : svc.audioFormatSummary();
+        String footerText = specLine.isEmpty()
+                ? "DSP 管线：ReplayGain → 响度归一化 → 前级 → 5 段 EQ → 声场 → 混响 → 限幅"
+                : "当前解码：" + specLine + (activeChain != null && activeChain.isDspActive() ? " · DSP 已启用" : "");
+        panel.addView(Ui.text(this, footerText, 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        new AlertDialog.Builder(this).setTitle("音效与 DSP").setView(scroll)
                 .setNegativeButton("取消", null)
+                .setNeutralButton("重置", (d, w) -> {
+                    java.util.Arrays.fill(eqGains, 0f);
+                    preampDb = 0f;
+                    stereoWidth = 1f;
+                    loudnessOn = false;
+                    reverbWet = 0f;
+                    replayGainMode = ReplayGainPolicy.MODE_OFF;
+                    replayGainPreampDb = 0f;
+                    replayGainPreventClipping = true;
+                    applyAudioChain();
+                    saveState();
+                })
                 .setPositiveButton("应用", (d, w) -> {
                     for (int i = 0; i < bars.length; i++) eqGains[i] = bars[i].getProgress() / 10f - 12f;
+                    preampDb = preampBar.getProgress() / 10f - 12f;
+                    stereoWidth = widthBar.getProgress() / 100f;
+                    reverbWet = reverbBar.getProgress() / 100f;
+                    replayGainPreampDb = rgPreampBar.getProgress() / 10f - 12f;
                     applyAudioChain();
                     saveState();
                 })
@@ -573,32 +1090,169 @@ public final class AudioPlayerActivity extends Activity {
                 }).show();
     }
 
+    private String replayGainStatusLine() {
+        OpenLeafMediaService svc = service();
+        if (svc == null) return "当前状态：" + ReplayGainPolicy.modeLabel(replayGainMode);
+        return "当前状态：" + svc.currentReplayGainSummary();
+    }
+
     // ---------- v2.2：一次点按面板与分层菜单 ----------
 
-    /**
-     * v2.2 更多菜单：标签与动作成对 append，which 即动态索引，不错配（沿用 v2.1 ReaderActivity 已验证模式）。
-     * 倍速、睡眠、导入、插队、停止都收进这里；常驻区只保留播控与三个一次点按面板入口。
-     */
+    private void toggleImmersiveLyrics() {
+        immersiveLyricsMode = !immersiveLyricsMode;
+        if (discStage != null) discStage.setVisibility(immersiveLyricsMode ? View.GONE : View.VISIBLE);
+        if (fullLyricsScroll != null) fullLyricsScroll.setVisibility(immersiveLyricsMode ? View.VISIBLE : View.GONE);
+        if (immersiveLyricsMode) {
+            lastFullLyricIndex = -2;
+            OpenLeafMediaService svc = service();
+            renderFullLyricsStage(svc == null ? lastPosition : svc.position());
+        }
+    }
+
+    private void renderFullLyricsStage(long position) {
+        if (fullLyricsList == null) return;
+        fullLyricsList.removeAllViews();
+        if (lyrics.isEmpty()) {
+            TextView empty = Ui.text(this, "暂无歌词\n轻点此处返回唱片视图，或点击「⋯」导入歌词", 15, 0xCCEDE5DC);
+            empty.setGravity(Gravity.CENTER);
+            empty.setLineSpacing(Ui.dp(this, 6), 1f);
+            empty.setPadding(0, Ui.dp(this, 72), 0, Ui.dp(this, 72));
+            fullLyricsList.addView(empty);
+            return;
+        }
+        boolean timed = lyrics.get(0).timeMs >= 0;
+        int active = timed ? lyricIndex(position + lyricOffsetMs) : -1;
+        lastFullLyricIndex = active;
+        View activeRowView = null;
+        for (int i = 0; i < lyrics.size(); i++) {
+            Lyrics.Line line = lyrics.get(i);
+            boolean isActive = i == active;
+            LinearLayout row = Ui.row(this);
+            row.setPadding(Ui.dp(this, 4), Ui.dp(this, 7), Ui.dp(this, 4), Ui.dp(this, 7));
+            View bar = new View(this);
+            bar.setBackgroundColor(isActive ? 0xFFE05246 : 0x00000000);
+            row.addView(bar, new LinearLayout.LayoutParams(Ui.dp(this, 3), Ui.dp(this, isActive ? 26 : 16)));
+            Ui.hgap(row, 10);
+            TextView tv = Ui.text(this, line.text, isActive ? lyricFontSp + 2 : lyricFontSp,
+                    isActive ? 0xFFFFFFFF : 0xAAEDE5DC);
+            if (isActive) tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setLineSpacing(Ui.dp(this, 4), 1f);
+            row.addView(tv, Ui.weight());
+            if (timed) {
+                final long target = Math.max(0L, line.timeMs - lyricOffsetMs);
+                row.setOnClickListener(v -> {
+                    OpenLeafMediaService svc = service();
+                    if (svc != null) {
+                        svc.seekTo(target);
+                        checkpointLocalAudio();
+                        lastPosition = target;
+                        elapsedView.setText(time(target));
+                        updateLyrics(target);
+                    }
+                });
+            } else {
+                row.setOnClickListener(v -> toggleImmersiveLyrics());
+            }
+            fullLyricsList.addView(row);
+            if (isActive) activeRowView = row;
+        }
+        if (activeRowView != null && fullLyricsScroll != null) {
+            final View focus = activeRowView;
+            fullLyricsScroll.post(() -> fullLyricsScroll.smoothScrollTo(0, Math.max(0, focus.getTop() - Ui.dp(this, 88))));
+        }
+    }
+
+    /** 圆形快捷按钮 + 功能列表式底部操作面板（参考现代音乐播放器交互）。 */
     private void openMoreMenu() {
-        final ArrayList<String> labels = new ArrayList<>();
-        final ArrayList<Runnable> actions = new ArrayList<>();
-        // 倍速 label 由 speedLabel() 的当前值派生，保持单一真源（形如「倍速：1.0×」）。
-        labels.add(speedLabel().replace("速度：", "倍速："));
-        actions.add(() -> {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout sheet = Ui.column(this);
+        Ui.pad(sheet, 16);
+
+        // 顶部歌曲摘要卡片
+        LinearLayout headerCard = Ui.groupCard(this);
+        Ui.pad(headerCard, 12);
+        TextView tName = Ui.title(this, titleView == null ? "当前音频" : titleView.getText().toString(), 15);
+        tName.setSingleLine(true);
+        tName.setEllipsize(TextUtils.TruncateAt.END);
+        TextView tSub = Ui.text(this, subtitleView == null ? "" : subtitleView.getText().toString(), 12,
+                Ui.color(this, UiTokens.Role.SECONDARY));
+        tSub.setSingleLine(true);
+        tSub.setEllipsize(TextUtils.TruncateAt.END);
+        headerCard.addView(tName);
+        Ui.gap(headerCard, 2);
+        headerCard.addView(tSub);
+        sheet.addView(headerCard);
+        Ui.gap(sheet, 12);
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(scroll).setNegativeButton("关闭", null).create();
+
+        // 快捷圆角胶囊行（歌词偏移 / 倍速 / 睡眠 / 关联歌词）
+        LinearLayout quickGrid = Ui.row(this);
+        quickGrid.addView(Ui.secondaryToken(this, "歌词偏移", () -> {
+            dialog.dismiss();
+            lyricOffsetMs = lyricOffsetMs >= 2000L ? -2000L : lyricOffsetMs + 500L;
+            Toast.makeText(this, "歌词偏移：" + (lyricOffsetMs >= 0 ? "+" : "") + (lyricOffsetMs / 1000f) + " 秒", Toast.LENGTH_SHORT).show();
+            OpenLeafMediaService svc = service();
+            updateLyrics(svc == null ? lastPosition : svc.position());
+        }, "调节歌词时间偏移"), Ui.weight());
+        Ui.hgap(quickGrid, 6);
+        quickGrid.addView(Ui.secondaryToken(this, speedLabel().replace("速度：", ""), () -> {
             cycleSpeed();
-            Toast.makeText(this, speedLabel(), Toast.LENGTH_SHORT).show(); // 关闭菜单后仍可见新值
-        });
-        labels.add(sleepLabel()); // 由 sleepView 文案派生，含「N 分钟剩余 / 关」
-        actions.add(this::cycleSleepFromMore);
-        labels.add("添加音频文件"); actions.add(this::pickAudio);
-        labels.add("下一首播放"); actions.add(this::pickPlayNext);
-        labels.add("选择歌词(.lrc/.srt/.txt)"); actions.add(this::pickLyrics);
-        labels.add(MediaSessionIdentity.AUDIO.stopLabel() + "并退出");
-        actions.add(this::finish); // 原 desc「停止播放并退出」语义保留，文案点名本地音频对象
-        new AlertDialog.Builder(this).setTitle("更多播放操作")
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    if (which >= 0 && which < actions.size()) actions.get(which).run();
-                }).setNegativeButton("关闭", null).show();
+            Toast.makeText(this, speedLabel(), Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        }, "切换播放倍速"), Ui.weight());
+        Ui.hgap(quickGrid, 6);
+        quickGrid.addView(Ui.secondaryToken(this, "关联歌词", () -> {
+            dialog.dismiss();
+            pickLyrics();
+        }, "选择歌词文件"), Ui.weight());
+        sheet.addView(quickGrid);
+        Ui.gap(sheet, 12);
+
+        // 功能列表卡片
+        LinearLayout menuCard = Ui.groupCard(this);
+        menuCard.addView(Ui.groupRow(this, "▣", "沉浸式歌词", immersiveLyricsMode ? "已开启 · 点击切回黑胶唱片" : "已关闭 · 点击全屏浏览歌词", () -> {
+            dialog.dismiss();
+            toggleImmersiveLyrics();
+        }, "切换沉浸式歌词"));
+        menuCard.addView(Ui.rule(this));
+        menuCard.addView(Ui.groupRow(this, "Aa", "歌词字号", lyricFontSp + " 号 · 点击循环切换（15 / 17 / 20 / 22）", () -> {
+            lyricFontSp = lyricFontSp == 15 ? 17 : lyricFontSp == 17 ? 20 : lyricFontSp == 20 ? 22 : 15;
+            Toast.makeText(this, "歌词字号已调整为 " + lyricFontSp + " 号", Toast.LENGTH_SHORT).show();
+            OpenLeafMediaService svc = service();
+            if (immersiveLyricsMode) renderFullLyricsStage(svc == null ? lastPosition : svc.position());
+            dialog.dismiss();
+        }, "调整歌词字号"));
+        menuCard.addView(Ui.rule(this));
+        menuCard.addView(Ui.groupRow(this, "♪", "音效与 DSP", (eqOn || loudnessOn || reverbWet > 0.01f || replayGainMode != ReplayGainPolicy.MODE_OFF) ? "已开启 · 均衡器/响度/ReplayGain" : "未开启 · 点击配置", () -> {
+            dialog.dismiss();
+            openSoundPanel();
+        }, "打开音效与 DSP 面板"));
+        menuCard.addView(Ui.rule(this));
+        menuCard.addView(Ui.groupRow(this, "◷", sleepLabel(), "点击切换（关 / 15 分 / 30 分）", () -> {
+            cycleSleepFromMore();
+            dialog.dismiss();
+        }, "切换睡眠定时"));
+        menuCard.addView(Ui.rule(this));
+        menuCard.addView(Ui.groupRow(this, "＋", "添加音频 / 下一首播放", "从本机选择新音频加入当前队列", () -> {
+            dialog.dismiss();
+            pickAudio();
+        }, "添加音频文件"));
+        menuCard.addView(Ui.rule(this));
+        menuCard.addView(Ui.groupRow(this, "⌘", "音频与歌词扩展包槽", "管理歌词匹配、封面与自定义 DSP 扩展", () -> {
+            dialog.dismiss();
+            startActivity(new Intent(this, ExtensionPackActivity.class));
+        }, "打开音频与歌词扩展包管理"));
+        menuCard.addView(Ui.rule(this));
+        menuCard.addView(Ui.groupRow(this, "⏹", MediaSessionIdentity.AUDIO.stopLabel() + "并退出", "结束本次音频播放并返回", () -> {
+            dialog.dismiss();
+            explicitStopRequested = true;
+            finish();
+        }, "停止并退出"));
+        sheet.addView(menuCard);
+
+        scroll.addView(sheet);
+        dialog.show();
     }
 
     /** 睡眠 label 直接读常驻 sleepView 文案；无定时器/关闭态显示「关」，否则显示剩余时间。 */
@@ -622,22 +1276,30 @@ public final class AudioPlayerActivity extends Activity {
 
     /** 队列按钮 label 随队列长度更新；只读 UI，不改队列顺序、不重建播放器。 */
     private void updateQueueButtonLabel() {
-        if (queueButton != null) queueButton.setText("队列 · " + queue.size());
-        if (addButton != null) addButton.setVisibility(queue.isEmpty() ? View.VISIBLE : View.GONE);
+        if (queueLabel != null) queueLabel.setText("队列 · " + queue.size());
         updatePlaybackStatus();
     }
 
     private void updateModeLabels() {
-        shuffleView.setText("随机：" + (shuffled ? "开" : "关"));
-        repeatView.setText("循环：" + (repeat == Repeat.NONE ? "关" : repeat == Repeat.ONE ? "单曲" : "全部"));
-        shuffleView.setBackground(audioRipple(shuffled ? Ui.color(this, UiTokens.Role.ACCENT_SOFT) : Ui.color(this, UiTokens.Role.SURFACE), 12));
-        repeatView.setBackground(audioRipple(repeat != Repeat.NONE ? Ui.color(this, UiTokens.Role.ACCENT_SOFT) : Ui.color(this, UiTokens.Role.SURFACE), 12));
+        int inactive = Ui.color(this, UiTokens.Role.SECONDARY);
+        int active = Ui.color(this, UiTokens.Role.ACCENT);
+        boolean repeating = repeat != Repeat.NONE;
+        shuffleView.setForeground(new ShuffleIcon(Ui.dp(this, 22), shuffled ? active : inactive));
+        shuffleView.setContentDescription("随机播放：" + (shuffled ? "开" : "关"));
+        repeatView.setText(repeat == Repeat.ONE ? "↻¹" : "↻");
+        repeatView.setTextColor(repeating ? active : inactive);
+        repeatView.setContentDescription("循环播放：" + (repeat == Repeat.ONE ? "单曲" : repeating ? "全部" : "关"));
     }
 
     private void resetTrackUi() {
         boolean selected = !currentPath().isEmpty();
         titleView.setText(selected ? displayName(currentPath()) : "未选择音频");
-        subtitleView.setText(selected ? "本地音频文件" : "从设备选择音频文件");
+        subtitleView.setText(selected ? "本地音频文件" : "点此选择音频文件");
+        subtitleView.setOnClickListener(selected ? null : v -> pickAudio());
+        subtitleView.setClickable(!selected);
+        subtitleView.setFocusable(!selected);
+        subtitleView.setContentDescription(selected ? "本地音频文件" : "选择本地音频文件");
+        subtitleView.setTextColor(Ui.color(this, selected ? UiTokens.Role.SECONDARY : UiTokens.Role.ACCENT));
         displayedMetadata = null;
         artwork.showCover(null);
         updateLyrics(0L);
@@ -650,17 +1312,19 @@ public final class AudioPlayerActivity extends Activity {
     }
 
     private String playbackStatus() {
+        OpenLeafMediaService svc = service();
         if (playbackError) return "无法播放";
         if (preparing) return "正在打开";
-        if (player != null && player.isPlaying()) return "正在播放";
-        if (player != null) return "已暂停";
+        if (svc != null && svc.isPlaying()) return "正在播放";
+        if (svc != null && svc.mediaItemCount() > 0) return "已暂停";
         if (!currentPath().isEmpty()) return "待播放";
         return "未播放";
     }
 
     /** 只刷新现有会话的 UI；同时覆盖焦点、线控与睡眠导致的播放状态变化。 */
     private void updatePlaybackStatus() {
-        boolean playing = player != null && player.isPlaying();
+        OpenLeafMediaService svc = service();
+        boolean playing = svc != null && svc.isPlaying();
         String action = playing ? "暂停" : playbackError ? "重试播放" : "播放";
         if (!TextUtils.equals(playButton.getContentDescription(), action)) {
             playButton.setText(playing ? "Ⅱ" : "▶");
@@ -676,82 +1340,177 @@ public final class AudioPlayerActivity extends Activity {
         if (!TextUtils.equals(stateView.getText(), state)) stateView.setText(state);
     }
 
-    private void showTrackMetadata(OpenLeafPlayer candidate) {
-        androidx.media3.common.MediaMetadata metadata = candidate.underlying().getMediaMetadata();
-        if (metadata.equals(displayedMetadata)) return;
+    @androidx.media3.common.util.UnstableApi
+    private void showTrackMetadata() {
+        OpenLeafMediaService svc = service();
+        if (svc == null) return;
+        androidx.media3.common.MediaMetadata metadata = svc.currentMetadata();
+        String spec = svc.audioFormatSummary();
         boolean coverChanged = displayedMetadata == null
                 || !Arrays.equals(metadata.artworkData, displayedMetadata.artworkData);
         displayedMetadata = metadata;
-        titleView.setText(TextUtils.isEmpty(metadata.title) ? displayName(currentPath()) : metadata.title);
+        String curPath = currentPath();
+        boolean isCue = org.openleaf.reader.core.CueSheetParser.parseClipUri(curPath) != null;
+        CharSequence resolvedTitle = (isCue && displayNames.containsKey(curPath))
+                ? displayName(curPath)
+                : (TextUtils.isEmpty(metadata.title) ? displayName(curPath) : metadata.title);
+        titleView.setText(resolvedTitle);
         CharSequence artist = TextUtils.isEmpty(metadata.artist) ? metadata.albumArtist : metadata.artist;
-        subtitleView.setText(TextUtils.isEmpty(artist) ? "本地音频文件" : artist);
+        String baseSub = TextUtils.isEmpty(artist) ? "本地音频文件" : artist.toString();
+        StringBuilder sub = new StringBuilder(baseSub);
+        if (isCue) sub.append(" · CUE 分轨");
+        if (!spec.isEmpty()) sub.append(" · ").append(spec);
+        if (replayGainMode != ReplayGainPolicy.MODE_OFF && Math.abs(svc.currentReplayGainDb()) > 0.05f) {
+            sub.append(" · RG ").append(String.format(Locale.ROOT, "%+.1fdB", svc.currentReplayGainDb()));
+        }
+        subtitleView.setText(sub.toString());
         if (coverChanged) artwork.showCover(metadata.artworkData);
     }
 
-    /** 歌词快照保持可滚动，定时刷新只更新首屏预览，不扰动面板阅读位置。 */
+    /** 歌词面板支持带时间轴逐行点击跳转，以及纯文本阅读。 */
     private void openLyricsPanel() {
         if (debugLog) android.util.Log.d(TAG, "panel=lyrics action=open");
         ScrollView scroll = new ScrollView(this);
-        TextView content = Ui.text(this, "", 15, Ui.color(this, UiTokens.Role.PRIMARY));
-        Ui.pad(content, 16);
-        content.setLineSpacing(Ui.dp(this, 5), 1f);
-        if (lyrics.isEmpty()) {
-            content.setText("暂无歌词。可从设备选择 .lrc、.srt 或 .txt 文件。");
-        } else {
-            boolean timed = lyrics.get(0).timeMs >= 0;
-            int activeLine = timed ? lyricIndex(player == null ? 0L : player.position()) : -1;
-            StringBuilder text = new StringBuilder();
-            text.append(timed ? "播放位置快照" : "纯文本歌词 · 无时间轴").append("\n\n");
-            for (int i = 0; i < lyrics.size(); i++) {
-                Lyrics.Line line = lyrics.get(i);
-                if (timed) {
-                    text.append(i == activeLine ? "▶ " : "    ");
-                    text.append(time(line.timeMs)).append("  ");
-                }
-                text.append(line.text).append('\n');
-            }
-            content.setText(text);
-        }
-        scroll.addView(content);
-        new AlertDialog.Builder(this).setTitle("歌词").setView(scroll)
+        LinearLayout list = Ui.column(this);
+        Ui.pad(list, 14);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("歌词")
                 .setPositiveButton(lyrics.isEmpty() ? "导入歌词" : "更换歌词", (d, w) -> pickLyrics())
                 .setNegativeButton("关闭", null)
                 .setOnDismissListener(d -> {
                     if (debugLog) android.util.Log.d(TAG, "panel=lyrics action=close");
-                }).show();
+                });
+        if (lyrics.isEmpty()) {
+            TextView empty = Ui.text(this, "暂无歌词。可从设备选择 .lrc、.srt 或 .txt 文件，或通过本地音乐库为歌曲写入内嵌歌词。", 14, Ui.color(this, UiTokens.Role.SECONDARY));
+            empty.setLineSpacing(Ui.dp(this, 4), 1f);
+            list.addView(empty);
+            scroll.addView(list);
+            builder.setView(scroll).show();
+            return;
+        }
+        boolean timed = lyrics.get(0).timeMs >= 0;
+        OpenLeafMediaService svcForLyrics = service();
+        int activeLine = timed ? lyricIndex(svcForLyrics == null ? 0L : svcForLyrics.position()) : -1;
+        TextView hint = Ui.text(this, timed ? "点击任意带时间轴歌词可跳转到该句播放" : "纯文本歌词 · 无时间轴", 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        list.addView(hint);
+        Ui.gap(list, 8);
+        AlertDialog dialog = builder.setView(scroll).create();
+        int primary = Ui.color(this, UiTokens.Role.PRIMARY);
+        int secondary = Ui.color(this, UiTokens.Role.SECONDARY);
+        int accent = Ui.color(this, UiTokens.Role.ACCENT);
+        int soft = Ui.color(this, UiTokens.Role.SOFT);
+        TextView activeView = null;
+        for (int i = 0; i < lyrics.size(); i++) {
+            Lyrics.Line line = lyrics.get(i);
+            boolean isActive = i == activeLine;
+            TextView row = Ui.text(this,
+                    timed ? (isActive ? "▶ " : "") + time(line.timeMs) + "  " + line.text : line.text,
+                    isActive ? 16 : 14,
+                    isActive ? accent : (timed ? primary : secondary));
+            row.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+            row.setLineSpacing(Ui.dp(this, 3), 1f);
+            if (isActive) {
+                row.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setColor(soft);
+                bg.setCornerRadius(Ui.dp(this, 10));
+                row.setBackground(bg);
+                activeView = row;
+            }
+            if (timed) {
+                final long targetMs = Math.max(0L, line.timeMs);
+                row.setOnClickListener(v -> {
+                    OpenLeafMediaService svc = service();
+                    if (svc != null) {
+                        svc.seekTo(targetMs);
+                        checkpointLocalAudio();
+                        lastPosition = targetMs;
+                        elapsedView.setText(time(targetMs));
+                        updateLyrics(targetMs);
+                    }
+                    dialog.dismiss();
+                });
+            }
+            list.addView(row);
+        }
+        scroll.addView(list);
+        dialog.show();
+        if (activeView != null) {
+            final TextView focus = activeView;
+            scroll.post(() -> scroll.smoothScrollTo(0, Math.max(0, focus.getTop() - Ui.dp(this, 96))));
+        }
     }
 
     /** 会话面板展示实际播放顺序，不将文件队列伪装成独立媒体库。 */
     private void openQueuePanel() {
         if (debugLog) android.util.Log.d(TAG, "panel=queue action=open");
+        LinearLayout content = Ui.column(this);
+        Ui.pad(content, 16);
+        content.addView(Ui.text(this, "本地播放顺序 · " + queue.size() + " 首", 13,
+                Ui.color(this, UiTokens.Role.SECONDARY)));
         ScrollView scroll = new ScrollView(this);
         LinearLayout panel = Ui.column(this);
-        Ui.pad(panel, 16);
-        if (queue.isEmpty()) {
-            panel.addView(Ui.text(this, "队列为空。添加设备上的音频文件后，可以在此查看播放顺序。", 14, Ui.color(this, UiTokens.Role.SECONDARY)));
-        } else {
-            panel.addView(Ui.text(this, "本地播放顺序 · " + queue.size() + " 首", 13, Ui.color(this, UiTokens.Role.SECONDARY)));
-            Ui.gap(panel, 8);
-            for (int i = 0; i < queue.size(); i++) {
-                boolean selected = i == currentIndex;
-                String line = (i + 1) + ". " + displayName(queue.get(i));
-                if (selected) line += "\n当前曲目";
-                TextView entry = selected ? Ui.title(this, line, 15) : Ui.text(this, line, 14, Ui.color(this, UiTokens.Role.PRIMARY));
-                Ui.pad(entry, 10);
-                if (selected) entry.setBackground(audioShape(Ui.color(this, UiTokens.Role.ACCENT_SOFT), 12));
-                panel.addView(entry);
-            }
-        }
         scroll.addView(panel);
         AlertDialog.Builder dialog = new AlertDialog.Builder(this)
-                .setTitle("播放队列").setView(scroll)
+                .setTitle("播放队列").setView(content)
                 .setPositiveButton("添加音频", (d, w) -> pickAudio())
                 .setNegativeButton("关闭", null)
                 .setOnDismissListener(d -> {
                     if (debugLog) android.util.Log.d(TAG, "panel=queue action=close");
                 });
         if (!currentPath().isEmpty()) dialog.setNeutralButton("下一首播放", (d, w) -> pickPlayNext());
-        dialog.show();
+        AlertDialog queueDialog = dialog.create();
+        LinearLayout m3uActions = Ui.row(this);
+        m3uActions.addView(Ui.linkButton(this, "导入 M3U", () -> {
+            queueDialog.dismiss();
+            playlistImport.pick();
+        }, "导入 M3U 播放列表"), Ui.weight());
+        if (!queue.isEmpty()) {
+            m3uActions.addView(Ui.linkButton(this, "导出 M3U", () -> {
+                queueDialog.dismiss();
+                exportPlaylistM3u();
+            }, "导出当前队列为 M3U 播放列表"), Ui.weight());
+        }
+        content.addView(m3uActions);
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
+        View currentRow = null;
+        if (queue.isEmpty()) {
+            panel.addView(Ui.text(this, "队列为空。添加本机音频或导入 M3U 播放列表。", 14,
+                    Ui.color(this, UiTokens.Role.SECONDARY)));
+        }
+        for (int i = 0; i < queue.size(); i++) {
+            final int index = i;
+            String name = displayName(queue.get(i));
+            if (i == currentIndex) {
+                TextView entry = Ui.title(this, (i + 1) + ". " + name + "\n当前曲目", 15);
+                Ui.pad(entry, 10);
+                entry.setBackground(audioShape(Ui.color(this, UiTokens.Role.ACCENT_SOFT), 12));
+                panel.addView(entry);
+                currentRow = entry;
+            } else {
+                panel.addView(Ui.groupRow(this, "▷", (i + 1) + ". " + name, null, () -> {
+                    if (index >= queue.size() || index == currentIndex) return;
+                    queueDialog.dismiss();
+                    switchTrack(index);
+                }, "播放第 " + (i + 1) + " 首：" + name));
+            }
+        }
+        queueDialog.show();
+        View target = currentRow;
+        if (target != null) scroll.post(() -> scroll.scrollTo(0, Math.max(0,
+                target.getTop() - scroll.getHeight() / 3)));
+    }
+
+    private void appendPlaylist(List<String> tracks) {
+        queue.addAll(tracks);
+        if (shuffled && originalOrder != null) originalOrder.addAll(tracks);
+        if (currentIndex < 0) currentIndex = 0;
+        OpenLeafMediaService svc = service();
+        if (svc != null && svc.mediaItemCount() > 0) {
+            svc.appendTracks(tracks, titlesFor(tracks));
+        }
+        saveState();
+        updateQueueButtonLabel();
+        openQueuePanel();
     }
 
     /** 音效面板开关行：点击在开/关间切换并回调。 */
@@ -768,22 +1527,76 @@ public final class AudioPlayerActivity extends Activity {
         parent.addView(holder[0]);
     }
 
-    /** 把当前音效状态推给正在播放的 chain；下一次 queueInput 生效，不重建播放器。 */
+    /** 把当前音效与 ReplayGain 状态推给后台服务的处理器链；零重建实时生效。 */
     @androidx.media3.common.util.UnstableApi
     private void applyAudioChain() {
-        AudioProcessorChain chain = player == null ? null : player.audioChain();
-        if (chain != null) {
-            chain.setState(eqOn, clipOn, spectrumOn, eqGains);
-        } else if (eqOn || clipOn) {
-            // 当前 player 无音效链（初始全关时创建）：配置已存，下次播放生效
-            Toast.makeText(this, "音效已保存，下次播放生效", Toast.LENGTH_SHORT).show();
+        OpenLeafMediaService svc = service();
+        if (svc != null) {
+            svc.setDspState(eqOn, clipOn, spectrumOn, eqGains, preampDb, stereoWidth, loudnessOn, reverbWet);
+            svc.setReplayGainConfig(replayGainMode, replayGainPreampDb, replayGainPreventClipping);
         }
+        syncPlaybackActivity(false);
+    }
+
+    private void pushServiceConfig(OpenLeafMediaService svc) {
+        if (svc == null) return;
+        svc.setDspState(eqOn, clipOn, spectrumOn, eqGains, preampDb, stereoWidth, loudnessOn, reverbWet);
+        svc.setReplayGainConfig(replayGainMode, replayGainPreampDb, replayGainPreventClipping);
+        svc.setPlaybackSpeed(speed);
+        svc.setRepeatMode(toPolicyRepeat(repeat));
+    }
+
+    private static GaplessQueuePolicy.RepeatMode toPolicyRepeat(Repeat r) {
+        if (r == Repeat.ONE) return GaplessQueuePolicy.RepeatMode.ONE;
+        if (r == Repeat.ALL) return GaplessQueuePolicy.RepeatMode.ALL;
+        return GaplessQueuePolicy.RepeatMode.NONE;
+    }
+
+    private List<String> titlesFor(List<String> uris) {
+        List<String> titles = new ArrayList<>(uris.size());
+        for (String u : uris) titles.add(displayName(u));
+        return titles;
+    }
+
+    private static final int REQUEST_EXPORT_M3U = 1043;
+
+    private void exportPlaylistM3u() {
+        if (queue.isEmpty()) {
+            Toast.makeText(this, "播放队列为空，无需导出", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("audio/x-mpegurl")
+                .putExtra(Intent.EXTRA_TITLE, "openleaf-playlist-" + java.time.LocalDate.now() + ".m3u");
+        try { startActivityForResult(intent, REQUEST_EXPORT_M3U); }
+        catch (android.content.ActivityNotFoundException none) {
+            Toast.makeText(this, "系统未提供文件保存器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void writePlaylistM3u(Uri target) {
+        List<String> names = new ArrayList<>(queue.size());
+        for (String item : queue) names.add(displayName(item));
+        String payload = org.openleaf.reader.core.LocalM3u.format(names);
+        new Thread(() -> {
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                if (out == null) throw new java.io.IOException("无法打开目标文件");
+                out.write(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+                runOnUiThread(() -> Toast.makeText(this, "已导出 M3U（" + names.size() + " 首）", Toast.LENGTH_SHORT).show());
+            } catch (Exception failure) {
+                runOnUiThread(() -> Toast.makeText(this, "导出失败：" + failure.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }, "openleaf-m3u-export").start();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (request == LocalPlaylistImport.REQUEST) { playlistImport.choose(uri); return; }
+        if (request == REQUEST_EXPORT_M3U) { writePlaylistM3u(uri); return; }
         if (request == 1002) {
             String name = documentDisplayName(uri);
             if (!supportedLyrics(name)) {
@@ -800,7 +1613,8 @@ public final class AudioPlayerActivity extends Activity {
             }
             customLyricsUri = uri;
             lyrics = doc.lines;
-            updateLyrics(player != null ? player.position() : 0L);
+            OpenLeafMediaService svc = service();
+            updateLyrics(svc != null ? svc.position() : 0L);
             Toast.makeText(this, "已载入 " + lyrics.size() + " 行歌词（" + doc.format + "）",
                     Toast.LENGTH_SHORT).show();
             return;
@@ -814,6 +1628,10 @@ public final class AudioPlayerActivity extends Activity {
             // 防回归：shuffle 打开时 originalOrder 也必须收录，否则用户关闭 shuffle 时
             // queue.clear()+addAll(originalOrder) 会把刚插队的这一首直接丢弃。
             if (shuffled && originalOrder != null) originalOrder.add(value);
+            OpenLeafMediaService svc = service();
+            if (svc != null && svc.mediaItemCount() > 0) {
+                svc.insertNext(value, displayName(value));
+            }
             updateQueueButtonLabel();
             saveState();
             return; // 当前曲目继续播放，不切歌
@@ -821,22 +1639,28 @@ public final class AudioPlayerActivity extends Activity {
         if (request != 1001) return;
         try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
         catch (SecurityException ignored) { }
-        queue.add(uri.toString());
+        String addedUri = uri.toString();
+        queue.add(addedUri);
         if (currentIndex < 0) currentIndex = queue.size() - 1;
         updateQueueButtonLabel();
         saveState();
-        playCurrent();
+        OpenLeafMediaService svc = service();
+        if (svc != null && svc.mediaItemCount() > 0 && svc.isPlaying()) {
+            svc.appendTracks(Collections.singletonList(addedUri), Collections.singletonList(displayName(addedUri)));
+            Toast.makeText(this, "已加入播放队列", Toast.LENGTH_SHORT).show();
+        } else {
+            playCurrent();
+        }
     }
 
-    // ---------- 播放控制 ----------
+    // ---------- 播放控制（v0.73.0：统一委托 OpenLeafMediaService，后台不中断 + Gapless 切歌） ----------
 
-    /** 暂停归一化：手动暂停与睡眠到点共用；无论是否在播都清 pausedByFocus，防焦点恢复时自动续播。 */
+    /** 暂停归一化：手动暂停与睡眠到点共用。 */
     private void pausePlayback() {
-        pausedByFocus = false; // 到点时即便已被临时焦点暂停，也不能让 AUDIOFOCUS_GAIN 续播
-        if (player != null && player.isPlaying()) {
-            player.pause();
-            abandonFocus();
-        }
+        OpenLeafMediaService svc = service();
+        if (svc != null) svc.pause();
+        checkpointLocalAudio();
+        updatePlaybackStatus();
     }
 
     private void setSleep(int minutes) {
@@ -855,66 +1679,66 @@ public final class AudioPlayerActivity extends Activity {
     }
 
     private void togglePlay() {
-        if (player == null || playbackError) {
+        OpenLeafMediaService svc = service();
+        if (svc == null || svc.mediaItemCount() == 0 || playbackError) {
             if (currentIndex < 0 && !queue.isEmpty()) { currentIndex = 0; saveState(); }
-            playCurrent();
-        } else if (player.isPlaying()) { pausePlayback(); }
-        else { sleepFired = false; requestFocus(); player.play(); }
+            playCurrent(true);
+        } else if (svc.isPlaying() || svc.playWhenReady()) {
+            pausePlayback();
+        } else {
+            resumePlayback();
+        }
         updatePlaybackStatus();
     }
 
-    private void playCurrent() {
+    private void resumePlayback() {
+        if (activityReleased) return;
+        sleepFired = false;
+        OpenLeafMediaService svc = service();
+        if (svc == null || svc.mediaItemCount() == 0) {
+            playCurrent(true);
+            return;
+        }
+        svc.play();
+    }
+
+    private void playCurrent() { playCurrent(false); }
+
+    private void playCurrent(boolean restorePosition) {
         if (sleepFired) { pausePlayback(); return; } // 到点后即使曲目结束也不再播下一首
-        releasePlayer();
-        // 换曲目后旧计时段作废，避免把上一首的时长记到这一首名下
-        audioStatsMark = 0;
-        audioStatsSegment = 0;
-        final String path = currentPath();
+        audioStatsPath = currentPath();
+        audioStatsMark = -1L;
+        audioStatsWindow = null;
+        audioStatsBuffer = new org.openleaf.reader.core.PlaybackDayBuffer();
+        final String path = audioStatsPath;
+        final long startMs = restorePosition && path.equals(resumeUri) && isLocalAudio(path) ? resumeMs : 0L;
+        if (!restorePosition || !path.equals(resumeUri)) storeLocalAudioPosition("", 0L);
         preparing = !path.isEmpty();
         playbackError = false;
         lyrics = Collections.emptyList();
         resetTrackUi();
         if (path.isEmpty()) return;
-        try {
-            // 阶段 2-A：仅当任一音效开启时才挂处理器链；默认全关走原构造，零回归
-            AudioProcessorChain chain = (eqOn || clipOn || spectrumOn) ? new AudioProcessorChain() : null;
-            OpenLeafPlayer candidate = new OpenLeafPlayer(this, chain);
-            if (debugLog) android.util.Log.d(TAG, "create id=" + ++debugInstanceSeq);
-            if (chain != null) {
-                chain.setState(eqOn, clipOn, spectrumOn, eqGains);
+        final List<String> snapshotUris = new ArrayList<>(queue);
+        final List<String> snapshotTitles = titlesFor(snapshotUris);
+        final int targetIdx = GaplessQueuePolicy.clampIndex(currentIndex, snapshotUris.size());
+        OpenLeafMediaService.runWhenReady(this, () -> {
+            if (activityReleased || isDestroyed()) return;
+            OpenLeafMediaService svc = service();
+            if (svc == null) {
+                showPlaybackError();
+                return;
             }
-            candidate.setListener(new OpenLeafPlayer.Listener() {
-                @Override public void onPrepared() {
-                    if (isDestroyed() || player != candidate) return;
-                    requestFocus();
-                    candidate.startFadeIn();
-                    candidate.play();
-                    loadLyrics(path);
-                    preparing = false;
-                    showTrackMetadata(candidate);
-                    updateLyrics(candidate.position());
-                    updateProgress(candidate.position());
-                    updatePlaybackStatus();
-                }
-                @Override public void onCompletion() {
-                    if (!isDestroyed() && player == candidate) onTrackEnd();
-                }
-                @Override public void onError(String reason) {
-                    if (!isDestroyed() && player == candidate) {
-                        showPlaybackError();
-                        Toast.makeText(AudioPlayerActivity.this, "无法播放该音频", Toast.LENGTH_SHORT).show();
-                    }
-                }
-                @Override public void onTracksChanged() { }
-            });
-            player = candidate;
-            candidate.setMediaItem(Uri.parse(path), null);
-            candidate.setPlaybackSpeed(speed); // 0.43.0：播放器每曲重建，倍速必须重施
-            lastPosition = 0;
-        } catch (Exception error) {
-            showPlaybackError();
-            Toast.makeText(this, "打开失败：" + error.getMessage(), Toast.LENGTH_SHORT).show();
-        }
+            try {
+                pushServiceConfig(svc);
+                svc.setQueue(snapshotUris, snapshotTitles, targetIdx, startMs, true, true);
+                lastPosition = startMs;
+                loadLyrics(path);
+                syncPlaybackActivity(true);
+            } catch (Exception error) {
+                showPlaybackError();
+                Toast.makeText(AudioPlayerActivity.this, "打开失败：" + error.getMessage(), Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void showPlaybackError() {
@@ -924,24 +1748,42 @@ public final class AudioPlayerActivity extends Activity {
         updatePlaybackStatus();
     }
 
-    private void onTrackEnd() {
-        if (sleepFired) { pausePlayback(); return; } // 到点同时切曲：不再响下一首
-        if (repeat == Repeat.ONE) { playCurrent(); return; }
-        if (!next() && repeat == Repeat.ALL && !queue.isEmpty()) { currentIndex = 0; playCurrent(); }
-    }
-
     private boolean next() {
         sleepFired = false; // 用户主动切歌：解除到点守卫
         if (queue.isEmpty()) return false;
-        currentIndex = (currentIndex + 1) % queue.size();
-        saveState(); playCurrent(); return true;
+        OpenLeafMediaService svc = service();
+        if (svc != null && svc.mediaItemCount() == queue.size() && svc.next()) {
+            currentIndex = svc.currentIndex();
+            saveState();
+            return true;
+        }
+        switchTrack((currentIndex + 1) % queue.size());
+        return true;
     }
 
     private void previous() {
         sleepFired = false; // 用户主动切歌：解除到点守卫
         if (queue.isEmpty()) return;
-        currentIndex = (currentIndex - 1 + queue.size()) % queue.size();
-        saveState(); playCurrent();
+        OpenLeafMediaService svc = service();
+        if (svc != null && svc.mediaItemCount() == queue.size() && svc.previous()) {
+            currentIndex = svc.currentIndex();
+            saveState();
+            return;
+        }
+        switchTrack((currentIndex - 1 + queue.size()) % queue.size());
+    }
+
+    private void switchTrack(int index) {
+        sleepFired = false;
+        currentIndex = GaplessQueuePolicy.clampIndex(index, queue.size());
+        saveState();
+        OpenLeafMediaService svc = service();
+        if (svc != null && svc.mediaItemCount() == queue.size()
+                && !GaplessQueuePolicy.shouldRebuildPlaylist(svc.queueSnapshot(), queue)) {
+            svc.switchToIndex(currentIndex, true);
+        } else {
+            playCurrent();
+        }
     }
 
     private void toggleShuffle() {
@@ -961,6 +1803,10 @@ public final class AudioPlayerActivity extends Activity {
             queue.clear(); queue.addAll(originalOrder);
             currentIndex = current != null ? queue.indexOf(current) : -1;
         }
+        OpenLeafMediaService svc = service();
+        if (svc != null && svc.mediaItemCount() > 0 && currentIndex >= 0) {
+            svc.reorderQueuePreservingCurrent(queue, titlesFor(queue), currentIndex);
+        }
         updateModeLabels();
         updatePlaybackStatus();
         saveState();
@@ -968,16 +1814,10 @@ public final class AudioPlayerActivity extends Activity {
 
     private void toggleRepeat() {
         repeat = repeat == Repeat.NONE ? Repeat.ONE : repeat == Repeat.ONE ? Repeat.ALL : Repeat.NONE;
+        OpenLeafMediaService svc = service();
+        if (svc != null) svc.setRepeatMode(toPolicyRepeat(repeat));
         updateModeLabels();
         saveState();
-    }
-
-    private void releasePlayer() {
-        if (player != null) {
-            if (debugLog) android.util.Log.d(TAG, "release id=" + debugInstanceSeq);
-            player.release();
-            player = null;
-        }
     }
 
     // ---------- 歌词（LRC / 增强 LRC / SRT / TXT，由 core Lyrics 承接） ----------
@@ -992,9 +1832,10 @@ public final class AudioPlayerActivity extends Activity {
             if (doc != null && !doc.isEmpty()) lyrics = doc.lines;
             return;
         }
-        // 自动推导：仅 file:// 有效（同目录同名 .lrc → .srt → .txt）。
+        // 自动推导：仅 file:// 有效（同目录同名 .lrc → .srt → .txt）；CUE 虚拟分轨剥离 #cue= 片段。
         try {
-            Uri audio = Uri.parse(audioPath);
+            String baseAudioPath = org.openleaf.reader.core.CueSheetParser.stripClipFragment(audioPath);
+            Uri audio = Uri.parse(baseAudioPath);
             if ("file".equalsIgnoreCase(audio.getScheme())) {
                 String path = audio.getPath();
                 if (path != null) {
@@ -1009,7 +1850,52 @@ public final class AudioPlayerActivity extends Activity {
                     }
                 }
             }
+            if (lyrics.isEmpty()) {
+                Lyrics.Doc embedded = readEmbeddedLyrics(audio);
+                if (embedded != null && !embedded.isEmpty()) lyrics = embedded.lines;
+            }
         } catch (Exception ignored) { }
+    }
+
+    /** 读取音频文件内嵌元数据歌词（MP3 ID3v2 USLT / FLAC Vorbis LYRICS / MP4 ©lyr），上限 64 MiB。 */
+    private Lyrics.Doc readEmbeddedLyrics(Uri uri) {
+        if (uri == null) return null;
+        try {
+            byte[] bytes = null;
+            String name = uri.getLastPathSegment();
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                String p = uri.getPath();
+                if (p != null) {
+                    File f = new File(p);
+                    if (f.isFile() && f.length() > 0 && f.length() <= 64L * 1024 * 1024) {
+                        try (InputStream in = new java.io.FileInputStream(f)) {
+                            bytes = readBounded(in, 64 * 1024 * 1024);
+                        }
+                    }
+                }
+            } else {
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in != null) bytes = readBounded(in, 64 * 1024 * 1024);
+                }
+            }
+            if (bytes == null || bytes.length < 4) return null;
+            String rawLyrics = org.openleaf.reader.core.AudioTagEditor.extractLyrics(bytes, name);
+            if (rawLyrics == null || rawLyrics.trim().isEmpty()) return null;
+            return Lyrics.parse(rawLyrics.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static byte[] readBounded(InputStream in, int maxBytes) throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            if (out.size() + n > maxBytes) return null;
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
     }
 
     /** 读取 SAF/Uri 歌词；超过 1 MiB 或读取失败返回 null（调用方提示并保留旧歌词）。 */
@@ -1071,26 +1957,47 @@ public final class AudioPlayerActivity extends Activity {
 
     private void updateLyrics(long position) {
         String text;
-        if (lyrics.isEmpty()) text = "未加载歌词";
-        else if (lyrics.get(0).timeMs < 0) text = lyrics.get(0).text; // 全文见歌词面板
-        else {
-            int index = lyricIndex(position);
-            text = index < 0 ? "等待歌词开始" : lyrics.get(index).text;
+        if (lyrics.isEmpty()) text = "轻点唱片或此处切换沉浸式歌词";
+        else if (lyrics.get(0).timeMs < 0) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Math.min(4, lyrics.size()); i++) {
+                if (i > 0) sb.append('\n');
+                sb.append(lyrics.get(i).text);
+            }
+            text = sb.toString();
+        } else {
+            int index = lyricIndex(position + lyricOffsetMs);
+            if (index < 0) {
+                text = lyrics.get(0).text;
+            } else {
+                StringBuilder sb = new StringBuilder();
+                for (int i = index; i < Math.min(lyrics.size(), index + 3); i++) {
+                    if (i > index) sb.append('\n');
+                    sb.append(lyrics.get(i).text);
+                }
+                text = sb.toString();
+            }
+            if (immersiveLyricsMode && index != lastFullLyricIndex) {
+                renderFullLyricsStage(position);
+            }
         }
         if (!TextUtils.equals(lyricView.getText(), text)) lyricView.setText(text);
     }
 
     private void seekFromControl(int position) {
-        if (player == null || !seekBar.isEnabled()) return;
-        player.seekTo(position);
+        OpenLeafMediaService svc = service();
+        if (svc == null || !seekBar.isEnabled()) return;
+        svc.seekTo(position);
+        checkpointLocalAudio();
         lastPosition = position;
         elapsedView.setText(time(position));
         updateLyrics(position);
     }
 
     private void updateProgress(long position) {
-        if (seeking || player == null || playbackError) return;
-        long duration = player.duration();
+        OpenLeafMediaService svc = service();
+        if (seeking || svc == null || playbackError) return;
+        long duration = svc.duration();
         seekBar.setEnabled(duration > 0);
         seekBar.setMax((int) Math.max(1, Math.min(Integer.MAX_VALUE, duration)));
         seekBar.setProgress((int) Math.max(0, Math.min(Integer.MAX_VALUE, position)));
@@ -1103,80 +2010,14 @@ public final class AudioPlayerActivity extends Activity {
         return String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
     }
 
-    // ---------- 音频焦点与耳机拔出（借鉴 LocalPlayer，并补其缺失项） ----------
-
-    private void requestFocus() {
-        if (audioManager == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (focusRequest == null) focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(new android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                    .setOnAudioFocusChangeListener(focusChange).build();
-            audioManager.requestAudioFocus(focusRequest);
-        } else {
-            audioManager.requestAudioFocus(focusChange, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-        }
-    }
-
-    private void abandonFocus() {
-        if (audioManager == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) audioManager.abandonAudioFocusRequest(focusRequest);
-        else audioManager.abandonAudioFocus(focusChange);
-    }
-
-    private final AudioManager.OnAudioFocusChangeListener focusChange = focus -> {
-        if (player == null) return;
-        switch (focus) {
-            case AudioManager.AUDIOFOCUS_GAIN:
-                if (duckedByFocus) { player.setVolume(1f); duckedByFocus = false; }
-                else if (pausedByFocus) { requestFocus(); player.play(); pausedByFocus = false; }
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS:
-                if (player.isPlaying()) player.pause();
-                pausedByFocus = false; abandonFocus(); break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-                if (player.isPlaying()) { player.pause(); pausedByFocus = true; }
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
-                player.setVolume(0.3f); duckedByFocus = true; break;
-            default: break;
-        }
-    };
-
-    private final BroadcastReceiver noisy = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (player != null && player.isPlaying()) { player.pause(); abandonFocus(); }
-        }
-    };
-
-    private void registerBecomingNoisy() {
-        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-        registerReceiver(noisy, filter);
-        becomingNoisyRegistered = true;
-    }
-
-    private void setupMediaSession() {
-        // v4 I2：媒体会话标签走统一身份键，与视频/TTS 会话区分，面板开合不重建本实例。
-        mediaSession = new android.media.session.MediaSession(this, MediaSessionIdentity.AUDIO.key());
-        mediaSession.setCallback(new android.media.session.MediaSession.Callback() {
-            @Override public void onPlay() { if (player != null && !player.isPlaying()) { requestFocus(); player.play(); } }
-            @Override public void onPause() { if (player != null && player.isPlaying()) player.pause(); }
-            @Override public void onSkipToNext() { next(); }
-            @Override public void onSkipToPrevious() { previous(); }
-        });
-        mediaSession.setActive(true);
-        showMediaKeyHintOnce();
-    }
-
-    /** §6.2 状态 13：媒体键可用时一次性提示；保留框架 MediaSession 以确保 0.13.0 媒体键零回归。 */
+    /** §6.2 状态 13：媒体键与后台通知栏播控可用时一次性提示（由 OpenLeafMediaService Media3 会话接管）。 */
     private void showMediaKeyHintOnce() {
         final String key = "media_key_hint_shown";
         android.content.SharedPreferences prefs = getSharedPreferences(PREF, 0);
         if (prefs.getBoolean(key, false)) return;
         prefs.edit().putBoolean(key, true).apply();
         if (mediaKeyHint != null) {
-            mediaKeyHint.setText("已启用媒体键控制（耳机/线控可切歌）。");
+            mediaKeyHint.setText("已启用后台播放与媒体键控制（通知栏/锁屏/耳机可切歌）。");
             mediaKeyHint.setVisibility(View.VISIBLE);
         }
     }
@@ -1187,6 +2028,8 @@ public final class AudioPlayerActivity extends Activity {
         android.content.SharedPreferences prefs = getSharedPreferences(PREF, 0);
         String saved = prefs.getString(KEY_QUEUE, "");
         if (!saved.isEmpty()) queue.addAll(Arrays.asList(saved.split("\n")));
+        resumeUri = prefs.getString(KEY_RESUME_URI, "");
+        resumeMs = Math.max(0L, prefs.getLong(KEY_RESUME_MS, 0L));
         currentIndex = prefs.getInt(KEY_INDEX, -1);
         if (currentIndex >= queue.size()) currentIndex = queue.isEmpty() ? -1 : 0;
         try { repeat = Repeat.valueOf(prefs.getString(KEY_REPEAT, Repeat.NONE.name())); }
@@ -1197,6 +2040,13 @@ public final class AudioPlayerActivity extends Activity {
         eqOn = prefs.getBoolean(KEY_EQ_ON, false);
         clipOn = prefs.getBoolean(KEY_CLIP_ON, false);
         spectrumOn = prefs.getBoolean(KEY_SPECTRUM_ON, false);
+        loudnessOn = prefs.getBoolean(KEY_LOUDNESS_ON, false);
+        preampDb = org.openleaf.reader.core.AudioEq.clampPreampDb(prefs.getFloat(KEY_PREAMP_DB, 0f));
+        stereoWidth = org.openleaf.reader.core.AudioEq.clampStereoWidth(prefs.getFloat(KEY_STEREO_WIDTH, 1f));
+        reverbWet = org.openleaf.reader.core.AudioDsp.SimpleReverb.clampWet(prefs.getFloat(KEY_REVERB_WET, 0f));
+        replayGainMode = ReplayGainPolicy.clampMode(prefs.getInt(KEY_RG_MODE, ReplayGainPolicy.MODE_OFF));
+        replayGainPreampDb = ReplayGainPolicy.clampPreampDb(prefs.getFloat(KEY_RG_PREAMP_DB, 0f));
+        replayGainPreventClipping = prefs.getBoolean(KEY_RG_PREVENT_CLIP, true);
         String gains = prefs.getString(KEY_EQ_GAINS, "");
         float[] parsed = org.openleaf.reader.core.AudioEq.clampGains(
                 gains.isEmpty() ? null : parseGains(gains));
@@ -1221,6 +2071,30 @@ public final class AudioPlayerActivity extends Activity {
         return sb.toString();
     }
 
+    private static boolean isLocalAudio(String path) {
+        String scheme = Uri.parse(path).getScheme();
+        return "content".equalsIgnoreCase(scheme) || "file".equalsIgnoreCase(scheme);
+    }
+
+    private void checkpointLocalAudio() {
+        String path = currentPath();
+        OpenLeafMediaService svc = service();
+        if (svc == null || preparing || playbackError || !path.equals(audioStatsPath) || !isLocalAudio(path)) return;
+        long duration = svc.duration();
+        if (duration <= 0) return;
+        long position = svc.position();
+        if (position >= duration) storeLocalAudioPosition("", 0L);
+        else if (position >= 0) storeLocalAudioPosition(path, position);
+    }
+
+    private void storeLocalAudioPosition(String path, long position) {
+        if (path.equals(resumeUri) && position == resumeMs) return;
+        resumeUri = path;
+        resumeMs = position;
+        getSharedPreferences(PREF, 0).edit().putString(KEY_RESUME_URI, path)
+                .putLong(KEY_RESUME_MS, position).apply();
+    }
+
     private void saveState() {
         getSharedPreferences(PREF, 0).edit()
                 .putString(KEY_QUEUE, String.join("\n", queue))
@@ -1231,6 +2105,13 @@ public final class AudioPlayerActivity extends Activity {
                 .putBoolean(KEY_EQ_ON, eqOn)
                 .putBoolean(KEY_CLIP_ON, clipOn)
                 .putBoolean(KEY_SPECTRUM_ON, spectrumOn)
+                .putBoolean(KEY_LOUDNESS_ON, loudnessOn)
+                .putFloat(KEY_PREAMP_DB, preampDb)
+                .putFloat(KEY_STEREO_WIDTH, stereoWidth)
+                .putFloat(KEY_REVERB_WET, reverbWet)
+                .putInt(KEY_RG_MODE, replayGainMode)
+                .putFloat(KEY_RG_PREAMP_DB, replayGainPreampDb)
+                .putBoolean(KEY_RG_PREVENT_CLIP, replayGainPreventClipping)
                 .putString(KEY_EQ_GAINS, formatGains(eqGains))
                 .apply();
     }
@@ -1242,7 +2123,9 @@ public final class AudioPlayerActivity extends Activity {
     private String displayName(String path) {
         String cached = displayNames.get(path);
         if (cached != null) return cached;
-        Uri uri = Uri.parse(path);
+        org.openleaf.reader.core.CueSheetParser.ClipSpec clip = org.openleaf.reader.core.CueSheetParser.parseClipUri(path);
+        String basePath = clip != null ? clip.baseUri : path;
+        Uri uri = Uri.parse(basePath);
         String name = "content".equalsIgnoreCase(uri.getScheme())
                 ? documentDisplayName(uri) : uri.getLastPathSegment();
         if (!TextUtils.isEmpty(name)) {
@@ -1250,6 +2133,9 @@ public final class AudioPlayerActivity extends Activity {
             if (slash >= 0) name = name.substring(slash + 1);
         }
         if (TextUtils.isEmpty(name)) name = "本地音频文件";
+        if (clip != null) {
+            name = name + " #" + String.format(Locale.US, "%02d", clip.trackNumber);
+        }
         displayNames.put(path, name);
         return name;
     }

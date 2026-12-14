@@ -38,10 +38,10 @@ public final class IdeasActivity extends Activity {
     private ArrayList<IdeaStore.Idea> ideas = new ArrayList<>();
     private final Set<String> expanded = new HashSet<>();
 
-    private static final int ACCENT = 0xFF3F7D58;      // 主题绿
-    private static final int CARD = 0xFFFFFFFF;
-    private static final int BORDER = 0xFFE7E5E4;
-    private static final int CHIP_BG = 0xFFE9F2EC;
+    private static final int ACCENT = Ui.GREEN;        // 素笺 accent-primary
+    private static final int CARD = Ui.SURFACE;
+    private static final int BORDER = Ui.LINE;
+    private static final int CHIP_BG = Ui.ACCENT_SOFT;
 
     // ---- 三视图骨架（新增；「想法」视图的老代码原地保留） ----
     BookStore bookStore;
@@ -68,8 +68,28 @@ public final class IdeasActivity extends Activity {
 
     /** 想法区 SAF 回执转发：提要导出等由 pane 发起的 ACTION_CREATE_DOCUMENT 结果回到这里。
      *  两个 IdeasBookPane 都转发是安全的——未暂存待写文本的 pane 会在 onActivityResult 内直接返回。 */
+    private static final int REQ_EXPORT_IDEAS = 6201;
+    private TextView exportButton;
+    private String pendingExportMarkdown;
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQ_EXPORT_IDEAS) {
+            String payload = pendingExportMarkdown;
+            pendingExportMarkdown = null;
+            if (result != RESULT_OK || data == null || data.getData() == null || payload == null) return;
+            final android.net.Uri target = data.getData();
+            worker.execute(() -> {
+                try (java.io.OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                    if (out == null) throw new java.io.IOException("无法打开导出文件");
+                    out.write(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    runOnUiThread(() -> android.widget.Toast.makeText(this, "已导出想法 Markdown", android.widget.Toast.LENGTH_SHORT).show());
+                } catch (Exception e) {
+                    runOnUiThread(() -> android.widget.Toast.makeText(this, "导出失败：" + e.getMessage(), android.widget.Toast.LENGTH_SHORT).show());
+                }
+            });
+            return;
+        }
         if (digestPane != null) digestPane.onActivityResult(request, result, data);
         if (treePane != null) treePane.onActivityResult(request, result, data);
     }
@@ -90,14 +110,19 @@ public final class IdeasActivity extends Activity {
         // ---- 顶部栏：轻量文字按钮 + 居中标题 ----
         LinearLayout header = Ui.row(this);
         header.setBackgroundColor(CARD);
-        header.setPadding(Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14));
-        TextView back = ghostButton("‹  返回", 15, Ui.MUTED);
-        back.setOnClickListener(v -> finish());
-        header.addView(back);
+        header.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        header.addView(Ui.linkButton(this, "←", this::finish, "返回"));
         TextView title = Ui.title(this, "想法", 19);
         title.setGravity(android.view.Gravity.CENTER);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         header.addView(title);
+        TextView composeBtn = ghostButton("写想法", 14, ACCENT);
+        composeBtn.setOnClickListener(v -> showComposeIdeaDialog());
+        header.addView(composeBtn);
+        exportButton = ghostButton("导出", 14, ACCENT);
+        exportButton.setOnClickListener(v -> exportIdeasMarkdown());
+        exportButton.setVisibility(View.GONE);
+        header.addView(exportButton);
         clearButton = ghostButton("清空", 14, ACCENT);
         clearButton.setOnClickListener(v -> clearAll());
         header.addView(clearButton);
@@ -108,7 +133,8 @@ public final class IdeasActivity extends Activity {
 
         // ---- 副标题 ----
         subtitle = Ui.text(this, "", 13, Ui.MUTED);
-        subtitle.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 4));
+        subtitle.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 4));
+        subtitle.setVisibility(View.GONE);
         root.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
 
         // ---- 切换条 / 书上下文行 / 内容宿主（新增） ----
@@ -143,29 +169,30 @@ public final class IdeasActivity extends Activity {
         selectView(view);
     }
 
-    /** 4 等宽切换条（选中 ACCENT + 2dp 下划线）、书上下文行、内容宿主。 */
+    /** 4 等宽圆角胶囊切换条（借鉴 Readest / Anx Reader 笔记中心）、书上下文行、内容宿主。 */
     private void buildChrome(LinearLayout root) {
+        LinearLayout tabWrap = Ui.column(this);
+        tabWrap.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
         LinearLayout tabs = Ui.row(this);
-        tabs.setBackgroundColor(CARD);
+        tabs.setBackground(createRoundBg(Ui.PANEL, Ui.dp(this, 20)));
+        tabs.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         for (int i = 0; i < IdeasPane.VIEW_LABELS.length; i++) {
             LinearLayout tab = Ui.column(this);
-            tab.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), 0);
+            tab.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
             TextView label = Ui.text(this, IdeasPane.VIEW_LABELS[i], 14, Ui.MUTED);
             label.setGravity(Gravity.CENTER);
             tab.addView(label, new LinearLayout.LayoutParams(-1, -2));
             View underline = new View(this);
-            underline.setBackgroundColor(Color.TRANSPARENT);
-            tab.addView(underline, new LinearLayout.LayoutParams(-1, Ui.dp(this, 2)));
+            underline.setVisibility(View.GONE);
+            tab.addView(underline, new LinearLayout.LayoutParams(-1, 1));
             final int index = i;
             tab.setOnClickListener(v -> selectView(index));
             tabs.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
             tabLabels[i] = label;
-            tabUnderlines[i] = underline;
+            tabUnderlines[i] = tab;
         }
-        root.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
-        View tabDivider = new View(this);
-        tabDivider.setBackgroundColor(BORDER);
-        root.addView(tabDivider, new LinearLayout.LayoutParams(-1, 1));
+        tabWrap.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(tabWrap, new LinearLayout.LayoutParams(-1, -2));
 
         bookContextRow = Ui.row(this);
         bookContextRow.setBackgroundColor(CARD);
@@ -326,7 +353,8 @@ public final class IdeasActivity extends Activity {
         for (int i = 0; i < tabLabels.length; i++) {
             boolean on = i == target;
             tabLabels[i].setTextColor(on ? ACCENT : Ui.MUTED);
-            tabUnderlines[i].setBackgroundColor(on ? ACCENT : Color.TRANSPARENT);
+            tabLabels[i].setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            tabUnderlines[i].setBackground(on ? createRoundBg(CARD, Ui.dp(this, 16)) : null);
         }
         updateBookContextRow();
         clearButton.setVisibility(target == IdeasPane.VIEW_IDEAS && !ideas.isEmpty()
@@ -384,20 +412,31 @@ public final class IdeasActivity extends Activity {
         LinearLayout box = Ui.column(this);
         box.setGravity(android.view.Gravity.CENTER);
         box.setPadding(Ui.dp(this, 40), Ui.dp(this, 60), Ui.dp(this, 40), Ui.dp(this, 60));
-        TextView icon = Ui.text(this, "✧", 44, 0xFFC9C4BB);
-        icon.setGravity(android.view.Gravity.CENTER);
-        box.addView(icon);
-        Ui.gap(box, 12);
-        TextView hint = Ui.text(this, "还没有想法", 17, Ui.INK);
-        hint.setGravity(android.view.Gravity.CENTER);
-        box.addView(hint);
-        Ui.gap(box, 8);
+        LinearLayout card = Ui.groupCard(this);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(Ui.dp(this, 22), Ui.dp(this, 28), Ui.dp(this, 22), Ui.dp(this, 24));
+        TextView icon = Ui.text(this, "✧", 28, ACCENT);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(createRoundBg(CHIP_BG, Ui.dp(this, 28)));
+        card.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56)));
+        Ui.gap(card, 14);
+        TextView hint = Ui.title(this, "还没有想法", 17);
+        hint.setGravity(Gravity.CENTER);
+        card.addView(hint);
+        Ui.gap(card, 8);
         TextView hint2 = Ui.text(this,
-                "导入书包时遇到不同的书评，外来书评会按\n「分享者 — 书 — 书评」收进这里，不会覆盖本地书评。",
+                "导入书包时遇到不同的书评，外来书评会按「分享者 — 书 — 书评」收进这里，不会覆盖本地书评。",
                 13, Ui.MUTED);
-        hint2.setGravity(android.view.Gravity.CENTER);
+        hint2.setGravity(Gravity.CENTER);
         hint2.setLineSpacing(Ui.dp(this, 4), 1);
-        box.addView(hint2);
+        card.addView(hint2);
+        Ui.gap(card, 18);
+        LinearLayout actions = Ui.row(this);
+        actions.addView(Ui.primary(this, "写一条想法", this::showComposeIdeaDialog), Ui.weight());
+        Ui.hgap(actions, 8);
+        actions.addView(Ui.button(this, "查看提要", () -> selectView(IdeasPane.VIEW_DIGEST)), Ui.weight());
+        card.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(card, new LinearLayout.LayoutParams(-1, -2));
         return box;
     }
 
@@ -420,7 +459,9 @@ public final class IdeasActivity extends Activity {
             list.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
             ideaError.setVisibility(View.GONE);
             subtitle.setText(isEmpty ? "" : "共 " + ideas.size() + " 条 · 长按卡片可删除");
+            subtitle.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
             clearButton.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+            if (exportButton != null) exportButton.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
             ((Adapter) list.getAdapter()).notifyDataSetChanged();
         } catch (RuntimeException failure) {
             ideas = new ArrayList<>();
@@ -454,6 +495,75 @@ public final class IdeasActivity extends Activity {
                     for (IdeaStore.Idea idea : ideas) store.delete(idea.id);
                     refresh();
                 }).show();
+    }
+
+    private void showComposeIdeaDialog() {
+        List<BookStore.Book> allBooks = new ArrayList<>();
+        try { allBooks.addAll(bookStore.all()); } catch (Exception ignored) { }
+        final String[] selectedBook = new String[]{ bookId, bookTitle == null || bookTitle.isEmpty() ? "随笔 / 未关联书籍" : bookTitle };
+        LinearLayout box = Ui.column(this);
+        Ui.pad(box, 16);
+        TextView bookPick = Ui.text(this, "关联书籍：" + selectedBook[1] + "（点击切换）", 13, ACCENT);
+        bookPick.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        bookPick.setBackground(createRoundBg(CHIP_BG, Ui.dp(this, 10)));
+        bookPick.setOnClickListener(v -> {
+            String[] labels = new String[allBooks.size() + 1];
+            labels[0] = "随笔 / 未关联书籍";
+            for (int i = 0; i < allBooks.size(); i++) labels[i + 1] = allBooks.get(i).title;
+            new AlertDialog.Builder(this).setTitle("选择关联书籍")
+                    .setItems(labels, (d, which) -> {
+                        if (which == 0) {
+                            selectedBook[0] = null;
+                            selectedBook[1] = labels[0];
+                        } else {
+                            BookStore.Book chosen = allBooks.get(which - 1);
+                            selectedBook[0] = chosen.id;
+                            selectedBook[1] = chosen.title;
+                        }
+                        bookPick.setText("关联书籍：" + selectedBook[1] + "（点击切换）");
+                    }).show();
+        });
+        box.addView(bookPick, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(box, 10);
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("记录此刻的阅读思考、摘录感悟或书评…");
+        input.setTextColor(Ui.INK);
+        input.setHintTextColor(Ui.MUTED);
+        input.setTextSize(15);
+        input.setSingleLine(false);
+        input.setMinLines(4);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        input.setBackground(createRoundBg(Ui.BG, Ui.dp(this, 10)));
+        box.addView(input, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle("写一条想法").setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.isEmpty()) {
+                        android.widget.Toast.makeText(this, "请输入想法内容", android.widget.Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    store.insert("我", selectedBook[1], text, selectedBook[0]);
+                    selectView(IdeasPane.VIEW_IDEAS);
+                    refresh();
+                    android.widget.Toast.makeText(this, "已保存想法", android.widget.Toast.LENGTH_SHORT).show();
+                }).show();
+    }
+
+    private void exportIdeasMarkdown() {
+        if (ideas.isEmpty()) return;
+        List<org.openleaf.reader.core.IdeasMarkdownExport.Entry> entries = new ArrayList<>();
+        for (IdeaStore.Idea idea : ideas) {
+            entries.add(new org.openleaf.reader.core.IdeasMarkdownExport.Entry(
+                    idea.sharer, idea.bookTitle, idea.review, timeLabel(idea.createdAt)));
+        }
+        pendingExportMarkdown = org.openleaf.reader.core.IdeasMarkdownExport.render(entries);
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/markdown")
+                .putExtra(Intent.EXTRA_TITLE, "OpenLeaf-想法.md");
+        startActivityForResult(intent, REQ_EXPORT_IDEAS);
     }
 
     private static String timeLabel(long millis) {

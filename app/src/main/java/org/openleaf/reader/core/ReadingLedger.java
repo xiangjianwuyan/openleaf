@@ -47,6 +47,28 @@ public final class ReadingLedger {
         return ContentContracts.hashHex(base.getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * 新写入的重试身份不含提交日期。token 是调用方的 opaque 分段标识，
+     * 可能来自 elapsedRealtime，不能把它当 epoch 毫秒推导日期。
+     * 旧 eventKey 保持不变，供旧备份/会话兼容读取。
+     */
+    public static String retryEventKey(String bookId, Kind kind, long segmentToken) {
+        if (bookId == null || bookId.isEmpty() || kind == null || segmentToken < 0)
+            throw new IllegalArgumentException("缺少稳定计时身份");
+        String base = "reading-event-v2|" + bookId.length() + ":" + bookId
+                + "|" + kind.key() + "|" + segmentToken;
+        return "v2:" + ContentContracts.hashHex(base.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** created_at 不属于业务参数；同一事件的身份、归属、日期、类型、秒数必须一致。 */
+    public static boolean samePayload(Segment first, Segment second) {
+        return first != null && second != null
+                && java.util.Objects.equals(first.eventKey, second.eventKey)
+                && java.util.Objects.equals(first.bookId, second.bookId)
+                && java.util.Objects.equals(first.day, second.day)
+                && first.kind == second.kind && first.seconds == second.seconds;
+    }
+
     /** 按 kind 聚合时长；未知/null 跳过。 */
     public static Map<Kind, Long> totalsByKind(List<Segment> segments) {
         Map<Kind, Long> result = new LinkedHashMap<>();
@@ -59,14 +81,20 @@ public final class ReadingLedger {
         return result;
     }
 
-    /** 去重：按 eventKey 保留首条，返回去重后的分段（保持输入顺序）。 */
+    /** 同身份同参数只保留首条；参数变化显式报错，避免把冲突当成成功重试。 */
     public static List<Segment> dedupe(List<Segment> segments) {
         List<Segment> result = new ArrayList<>();
         if (segments == null) return result;
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        Map<String, Segment> seen = new LinkedHashMap<>();
         for (Segment s : segments) {
             if (s == null || s.eventKey == null || s.eventKey.isEmpty()) continue;
-            if (seen.add(s.eventKey)) result.add(s);
+            Segment previous = seen.get(s.eventKey);
+            if (previous == null) {
+                seen.put(s.eventKey, s);
+                result.add(s);
+            } else if (!samePayload(previous, s)) {
+                throw new IllegalArgumentException("统计事件身份冲突: " + s.eventKey);
+            }
         }
         return Collections.unmodifiableList(result);
     }

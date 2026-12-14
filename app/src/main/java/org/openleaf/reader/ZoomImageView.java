@@ -3,12 +3,15 @@ package org.openleaf.reader;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
+
+import org.openleaf.reader.core.EinkMode;
 
 /**
  * 阶段 4：漫画大图查看的缩放 ImageView（原生 View + Matrix，零新依赖）。
@@ -23,26 +26,23 @@ final class ZoomImageView extends View {
     private final float[] values = new float[9];
     private Bitmap bitmap;
     private float minScale = 1f, maxScale = 4f;
-    private float startScale = 1f;
+    private boolean multiTouch;
 
     private final ScaleGestureDetector scaleDetector;
     private final GestureDetector gestureDetector;
 
-    ZoomImageView(Context context, Bitmap bitmap) {
+    ZoomImageView(Context context, Bitmap bitmap, boolean einkMode) {
         super(context);
         this.bitmap = bitmap;
+        if (einkMode) paint.setColorFilter(new ColorMatrixColorFilter(EinkMode.grayscaleMatrix()));
         setContentDescription("漫画大图，双指缩放，双击放大，拖动平移");
         scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScaleBegin(ScaleGestureDetector d) {
-                startScale = getScale();
-                return true;
-            }
             @Override public boolean onScale(ScaleGestureDetector d) {
-                float target = startScale * d.getScaleFactor();
-                setScaleAt(target, d.getFocusX(), d.getFocusY());
+                setScaleAt(getScale() * d.getScaleFactor(), d.getFocusX(), d.getFocusY());
                 return true;
             }
         });
+        scaleDetector.setQuickScaleEnabled(false);
         gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDoubleTap(MotionEvent e) {
                 float target = getScale() < minScale * 1.5f ? minScale * 2f : minScale;
@@ -80,9 +80,19 @@ final class ZoomImageView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) multiTouch = false;
+        if (action == MotionEvent.ACTION_POINTER_DOWN && !multiTouch) {
+            multiTouch = true;
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            gestureDetector.onTouchEvent(cancel);
+            cancel.recycle();
+        }
         scaleDetector.onTouchEvent(event);
-        gestureDetector.onTouchEvent(event);
-        if (event.getAction() == MotionEvent.ACTION_MOVE && !scaleDetector.isInProgress() && getScale() > minScale * 1.01f) {
+        if (!multiTouch) gestureDetector.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_MOVE && !multiTouch && !scaleDetector.isInProgress()
+                && getScale() > minScale * 1.01f) {
             float dx = event.getX() - lastX, dy = event.getY() - lastY;
             matrix.postTranslate(dx, dy);
             clamp();

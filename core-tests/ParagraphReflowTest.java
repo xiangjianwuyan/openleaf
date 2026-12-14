@@ -13,6 +13,8 @@ public final class ParagraphReflowTest {
         test("硬换行合并：被切断段落合并、段尾标点不合并", ParagraphReflowTest::mergeHardBreaks);
         test("诗歌/对话/fence 不误合并", ParagraphReflowTest::protectedLines);
         test("空行折叠：多个连续空行变一个", ParagraphReflowTest::collapseBlankLines);
+        test("空白字符与 CRLF：删除整行，保留源码索引", ParagraphReflowTest::collapseWhitespace);
+        test("首部空行可独立删除，正文缩进和原始坐标不变", ParagraphReflowTest::removeTopBlankLines);
         test("M7 智能缩进判定只产 boolean", ParagraphReflowTest::indentDecisions);
         test("M1/M2/M3 全部样本单调、不越界、逐字溯源", ParagraphReflowTest::mapContracts);
         test("M6 mapSpan lower_bound 与整段删除不塌缩", ParagraphReflowTest::mapSpanContract);
@@ -70,6 +72,30 @@ public final class ParagraphReflowTest {
                 ParagraphReflow.reflow(many, true, true, true).displayText);
         // 单个段间空行保持不变
         equal("A。\n\nB。", ParagraphReflow.reflow("A。\n\nB。", false, true, false).displayText);
+    }
+
+    private static void collapseWhitespace() {
+        String original = "A。\r\n \r\n\u3000\r\n\t\r\n  B。";
+        Result result = ParagraphReflow.reflow(original, false, true, false, false);
+        equal("A。\r\n \r\n  B。", result.displayText);
+        checkM1ToM3(original, result);
+        int letter = original.indexOf('B');
+        int[] mapped = ParagraphReflow.mapSpan(result.map, letter, letter + 1, result.displayText.length());
+        equal("B", result.displayText.substring(mapped[0], mapped[1]));
+        String fenced = "```\ncode\n \n\n\n```\nend";
+        equal(fenced, ParagraphReflow.reflow(fenced, false, true, false, false).displayText);
+        equal("\r\n A。", ParagraphReflow.reflow("\r\n\t\r\n A。", false, true, false, false).displayText);
+    }
+
+    private static void removeTopBlankLines() {
+        String original = " \r\n\t\r\n\u3000\r  甲😀\n\n乙";
+        equal(original, ParagraphReflow.reflow(original, false, false, false).displayText);
+        Result result = ParagraphReflow.reflow(original, false, false, true, true);
+        equal("  甲😀\n\n乙", result.displayText);
+        equal(original.indexOf('甲') - 2, result.map[0]);
+        checkM1ToM3(original, result);
+        equalArray(new int[]{0, 1}, ParagraphReflow.mapSpan(result.map, 0, 1, result.map.length));
+        equal("", ParagraphReflow.reflow("\r\n \n\t", false, false, false, true).displayText);
     }
 
     private static void indentDecisions() {

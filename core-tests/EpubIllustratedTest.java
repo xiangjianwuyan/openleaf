@@ -23,7 +23,7 @@ public final class EpubIllustratedTest {
                 +"<item id='c' href='text/ch1.xhtml' media-type='application/xhtml+xml'/>"
                 +"<item id='p' href='images/one.png' media-type='image/png'/>"
                 +"<item id='style' href='styles/book.css' media-type='text/css'/></manifest><spine><itemref idref='c'/></spine></package>");
-        put(files,"OPS/text/ch1.xhtml","<html xmlns='http://www.w3.org/1999/xhtml'><head><title>第一章</title></head><body>"+body+"</body></html>");
+        put(files,"OPS/text/ch1.xhtml","<html xmlns='http://www.w3.org/1999/xhtml'><head><title>第一章</title><link rel='stylesheet' href='../styles/book.css'/></head><body>"+body+"</body></html>");
         put(files,"OPS/styles/book.css","h1 {text-align:center} .center {text-align:center;} p.indent {text-indent:2em;line-height:1.8;} #mark {font-weight:bold}");
         files.put("OPS/images/one.png",PNG);return files;
     }
@@ -52,7 +52,7 @@ public final class EpubIllustratedTest {
         });
         check("embedded style text is parsed and never executed raw",()->{
             try(BookParser.IllustratedBook book=open("<style>.note{text-align:center;color:red;}</style><p class='note'>说明</p>")){
-                String html=book.html(0);require(html.contains("text-align:center")&&html.contains("color:red")&&!html.contains("<style"),"style unsafe or ignored");
+                String html=book.html(0);require(html.contains("text-align:center")&&html.contains("color:red")&&html.contains("#epub-content .note{")&&!html.contains("<style>.note"),"style unsafe or ignored");
             }
         });
         check("relative raster image mapped to opaque token",()->{

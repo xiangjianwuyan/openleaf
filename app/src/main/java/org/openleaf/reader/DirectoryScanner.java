@@ -36,6 +36,7 @@ final class DirectoryScanner {
         int visited;
         String rootName="导入文件夹";
         boolean limitReached;
+        boolean partial = true;
     }
     interface Listener { void onCandidate(Candidate candidate); void onProgress(int visited, int matches); }
     private static final class Dir { final String id, path; final int depth; Dir(String id, String path, int depth) { this.id=id; this.path=path; this.depth=depth; } }
@@ -112,7 +113,8 @@ final class DirectoryScanner {
             if (listener!=null) listener.onProgress(result.visited,result.candidates.size());
         }
         if (cancelled(signal)) addError(result,"扫描已取消，已保留已发现文件");
-        if (result.candidates.isEmpty() && result.errors.isEmpty()) result.errors.add("授权文件夹中没有找到 TXT、EPUB 或 PDF 文件");
+        result.partial = result.limitReached || !result.errors.isEmpty();
+        if (result.candidates.isEmpty() && result.errors.isEmpty()) result.errors.add("授权文件夹中没有找到 TXT/MD、EPUB、PDF 或 MOBI 系列文件");
         return result;
     }
     private static String formatFor(String name, String mime) {
@@ -120,9 +122,12 @@ final class DirectoryScanner {
         if (lower.endsWith(".txt") || lower.endsWith(".md")) return "txt";
         if (lower.endsWith(".epub")) return "epub";
         if (lower.endsWith(".pdf")) return "pdf";
+        if (lower.endsWith(".azw4")) return null;
+        if (BookStore.hasMobiExtension(lower)) return "mobi";
         if ("text/plain".equals(mime)) return "txt";
         if ("application/epub+zip".equals(mime)) return "epub";
         if ("application/pdf".equals(mime)) return "pdf";
+        if (BookStore.isMobiMime(mime)) return "mobi";
         return null;
     }
     private static boolean cancelled(CancellationSignal s) { return s != null && s.isCanceled(); }

@@ -1,11 +1,14 @@
 package org.openleaf.reader;
 
 import org.openleaf.reader.core.ReaderPresets;
+import org.openleaf.reader.ReaderStyle.Visual;
+
+import java.util.Arrays;
 
 /**
  * 0.57.0 P1-2 排版草稿：面板内的纯数据暂存，点「应用」才写回 ReaderStyle 与 prefs。
  *
- * <p>零 SharedPreferences、零 Android View 依赖。本类只持有 10 个标量字段，不读/写任何
+ * <p>零 SharedPreferences、零 Android View 依赖。本类不读/写任何
  * 持久化键、不构造任何 View；只借助 ReaderStyle 的档位常量与 ReaderPresets 的纯数据
  * 映射做范围收敛，因此可被 core JVM javac 探针直接编译验证。</p>
  *
@@ -14,9 +17,9 @@ import org.openleaf.reader.core.ReaderPresets;
  * 持久化对象。</p>
  */
 final class StyleDraft {
-    /** 与 settings() 既有的字号入口保持同一 clamp 区间（14–32，步进 2）。 */
+    /** 与阅读器快捷字号入口保持同一范围（14–40，步进 2）。 */
     static final int MIN_FONT_SIZE = 14;
-    static final int MAX_FONT_SIZE = 32;
+    static final int MAX_FONT_SIZE = 40;
 
     private int preset;
     private int lineSpacing;
@@ -29,7 +32,9 @@ final class StyleDraft {
     private boolean paragraphReflow;
     private int fontSize;
 
-    private StyleDraft() { }
+    private final int[] visual = new int[Visual.values().length];
+
+    private StyleDraft() { Arrays.fill(visual, ReaderStyle.AUTOMATIC); }
 
     /**
      * 从当前已持久化状态拍一份快照。
@@ -49,6 +54,7 @@ final class StyleDraft {
             draft.align = clamp(style.align, 4);
             draft.indent = clamp(style.indent, ReaderStyle.INDENT.length);
             draft.convert = clamp(style.convert, 3);
+            System.arraycopy(style.visual, 0, draft.visual, 0, draft.visual.length);
         } else {
             draft.preset = ReaderPresets.CUSTOM;
         }
@@ -71,6 +77,7 @@ final class StyleDraft {
         style.indent = indent;
         style.convert = convert;
         style.stylePreset = preset;
+        System.arraycopy(visual, 0, style.visual, 0, visual.length);
     }
 
     /** 从 core 的纯数据映射套用预设：只改 7 项索引与 preset 字段，不读 prefs。 */
@@ -85,6 +92,7 @@ final class StyleDraft {
         indent = clamp(values[5], ReaderStyle.INDENT.length);
         convert = clamp(values[6], 3);
         preset = effective;
+        Arrays.fill(visual, ReaderStyle.AUTOMATIC);
     }
 
     /**
@@ -97,12 +105,44 @@ final class StyleDraft {
 
     /** 按 7 项实际数值重算档位标题（与 0.56.0 面板的 selectedPreset 口径一致）。 */
     int detectedPreset() {
+        for (int value : visual) if (value != ReaderStyle.AUTOMATIC) return ReaderPresets.CUSTOM;
         return ReaderPresets.detectPreset(current7());
     }
 
     /** 供 ReaderPresets.detectPreset 使用的 7 项索引副本，顺序 [line,para,letter,margin,align,indent,convert]。 */
     int[] current7() {
         return new int[]{lineSpacing, paraSpacing, letterSpacing, sideMargin, align, indent, convert};
+    }
+
+    int value(Visual option) {
+        int raw = visual[option.ordinal()];
+        return raw == ReaderStyle.AUTOMATIC
+                ? ReaderStyle.fallback(option, lineSpacing, paraSpacing, letterSpacing, sideMargin, fontSize)
+                : raw;
+    }
+
+    float paragraphSpacingSp() {
+        int raw = visual[Visual.PARAGRAPH.ordinal()];
+        return raw == ReaderStyle.AUTOMATIC ? ReaderStyle.PARA_SPACING[paraSpacing] : fontSize * raw / 100f;
+    }
+
+    void setVisual(Visual option, int value) {
+        visual[option.ordinal()] = option.clamp(value);
+        markCustom();
+    }
+
+    void resetVisualGroup(boolean margins) {
+        int[] defaults = ReaderPresets.valuesFor(ReaderPresets.STANDARD);
+        if (margins) sideMargin = defaults[3];
+        else {
+            lineSpacing = defaults[0];
+            paraSpacing = defaults[1];
+            letterSpacing = defaults[2];
+        }
+        for (Visual option : Visual.values()) {
+            if (option.isMargin() == margins) visual[option.ordinal()] = ReaderStyle.AUTOMATIC;
+        }
+        markCustom();
     }
 
     int preset() { return preset; }
@@ -147,6 +187,7 @@ final class StyleDraft {
                 && indent == other.indent
                 && convert == other.convert
                 && paragraphReflow == other.paragraphReflow
+                && Arrays.equals(visual, other.visual)
                 && fontSize == other.fontSize;
     }
 

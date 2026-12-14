@@ -36,15 +36,16 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** User-supplied OPDS sources and declarative source packs. Never executes plugins or page scripts. */
+/** User-supplied OPDS sources and declarative source packs. Never executes extension packs or page scripts. */
 @UnstableApi
 public final class CatalogActivity extends Activity {
     private static final int IMPORT_PACK=801,EXPORT_PACK=802,MAX_PACK=256*1024,MAX_SOURCES=100;
     // 0.30.0 #9：单次批量上限可配；默认 20 与 0.29.0 逐字一致，"不限"用 200 兜底。
     private static final String KEY_BATCH_LIMIT="opds_batch_limit";
-    private static final int DEFAULT_BATCH_LIMIT=20;
-    private static final int UNLIMITED_BATCH_LIMIT=200;
-    private static final int[] BATCH_LIMIT_OPTIONS={10,20,50,UNLIMITED_BATCH_LIMIT};
+    private static final int DEFAULT_BATCH_LIMIT=50;
+    private static final int UNLIMITED_BATCH_LIMIT=0;
+    private static final int MAX_CUSTOM_BATCH_LIMIT=9999;
+    private static final int[] BATCH_LIMIT_OPTIONS={20,50,100,200,500,UNLIMITED_BATCH_LIMIT};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<Source> sources=new ArrayList<>();
     private final ArrayList<CatalogClient.Entry> entries=new ArrayList<>();
@@ -68,20 +69,31 @@ public final class CatalogActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);LinearLayout root=Ui.column(this);Ui.mount(this,root);
-        LinearLayout top=Ui.row(this);top.addView(Ui.button(this,"返回",this::onBackPressed,"返回上一页"));top.addView(Ui.title(this,"书源与漫画目录",20),Ui.weight());root.addView(top);
-        root.addView(Ui.button(this,"音乐源 / 漫画源接口",()->startActivity(new Intent(this,MediaSourceActivity.class))));
-        TextView explanation=Ui.text(this,"添加你有权访问的 HTTPS OPDS 1/2 目录。源插件仅包含名称、类型和网址，不运行代码。",13,Ui.MUTED);Ui.pad(explanation,12);root.addView(explanation);
-        LinearLayout tools=Ui.row(this);tools.addView(Ui.button(this,"添加源",this::addSource,"添加书源"),Ui.weight());tools.addView(Ui.button(this,"导入源包",this::pickPack,"导入书源包"),Ui.weight());tools.addView(Ui.button(this,"导出源包",this::exportPack,"导出书源包"),Ui.weight());root.addView(tools);
+        LinearLayout top=Ui.row(this);top.setPadding(Ui.dp(this,8),Ui.dp(this,8),Ui.dp(this,12),Ui.dp(this,4));
+        top.addView(Ui.linkButton(this,"←",this::onBackPressed,"返回上一页"));
+        TextView titleView=Ui.title(this,"书源与漫画目录",20);titleView.setPadding(Ui.dp(this,6),0,Ui.dp(this,8),0);
+        top.addView(titleView,Ui.weight());root.addView(top);
+        LinearLayout header=Ui.column(this);header.setPadding(Ui.dp(this,14),Ui.dp(this,4),Ui.dp(this,14),Ui.dp(this,6));root.addView(header);
+        LinearLayout card=Ui.groupCard(this);Ui.pad(card,12);
+        card.addView(Ui.button(this,"音乐源 / 漫画源接口",()->startActivity(new Intent(this,MediaSourceActivity.class))));
+        TextView explanation=Ui.text(this,"添加你有权访问的 HTTPS OPDS 1/2 目录。源扩展包仅包含名称、类型和网址，不运行代码。",13,Ui.MUTED);explanation.setPadding(0,Ui.dp(this,8),0,Ui.dp(this,8));card.addView(explanation);
+        LinearLayout tools=Ui.row(this);tools.addView(Ui.primary(this,"添加源",this::addSource),Ui.weight());Ui.hgap(tools,8);tools.addView(Ui.button(this,"导入源包",this::pickPack,"导入书源包"),Ui.weight());Ui.hgap(tools,8);tools.addView(Ui.button(this,"导出源包",this::exportPack,"导出书源包"),Ui.weight());card.addView(tools);
+        Ui.gap(card,8);
         batchLimitButton=Ui.button(this,"批量下载上限："+batchLimitLabel(),this::openBatchLimit,"批量下载上限");
-        root.addView(batchLimitButton,new LinearLayout.LayoutParams(-1,-2));
-        heading=Ui.title(this,"已添加目录",17);Ui.pad(heading,10);root.addView(heading);status=Ui.text(this,"",13,Ui.MUTED);Ui.pad(status,10);root.addView(status);
+        card.addView(batchLimitButton,new LinearLayout.LayoutParams(-1,-2));
+        header.addView(card);
+        Ui.gap(header,10);
+        heading=Ui.title(this,"已添加目录",17);header.addView(heading);
+        status=Ui.text(this,"",13,Ui.MUTED);status.setPadding(0,Ui.dp(this,4),0,Ui.dp(this,4));header.addView(status);
         list=new ListView(this);adapter=new EntryAdapter();list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         list.setOnItemClickListener((parent,v,index,id)->{if(currentUrl==null)open(sources.get(index).url,true);else chooseLink(entries.get(index));});
         list.setOnItemLongClickListener((parent,v,index,id)->{if(currentUrl!=null)return false;Source source=sources.get(index);dialog=new AlertDialog.Builder(this).setTitle("移除目录？").setMessage(source.name+"\n"+source.url+"\n不会删除已导入的书籍。").setNegativeButton("取消",null).setPositiveButton("移除",(d,w)->{sources.remove(index);save();showSources();}).show();return true;});
-        LinearLayout bottom=Ui.row(this);bottom.addView(Ui.button(this,"目录列表",this::showSources),Ui.weight());bottom.addView(Ui.button(this,"停止加载",()->{cancel();status.setText("加载已取消");}),Ui.weight());root.addView(bottom);
+        LinearLayout footer=Ui.column(this);footer.setPadding(Ui.dp(this,14),Ui.dp(this,8),Ui.dp(this,14),Ui.dp(this,10));root.addView(footer);
+        LinearLayout bottom=Ui.row(this);bottom.addView(Ui.button(this,"目录列表",this::showSources),Ui.weight());Ui.hgap(bottom,8);bottom.addView(Ui.button(this,"停止加载",()->{cancel();status.setText("加载已取消");}),Ui.weight());footer.addView(bottom);
+        Ui.gap(footer,8);
         LinearLayout batchRow=Ui.row(this);
         batchButton=Ui.button(this,"请先勾选条目",this::onBatchButton);batchButton.setEnabled(false);
-        batchRow.addView(batchButton,Ui.weight());root.addView(batchRow);
+        batchRow.addView(batchButton,Ui.weight());footer.addView(batchRow);
         try{JSONArray stored=new JSONArray(getSharedPreferences("catalog",0).getString("sources","[]"));for(int i=0;i<stored.length();i++)sources.add(decode(stored.getJSONObject(i)));}
         catch(Exception error){status.setText("源配置读取失败，请重新添加："+message(error));}
         showSources();
@@ -130,51 +142,20 @@ public final class CatalogActivity extends Activity {
     }
 
     private void startDownload(final String url, final String fileName){
-        final String jobId="download-"+System.currentTimeMillis();
         final ContentContracts.JobRepository jobs=ServiceRegistry.of(this).jobs();
         java.util.List<DownloadUseCase.Request> requests=new java.util.ArrayList<>();
         requests.add(new DownloadUseCase.Request(url,fileName,"",DownloadPolicy.UNKNOWN_LENGTH));
-        jobs.create(jobId,"download","opds",DownloadUseCase.toJobItems(requests));
-        jobs.updateState(jobId,ContentContracts.JobState.RUNNING,0,0,0,0);
+        final String jobId=DownloadUseCase.enqueue(jobs,"opds",requests);
         status.setText("正在下载 "+fileName+" …");
-        final java.io.File downloadDir = new java.io.File(getFilesDir(), "downloads");
-        final java.util.Set<String> before = new java.util.HashSet<>();
-        java.io.File[] beforeFiles = downloadDir.listFiles();
-        if (beforeFiles != null) for (java.io.File f : beforeFiles) before.add(f.getName());
-
         worker.execute(()->{
-            final DownloadUseCase.Summary summary=DownloadUseCase.run(requests,jobs,jobId,new AssetDownloader(this),null);
-            // 只导入本次新增的文件：对比下载前后的文件集合，避免误导入历史下载
-            int imported = 0, duplicated = 0;
-            String importError = null;
-            if (summary.succeeded > 0) {
-                try {
-                    java.io.File[] files = downloadDir.listFiles();
-                    if (files != null) {
-                        BookStore store = new BookStore(this);
-                        for (java.io.File file : files) {
-                            if (!file.isFile() || before.contains(file.getName())
-                                    || file.getName().endsWith(".part")) continue;
-                            BookStore.ImportResult result = store.importUri(Uri.fromFile(file), new CancellationSignal());
-                            if (result.duplicate) duplicated++; else imported++;
-                            if (file.delete()) { /* 已入库，删除 downloads 暂存，避免重复堆积 */ }
-                        }
-                    }
-                } catch (Exception error) { importError = shortError(error); }
-            }
-            final int added = imported, dups = duplicated;
-            final String failure = importError;
+            DownloadJobRunner.OpdsResult completed=DownloadJobRunner.runOpds(this,requests,jobs,jobId,
+                    new AssetDownloader.TransferControl(),null);
+            DownloadUseCase.Summary summary=completed.summary;
             runOnUiThread(()->{
-                StringBuilder message = new StringBuilder("下载完成：成功 ").append(summary.succeeded)
-                        .append(" · 失败 ").append(summary.failed);
-                if (added > 0 || dups > 0) message.append("\n已入库 ").append(added).append(" 本，重复 ").append(dups).append(" 本");
-                // 文件确实已经下载到应用内私有目录，只是入库失败（例如格式不被识别）；
-                // 原「可从「本地文件 → downloads」手动导入」是双重假话（没有导入入口，且该目录用户够不着）。
-                else if (failure != null) message.append("\n自动入库失败：").append(failure)
-                        .append("\n文件已下载，但暂时无法加入书库（该文件保留在应用内，暂不提供手动导入）");
-                else message.append("\n文件已保存到 downloads 目录");
-                status.setText(message.toString());
-                toast(summary.failed==0?"下载并入库完成":"下载失败，请查看任务记录");
+                if (isDestroyed() || isFinishing()) return;
+                String message = summary.paused ? "下载已暂停" : "下载完成：成功 " + summary.succeeded
+                        + " · 失败 " + summary.failed;
+                status.setText(message + completed.importMessage);
             });
         });
     }
@@ -195,35 +176,72 @@ public final class CatalogActivity extends Activity {
         confirmBatchDownload();
     }
 
-    /** 读取批量上限：非法值一律回落 20，保证默认行为与 0.29.0 逐字一致。 */
+    /** 读取批量上限：0 表示不限，1..9999 为自定义/预设上限，其余回落默认 50。 */
     private int batchLimit(){
         int value=getSharedPreferences("reader",0).getInt(KEY_BATCH_LIMIT,DEFAULT_BATCH_LIMIT);
-        for(int allowed:BATCH_LIMIT_OPTIONS)if(allowed==value)return value;
+        if(value==UNLIMITED_BATCH_LIMIT)return UNLIMITED_BATCH_LIMIT;
+        if(value>=1&&value<=MAX_CUSTOM_BATCH_LIMIT)return value;
         return DEFAULT_BATCH_LIMIT;
+    }
+
+    private int effectiveBatchCount(int selected){
+        int limit=batchLimit();
+        return limit==UNLIMITED_BATCH_LIMIT?selected:Math.min(selected,limit);
     }
 
     private String batchLimitLabel(){
         int value=batchLimit();
-        return value==UNLIMITED_BATCH_LIMIT?"不限（最多 "+UNLIMITED_BATCH_LIMIT+"）":value+" 项";
+        return value==UNLIMITED_BATCH_LIMIT?"不限":value+" 项";
+    }
+
+    private void saveBatchLimit(int value){
+        getSharedPreferences("reader",0).edit().putInt(KEY_BATCH_LIMIT,value).apply();
+        if(batchLimitButton!=null)batchLimitButton.setText("批量下载上限："+batchLimitLabel());
     }
 
     private void openBatchLimit(){
         int current=batchLimit();
-        int checkedIndex=1;
+        int checkedIndex=-1;
         for(int i=0;i<BATCH_LIMIT_OPTIONS.length;i++)if(BATCH_LIMIT_OPTIONS[i]==current)checkedIndex=i;
-        String[] labels={"10 项","20 项（默认）","50 项","不限（最多 "+UNLIMITED_BATCH_LIMIT+" 项）"};
+        String[] labels={"20 项","50 项（默认）","100 项","200 项","500 项","不限"};
         new AlertDialog.Builder(this).setTitle("单次批量下载上限")
                 .setSingleChoiceItems(labels,checkedIndex,(dialog,which)->{
-                    getSharedPreferences("reader",0).edit()
-                            .putInt(KEY_BATCH_LIMIT,BATCH_LIMIT_OPTIONS[which]).apply();
-                    if(batchLimitButton!=null)batchLimitButton.setText("批量下载上限："+batchLimitLabel());
+                    saveBatchLimit(BATCH_LIMIT_OPTIONS[which]);
                     dialog.dismiss();
-                }).setNegativeButton("取消",null).show();
+                })
+                .setNeutralButton("自定义数量…",(d,w)->openCustomBatchLimit())
+                .setNegativeButton("取消",null).show();
+    }
+
+    private void openCustomBatchLimit(){
+        android.widget.EditText input=new android.widget.EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setHint("输入 1–9999，或 0 表示不限");
+        int current=batchLimit();
+        if(current>0)input.setText(String.valueOf(current));
+        LinearLayout box=Ui.column(this);
+        Ui.pad(box,16);
+        box.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        new AlertDialog.Builder(this).setTitle("自定义批量下载上限").setView(box)
+                .setNegativeButton("取消",null)
+                .setPositiveButton("确定",(d,w)->{
+                    String raw=input.getText().toString().trim();
+                    try{
+                        int v=Integer.parseInt(raw);
+                        if(v==0||(v>=1&&v<=MAX_CUSTOM_BATCH_LIMIT)){
+                            saveBatchLimit(v);
+                        }else{
+                            toast("请输入 0（不限）或 1–9999");
+                        }
+                    }catch(NumberFormatException e){
+                        toast("请输入有效数字");
+                    }
+                }).show();
     }
 
     private void confirmBatchDownload(){
         if(checked.isEmpty()){toast("请先勾选条目");return;}
-        int n=Math.min(checked.size(),batchLimit());
+        int n=effectiveBatchCount(checked.size());
         dialog=new AlertDialog.Builder(this).setTitle("批量下载")
                 .setMessage("将下载 "+n+" 项（已有同名文件会跳过）。仅下载你有权限保存的内容；不绕过登录、付费或 DRM。")
                 .setNegativeButton("取消",null)
@@ -235,14 +253,27 @@ public final class CatalogActivity extends Activity {
         return null;
     }
 
+    private static List<java.io.File> downloadedFiles(ContentContracts.JobRepository jobs, String jobId,
+                                                       java.io.File directory) throws java.io.IOException {
+        java.io.File root = directory.getCanonicalFile();
+        List<java.io.File> files = new ArrayList<>();
+        for (ContentContracts.JobItem item : jobs.items(jobId)) {
+            if (item.state != ContentContracts.ItemState.DONE || item.bookId == null) continue;
+            java.io.File file = new java.io.File(item.bookId).getCanonicalFile();
+            if (!root.equals(file.getParentFile()) || !file.isFile())
+                throw new java.io.IOException("任务提交的文件不存在或不在下载目录");
+            files.add(file);
+        }
+        return files;
+    }
+
     /** 复用既有 DownloadUseCase.run(List<Request>) + JobRepository 检查点，不新写编排类。 */
     private void startBatchDownload(){
-        final String jobId="download-"+System.currentTimeMillis();
         final ContentContracts.JobRepository jobs=ServiceRegistry.of(this).jobs();
         final List<DownloadUseCase.Request> requests=new ArrayList<>();
         final List<String> skipped=new ArrayList<>();
         final java.util.Set<String> fileNames=new java.util.LinkedHashSet<>();
-        int limit=Math.min(checked.size(),batchLimit()), used=0;
+        int limit=effectiveBatchCount(checked.size()), used=0;
         for(Integer index:checked){
             if(used++>=limit)break;
             if(index==null||index<0||index>=entries.size())continue;
@@ -256,41 +287,20 @@ public final class CatalogActivity extends Activity {
             requests.add(new DownloadUseCase.Request(link.url,fileName,"",DownloadPolicy.UNKNOWN_LENGTH));
         }
         if(requests.isEmpty()){toast("没有可下载的条目");return;}
-        jobs.create(jobId,"download","opds",DownloadUseCase.toJobItems(requests));
-        jobs.updateState(jobId,ContentContracts.JobState.RUNNING,0,0,0,0);
+        final String jobId=DownloadUseCase.enqueue(jobs,"opds",requests);
         batchRunning=true;batchSignal=new CancellationSignal();updateBatchButton();
         final CancellationSignal active=batchSignal;
+        final AssetDownloader.TransferControl transfer = new AssetDownloader.TransferControl();
+        active.setOnCancelListener(transfer::cancel);
         final int total=requests.size();
         status.setText("正在下载 0 / "+total+" …");
-        final java.io.File downloadDir=new java.io.File(getFilesDir(),"downloads");
-        final java.util.Set<String> before=new java.util.HashSet<>();
-        java.io.File[] beforeFiles=downloadDir.listFiles();
-        if(beforeFiles!=null)for(java.io.File f:beforeFiles)before.add(f.getName());
         worker.execute(()->{
-            final DownloadUseCase.Summary summary=DownloadUseCase.run(requests,jobs,jobId,new AssetDownloader(this),
-                    new DownloadUseCase.Progress(){
-                public void onItemDone(int processed,int total,DownloadUseCase.Result result){
-                    runOnUiThread(()->{if(isDestroyed()||isFinishing())return;status.setText("正在下载 "+processed+" / "+total+" …");});
-                }
-                public boolean cancelled(){return active.isCanceled();}
-            });
-            // 一次性扫 downloads 自动入库，避免逐项全目录扫描
-            int imported=0,duplicated=0;String importError=null;
-            if(summary.succeeded>0){
-                try{
-                    java.io.File[] files=downloadDir.listFiles();
-                    if(files!=null){BookStore store=new BookStore(CatalogActivity.this);
-                        for(java.io.File file:files){
-                            if(!file.isFile()||before.contains(file.getName())||file.getName().endsWith(".part"))continue;
-                            BookStore.ImportResult result=store.importUri(Uri.fromFile(file),new CancellationSignal());
-                            if(result.duplicate)duplicated++;else imported++;
-                            if(file.delete()){ /* 已入库，删除 downloads 暂存 */ }
-                        }}
-                }catch(Exception error){importError=shortError(error);} // §13.4：不把原始 getMessage() 给用户
-            }
-            final int added=imported,dups=duplicated;final String failure=importError;
+            final DownloadJobRunner.OpdsResult completed;
+            try { completed=DownloadJobRunner.runOpds(this,requests,jobs,jobId,transfer,(processed,totalCount,result)->
+                    runOnUiThread(()->{if(isDestroyed()||isFinishing())return;status.setText("正在下载 "+processed+" / "+totalCount+" …");}));
+            } finally { active.setOnCancelListener(null); }
+            final DownloadUseCase.Summary summary=completed.summary;
             final List<String> details=new ArrayList<>(skipped);
-            if(failure!=null)details.add("自动入库失败："+failure+"；文件已下载但暂时无法加入书库");
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return; // 旋转/退出后不用旧 Activity 弹 Dialog
                 batchRunning=false;batchSignal=null;updateBatchButton();
@@ -299,8 +309,7 @@ public final class CatalogActivity extends Activity {
                         .append(" 项，已完成项保留，可在任务中心查看失败明细");
                 else message.append("下载完成：成功 ").append(summary.succeeded)
                         .append(" · 失败 ").append(summary.failed).append(" · 跳过 ").append(skipped.size());
-                if(added>0||dups>0)message.append("\n已入库 ").append(added).append(" 本，重复 ").append(dups).append(" 本");
-                else if(summary.succeeded>0&&failure==null)message.append("\n文件已保存到 downloads 目录");
+                message.append(completed.importMessage);
                 status.setText(message.toString());
                 // §16：结果 Dialog + 可复制失败明细，与拖拽结果同款
                 LinearLayout box=Ui.column(CatalogActivity.this);Ui.pad(box,20);
@@ -330,7 +339,7 @@ public final class CatalogActivity extends Activity {
         if(request==EXPORT_PACK){try{JSONObject pack=new JSONObject();pack.put("schemaVersion",1);JSONArray values=new JSONArray();for(Source source:sources)values.put(source.json());pack.put("sources",values);try(OutputStream output=getContentResolver().openOutputStream(uri)){if(output==null)throw new java.io.IOException("无法打开目标文件");output.write(pack.toString(2).getBytes(StandardCharsets.UTF_8));}toast("源包已导出");}catch(Exception error){toast("导出失败："+message(error));}return;}
         if(request!=IMPORT_PACK)return;
         worker.execute(()->{try{byte[] content;try(InputStream input=getContentResolver().openInputStream(uri);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){if(input==null)throw new java.io.IOException("无法读取源包");byte[] buffer=new byte[8192];int n;while((n=input.read(buffer))!=-1){if(bytes.size()+n>MAX_PACK)throw new java.io.IOException("源包超过256 KiB");bytes.write(buffer,0,n);}content=bytes.toByteArray();}
-            JSONObject pack=new JSONObject(new String(content,StandardCharsets.UTF_8));java.util.Iterator<String> keys=pack.keys();while(keys.hasNext()){String key=keys.next();if(!key.equals("schemaVersion")&&!key.equals("sources"))throw new IllegalArgumentException("未知源包字段，不支持执行插件代码");}if(pack.getInt("schemaVersion")!=1)throw new IllegalArgumentException("不支持的源包版本");JSONArray values=pack.getJSONArray("sources");if(values.length()>MAX_SOURCES)throw new IllegalArgumentException("源包最多100个目录");ArrayList<Source> parsed=new ArrayList<>();for(int i=0;i<values.length();i++)parsed.add(decode(values.getJSONObject(i)));
+            JSONObject pack=new JSONObject(new String(content,StandardCharsets.UTF_8));java.util.Iterator<String> keys=pack.keys();while(keys.hasNext()){String key=keys.next();if(!key.equals("schemaVersion")&&!key.equals("sources"))throw new IllegalArgumentException("未知源包字段，不支持执行扩展包代码");}if(pack.getInt("schemaVersion")!=1)throw new IllegalArgumentException("不支持的源包版本");JSONArray values=pack.getJSONArray("sources");if(values.length()>MAX_SOURCES)throw new IllegalArgumentException("源包最多100个目录");ArrayList<Source> parsed=new ArrayList<>();for(int i=0;i<values.length();i++)parsed.add(decode(values.getJSONObject(i)));
             runOnUiThread(()->{if(isDestroyed())return;dialog=new AlertDialog.Builder(this).setTitle("导入 "+parsed.size()+" 个目录配置？").setMessage("源包仅保存 HTTPS 地址和分类，不运行脚本。仅在你打开目录后联网；重复地址跳过。").setNegativeButton("取消",null).setPositiveButton("导入",(d,w)->{applyPack(parsed);}).show();});
         }catch(Exception error){runOnUiThread(()->{if(!isDestroyed())toast("源包无效："+message(error));});}});
     }

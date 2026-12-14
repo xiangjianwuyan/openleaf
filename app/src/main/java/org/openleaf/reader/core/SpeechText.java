@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * TTS 听书文本预处理：把整章正文裁剪成「可朗读正文」，切成带全局字符锚点的句子，
  * 供朗读高亮、自动翻页和进度保存共用同一个锚点。
  *
- * 设计借鉴 Shelf（MIT）的 front/back matter 正则裁剪管线与 Passage(section,offset) 锚点，
+ * 设计借鉴 Shelf的 front/back matter 正则裁剪管线与 Passage(section,offset) 锚点，
  * 由 OpenLeaf 自行实现，纯 JVM 可测，不执行任何脚本、不依赖网络。
  */
 public final class SpeechText {

@@ -1,19 +1,28 @@
-# Local tools, SDK and credentials
-.tools/
+# Build and dependency output
 .gradle/
-.idea/
+**/build/
+node_modules/
+app/.cxx/
+app/.externalNativeBuild/
+app/src/main/assets/index.android.bundle.map
+
+# Machine-local Android configuration
 local.properties
-*.iml
+
+# Signing material and local environment
 *.jks
 *.keystore
-keystore.properties
-# Generated output
-**/build/
-core-tests/out/
-core-tests/*build*/
-core-tests/build*/
-core-tests/features/
-**/*.class
-*.apk
-*.aab
+*.p12
+*.pfx
+*.key
+*.pem
+!app/src/debug/res/raw/openleaf_qa_loopback.pem
+.env
+.env.*
+!.env.example
+
+# Editor and operating-system files
+.idea/
+.vscode/
 .DS_Store
+Thumbs.db

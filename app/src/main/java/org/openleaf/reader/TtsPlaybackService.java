@@ -173,9 +173,30 @@ public final class TtsPlaybackService extends Service {
         start(context, new Intent(context, TtsPlaybackService.class).setAction(action));
     }
 
+    private static final String SPEED_PREF = "speed_index";
+
+    private static int clampSpeed(int index) {
+        return Math.max(0, Math.min(RATES.length - 1, index));
+    }
+
+    static int preferredSpeed(Context context) {
+        return clampSpeed(context.getSharedPreferences("tts", MODE_PRIVATE).getInt(SPEED_PREF, 1));
+    }
+
     public static void setSpeed(Context context, int speedIndex) {
-        start(context, new Intent(context, TtsPlaybackService.class)
-                .setAction(ACTION_SET_SPEED).putExtra(EXTRA_SPEED_INDEX, speedIndex));
+        context.getSharedPreferences("tts", MODE_PRIVATE).edit()
+                .putInt(SPEED_PREF, clampSpeed(speedIndex)).apply();
+        TtsPlaybackService service = running;
+        if (service != null) service.main.post(() -> {
+            if (running == service) service.applySpeed(preferredSpeed(service));
+        });
+    }
+
+    private void applySpeed(int next) {
+        if (next == speedIndex) return;
+        speedIndex = next;
+        // Keep the live chapter, utterance and generation; the next passage uses this rate.
+        notifyListeners();
     }
 
     public static void setSleep(Context context, int minutes) {
@@ -223,6 +244,7 @@ public final class TtsPlaybackService extends Service {
         }
     };
 
+    private static volatile TtsPlaybackService running;
     private TextToSpeech tts;
     private boolean ready;
     private boolean playing;
@@ -233,8 +255,9 @@ public final class TtsPlaybackService extends Service {
     private int index = -1;
     private List<SpeechText.Passage> passages = Collections.emptyList();
     private int speedIndex = 1;
+    private org.openleaf.reader.core.ReadingTimeWindow statsWindow;
     private long statsMark;
-    private long statsSegment;
+    private long statsGeneration;
 
     private MediaSession mediaSession;
     private AudioManager audioManager;
@@ -262,6 +285,8 @@ public final class TtsPlaybackService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        running = this;
+        speedIndex = preferredSpeed(this);
         resetStatics();
         ensureChannel();
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -292,6 +317,8 @@ public final class TtsPlaybackService extends Service {
             if (!ready) {
                 android.util.Log.w("OpenLeafTts", "no Chinese voice, setLanguage=" + result
                         + " engine=" + tts.getDefaultEngine());
+            } else {
+                applySavedVoice();
             }
             setupUtteranceListener();
             notifyListeners();
@@ -323,10 +350,9 @@ public final class TtsPlaybackService extends Service {
             case ACTION_PREV_CHAPTER: previousChapter(); break;
             case ACTION_NEXT_CHAPTER: nextChapter(); break;
             case ACTION_SET_SPEED:
-                speedIndex = Math.max(0, Math.min(RATES.length - 1,
-                        intent.getIntExtra(EXTRA_SPEED_INDEX, speedIndex)));
-                if (playing) speakCurrent(generation.next());
-                notifyListeners();
+                int nextSpeed = clampSpeed(intent.getIntExtra(EXTRA_SPEED_INDEX, speedIndex));
+                getSharedPreferences("tts", MODE_PRIVATE).edit().putInt(SPEED_PREF, nextSpeed).apply();
+                applySpeed(nextSpeed);
                 break;
             case ACTION_SET_SLEEP:
                 if (intent.getBooleanExtra(EXTRA_SLEEP_CHAPTER_END, false)) {
@@ -378,11 +404,17 @@ public final class TtsPlaybackService extends Service {
                 BookAccess access = store.open(record);
                 LazyChapterBook book = null;
                 try {
+                    String ttsSha = store.sourceUri(record) == null ? null : store.storedHash(id);
+                    String ttsIdentity = ttsSha != null
+                            ? (id + ":" + ttsSha)
+                            : (id + ":" + access.file.length() + ":" + access.file.lastModified());
                     if (spec == null) {
-                        book = LazyChapterBook.open(access.file, record.format, getCacheDir());
+                        book = LazyChapterBook.openCached(access.file, record.format, getCacheDir(),
+                                org.openleaf.reader.core.ChapterRule.conservative(), null, 0L, ttsIdentity);
                     } else {
-                        book = LazyChapterBook.open(access.file, record.format, getCacheDir(),
-                                TextIndexRegistry.ruleOf(spec), TextIndexRegistry.charsetOf(spec, access.file));
+                        book = LazyChapterBook.openCached(access.file, record.format, getCacheDir(),
+                                TextIndexRegistry.ruleOf(spec), TextIndexRegistry.charsetOf(spec, access.file),
+                                0L, ttsIdentity);
                     }
                     opened = new BookSource(record, access, book);
                 } catch (Exception failed) {
@@ -418,7 +450,6 @@ public final class TtsPlaybackService extends Service {
                 chapter = chapterAt;
                 passages = passagesOf;
                 index = TtsPlaybackPlan.resolve(0, passages.size());
-                statsMark = 0;
                 notifyListeners();
                 updateNotification();
                 if (ready) speakCurrent(generation.next());
@@ -439,7 +470,6 @@ public final class TtsPlaybackService extends Service {
             passages = Collections.emptyList();
         }
         index = TtsPlaybackPlan.resolve(0, passages.size());
-        statsMark = 0;
         notifyListeners();
         updateNotification();
         if (ready && index >= 0) speakCurrent(generation.next());
@@ -458,6 +488,7 @@ public final class TtsPlaybackService extends Service {
     private void speakCurrent(long tag) {
         if (!ready) { notifyListeners(); return; }
         if (index < 0 || index >= passages.size()) { pause(); return; }
+        if (statsWindow != null && statsGeneration != tag) settleStats(SystemClock.elapsedRealtime());
         SpeechText.Passage passage = passages.get(index);
         playing = true;
         tts.setSpeechRate(RATES[Math.max(0, Math.min(RATES.length - 1, speedIndex))]);
@@ -466,9 +497,10 @@ public final class TtsPlaybackService extends Service {
         int spoke = tts.speak(passage.text, TextToSpeech.QUEUE_FLUSH, params, "ol:" + tag + ":" + index);
         if (spoke != TextToSpeech.SUCCESS) {
             android.util.Log.w("OpenLeafTts", "speak rejected, ret=" + spoke);
+            pause();
+            return;
         }
         persistPosition(passage);
-        tickStats();
         // 不用 Handler.hasCallbacks（API 29）：直接重置一次 ticker，重复 post 由 removeCallbacks 兜住
         main.removeCallbacks(sleepTicker);
         main.postDelayed(sleepTicker, 1000);
@@ -477,6 +509,7 @@ public final class TtsPlaybackService extends Service {
     }
 
     private void pause() {
+        settleStats(SystemClock.elapsedRealtime());
         playing = false;
         generation.next();          // 废弃在途 utterance，防止 stop 之后还接着念
         if (tts != null && ready) tts.stop();
@@ -488,10 +521,16 @@ public final class TtsPlaybackService extends Service {
 
     private void setupUtteranceListener() {
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override public void onStart(String utteranceId) { }
+            @Override public void onStart(String utteranceId) {
+                main.post(() -> {
+                    if (isCurrentUtterance(utteranceId)) {
+                        tickStats(SystemClock.elapsedRealtime());
+                    }
+                });
+            }
             @Override public void onDone(String utteranceId) {
                 main.post(() -> {
-                    if (!belongsToCurrentGeneration(utteranceId)) return;
+                    if (!isCurrentUtterance(utteranceId)) return;
                     TtsPlaybackPlan.Step next = TtsPlaybackPlan.after(
                             source == null ? 0 : source.chapters(), chapter, index, passages.size());
                     boolean chapterEnd = next == null || next.chapterChanged;
@@ -513,33 +552,32 @@ public final class TtsPlaybackService extends Service {
             }
             @Override public void onError(String utteranceId) {
                 // stop/seek 之后迟到的错误回调不能推进位置，也不能当失败上报
-                main.post(() -> { if (belongsToCurrentGeneration(utteranceId)) pause(); });
+                main.post(() -> { if (isCurrentUtterance(utteranceId)) pause(); });
             }
         });
     }
 
-    private boolean belongsToCurrentGeneration(String utteranceId) {
-        if (utteranceId == null || !utteranceId.startsWith("ol:")) return false;
-        String[] parts = utteranceId.split(":");
-        try { return Long.parseLong(parts[1]) == generation.current(); }
-        catch (RuntimeException invalid) { return false; }
+    private boolean isCurrentUtterance(String utteranceId) {
+        return playing && ("ol:" + generation.current() + ":" + index).equals(utteranceId);
     }
 
     /** 跨章：后台载入该章正文，回到主线程接上。会话快照不换索引：始终用开书时 source 内的 LazyChapterBook。 */
     private void loadChapter(int target, int targetIndex) {
         final Source current = source;
         if (current == null) return;
+        settleStats(SystemClock.elapsedRealtime());
+        final long loadingGeneration = generation.next();
         io.execute(() -> {
             List<SpeechText.Passage> loaded;
             try {
                 loaded = current.load(target);
             } catch (IOException failed) {
-                main.post(() -> { pause(); notifyListeners(); });
+                main.post(() -> { if (source == current && generation.current() == loadingGeneration) pause(); });
                 return;
             }
             final List<SpeechText.Passage> text = loaded;
             main.post(() -> {
-                if (source != current) return;   // 载入途中用户换了书，丢弃
+                if (source != current || generation.current() != loadingGeneration) return;
                 chapter = target;
                 passages = text;
                 index = TtsPlaybackPlan.resolve(targetIndex, passages.size());
@@ -634,21 +672,29 @@ public final class TtsPlaybackService extends Service {
         }
     }
 
-    /** 听书时长计入 AUDIO 分列；按整分钟分段落库，避免频繁写库。 */
-    private void tickStats() {
-        long now = SystemClock.elapsedRealtime();
-        if (statsMark <= 0) { statsMark = now; statsSegment = now; return; }
-        long elapsed = now - statsMark;
-        if (elapsed < STATS_CHUNK_MS) return;
-        statsMark = now;
+    /** 从句子开始回调计时，连续句子共用时段；暂停、跳转和跨章加载前结算。 */
+    private void tickStats(long now) {
         if (bookId == null) return;
-        long seconds = elapsed / 1000;
+        if (statsWindow != null && now - statsMark < STATS_CHUNK_MS) return;
+        settleStats(now);
+        statsMark = now;
+        statsGeneration = generation.current();
+        statsWindow = new org.openleaf.reader.core.ReadingTimeWindow(now, System.currentTimeMillis(), java.time.ZoneId.systemDefault());
+    }
+
+    private void settleStats(long now) {
+        var window = statsWindow;
+        statsWindow = null;
+        if (window == null || bookId == null) return;
+        var days = window.secondsByDay(now, Math.toIntExact(ReadingStatsStore.MIN_SECONDS),
+                Math.toIntExact(ReadingStatsStore.MAX_SECONDS));
+        if (days.isEmpty()) return;
         try {
-            new ReadingStatsStore(this).addSeconds(bookId, seconds, ReadingLedger.Kind.AUDIO, statsSegment);
-        } catch (RuntimeException ignored) {
-            // 统计失败不影响播放
+            new ReadingStatsStore(this).recordWindow(java.util.UUID.randomUUID(), bookId,
+                    ReadingLedger.Kind.AUDIO, days, null, null);
+        } catch (RuntimeException failure) {
+            android.util.Log.w("OpenLeafTts", "Could not record playback time", failure);
         }
-        statsSegment = now;
     }
 
     // ---- 音频焦点 / 休眠锁 ----
@@ -795,6 +841,7 @@ public final class TtsPlaybackService extends Service {
     }
 
     private void closeSource() {
+        settleStats(SystemClock.elapsedRealtime());
         if (source != null) {
             try { source.close(); } catch (RuntimeException ignored) { }
             source = null;
@@ -815,6 +862,7 @@ public final class TtsPlaybackService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (running == this) running = null;
         main.removeCallbacks(sleepTicker);
         if (tts != null) {
             try { tts.stop(); tts.shutdown(); } catch (RuntimeException ignored) { }
@@ -874,6 +922,59 @@ public final class TtsPlaybackService extends Service {
             try { book.close(); } catch (RuntimeException ignored) { }
             try { access.close(); } catch (Exception ignored) { }
         }
+    }
+
+    public static java.util.List<org.openleaf.reader.core.TtsVoiceFilter.VoiceOption> availableVoices() {
+        TtsPlaybackService s = running;
+        if (s == null || s.tts == null || !s.ready) return java.util.Collections.emptyList();
+        try {
+            java.util.Set<android.speech.tts.Voice> voices = s.tts.getVoices();
+            if (voices == null || voices.isEmpty()) return java.util.Collections.emptyList();
+            java.util.List<org.openleaf.reader.core.TtsVoiceFilter.VoiceOption> raw = new java.util.ArrayList<>();
+            for (android.speech.tts.Voice v : voices) {
+                if (v == null || v.getName() == null) continue;
+                String tag = v.getLocale() == null ? "" : v.getLocale().toLanguageTag();
+                raw.add(new org.openleaf.reader.core.TtsVoiceFilter.VoiceOption(
+                        v.getName(), tag, !v.isNetworkConnectionRequired(), v.getQuality()));
+            }
+            return org.openleaf.reader.core.TtsVoiceFilter.rank(raw);
+        } catch (RuntimeException ignored) {
+            return java.util.Collections.emptyList();
+        }
+    }
+
+    public static String currentVoiceName(Context context) {
+        return context.getSharedPreferences("tts", MODE_PRIVATE).getString("voice_name", "");
+    }
+
+    public static void selectVoice(Context context, String voiceName) {
+        String clean = voiceName == null ? "" : voiceName.trim();
+        context.getSharedPreferences("tts", MODE_PRIVATE).edit().putString("voice_name", clean).apply();
+        TtsPlaybackService s = running;
+        if (s != null) s.main.post(s::applySavedVoice);
+    }
+
+    private void applySavedVoice() {
+        if (tts == null || !ready) return;
+        String saved = getSharedPreferences("tts", MODE_PRIVATE).getString("voice_name", "");
+        if (saved == null || saved.trim().isEmpty()) {
+            tts.setLanguage(Locale.CHINA);
+            return;
+        }
+        try {
+            java.util.Set<android.speech.tts.Voice> voices = tts.getVoices();
+            if (voices != null) {
+                for (android.speech.tts.Voice v : voices) {
+                    if (v != null && saved.equals(v.getName())) {
+                        tts.setVoice(v);
+                        return;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 引擎异常时安全回退
+        }
+        tts.setLanguage(Locale.CHINA);
     }
 
     /** 一次性文本（阅读页选中文本等）：单章，不回写进度。 */

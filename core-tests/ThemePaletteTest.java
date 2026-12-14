@@ -179,8 +179,8 @@ public final class ThemePaletteTest {
      * Color.rgb(247, 243, 234)。阈值断言留 0.1 余量（要求 >=4.6）以防后续微调回退到 4.5 边缘。
      */
     private static void mutedContrastOnPanelSurfaces() {
-        final int muted = 0xFF706A65;              // Ui.MUTED（Ui.java）
-        final int panel = 0xFFF2F1EE;              // Ui.PANEL（Ui.java）
+        final int muted = 0xFF5B5951;              // Ui.MUTED（Ui.java，素笺 --ink-secondary）
+        final int panel = 0xFFEFECE5;              // Ui.PANEL（Ui.java，素笺 --paper-inset）
         final int optionsPanel = 0xFFF7F3EA;       // 阅读设置面板底色（showReaderOptions）
         final double minWithMargin = 4.6;
 

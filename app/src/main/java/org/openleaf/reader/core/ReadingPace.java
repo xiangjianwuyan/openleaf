@@ -37,4 +37,14 @@ public final class ReadingPace {
         if (minutes < 1) minutes = 1;
         return "剩余约 " + remainingChars + " 字 · 预计 " + minutes + " 分钟";
     }
+
+    /** 按分页比例估算本章剩余字数（最后一页返回 0；非法参数返回总字数或 0）。 */
+    public static int remainingByPage(int totalChars, int pageIndex, int pageCount) {
+        if (totalChars <= 0) return 0;
+        if (pageCount <= 1) return 0;
+        int clamped = Math.max(0, Math.min(pageIndex, pageCount - 1));
+        int remainingPages = pageCount - 1 - clamped;
+        if (remainingPages <= 0) return 0;
+        return (int) Math.round(totalChars * (double) remainingPages / pageCount);
+    }
 }

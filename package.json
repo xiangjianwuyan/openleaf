@@ -1,0 +1,21 @@
+{
+  "name": "openleaf-reader-shell",
+  "version": "0.72.0",
+  "private": true,
+  "scripts": {
+    "start": "react-native start",
+    "bundle:android": "react-native bundle --platform android --dev false --entry-file rn-shell/index.js --bundle-output app/src/main/assets/index.android.bundle --assets-dest app/src/main/res",
+    "test": "node --test rn-shell/__tests__/*.test.cjs"
+  },
+  "dependencies": {
+    "react": "19.1.0",
+    "react-native": "0.81.5"
+  },
+  "devDependencies": {
+    "@react-native-community/cli": "^21.1.2",
+    "@react-native/babel-preset": "^0.81.5",
+    "@react-native/metro-config": "^0.81.5",
+    "@types/react": "19.1.13",
+    "typescript": "^5.9.0"
+  }
+}

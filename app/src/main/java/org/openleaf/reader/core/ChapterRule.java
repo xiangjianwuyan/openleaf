@@ -15,6 +15,9 @@ import java.util.regex.PatternSyntaxException;
  * 与 0.26.0 逐字一致；标准档与宽松档在保守判定之上叠加 OpenLeaf 自行编写的紧凑编号正则；
  * 自定义档在保守判定之上叠加用户输入正则（非法正则自动忽略，不抛异常）。
  *
+ * <p>0.72 起新增 {@link Mode#COMBO}：以位掩码独立勾选内置预设，并可叠加一条自定义正则。
+ * 组合档复用本类同一套归一化、排除词、白名单与回溯预算，不复制判定引擎。
+ *
  * <p>唯一判定入口是 {@link #isHeading(String, boolean)}，供 {@link TextChapterIndexer}
  * 重建索引时注入，不改变分章、缓存与锚点的外围语义。
  */
@@ -25,7 +28,8 @@ public final class ChapterRule {
         CONSERVATIVE, // 0 保守（默认）
         STANDARD,     // 1 标准
         LOOSE,        // 2 宽松
-        CUSTOM        // 3 自定义正则
+        CUSTOM,       // 3 自定义正则
+        COMBO         // 4 预设掩码 + 自定义正则（0.72 起追加，不影响 0-3 序列化）
     }
 
     /** 参与附加正则判定的单行最大长度（码点），防止超长行误判与卡顿。 */
@@ -33,6 +37,20 @@ public final class ChapterRule {
     /** 自定义正则文本长度上限，防止误粘贴整篇文章。 */
     private static final int MAX_REGEX_CHARS = 512;
     private static final boolean REGEX_READS_CHAR_SEQUENCE = regexReadsCharSequence();
+
+    /** 可独立勾选的内置预设位；旧四档语义可由固定组合无损表达。 */
+    public static final int PRESET_NUMBERED = 1 << 0;
+    public static final int PRESET_COMPACT_CJK = 1 << 1;
+    public static final int PRESET_COMPACT_EN = 1 << 2;
+    public static final int PRESET_BRACKET = 1 << 3;
+    public static final int PRESET_VOLUME = 1 << 4;
+    public static final int PRESET_DIGIT_ONLY = 1 << 5;
+    public static final int PRESETS_ALL = PRESET_NUMBERED | PRESET_COMPACT_CJK | PRESET_COMPACT_EN
+            | PRESET_BRACKET | PRESET_VOLUME | PRESET_DIGIT_ONLY;
+    /** 旧 STANDARD 档的内置预设组合（数字编号＋中文紧凑＋英文编号）。 */
+    public static final int PRESETS_STANDARD = PRESET_NUMBERED | PRESET_COMPACT_CJK | PRESET_COMPACT_EN;
+    /** 旧 LOOSE 档的内置预设组合（全部六项）。 */
+    public static final int PRESETS_LOOSE = PRESETS_ALL;
 
     /**
      * 预览结果：总命中行数、保守档基线命中行数、扩展档新增行数与示例标题。
@@ -102,7 +120,7 @@ public final class ChapterRule {
 
     /** 标准档：紧凑中文编号，如「第42章星海」「第7回 重逢」。 */
     private static final Pattern STANDARD_COMPACT_CJK = Pattern.compile(
-            "^第[0-9０-９零〇一二三四五六七八九十百千万两]{1,12}[章节回卷部篇集幕话話期]"
+            "^第[0-9０-９零〇一二三四五六七八九十百千万两]{1,12}[章节節回卷部篇集幕话話期折讲講课課]"
                     + "[.．、:：\\-—　 ]{0,3}[\\p{L}\\p{N}][^\\p{Cntrl}]{0,40}$");
 
     /** 标准档：紧凑英文编号，如「Chapter 12 Awakening」「Vol.3 终章」。 */
@@ -125,22 +143,24 @@ public final class ChapterRule {
 
     /** 各档共用排除词：命中这些词的短行几乎都是正文提示或站点水印，不做标题。 */
     private static final Pattern EXCLUDED = Pattern.compile(
-            "广告|重要提示|温馨提示|免责声明|作者有话说|求收藏|求推荐|求订阅|最新网址|网址|"
-                    + "本章完|未完待续|目录|请收藏|手机阅读");
+            "广告|重要提示|温馨提示|免责声明|作者有话说|求收藏|求推荐|求订阅|求月票|最新网址|网址|"
+                    + "本章完|本章未完|未完待续|目录|请收藏|手机阅读|笔趣阁|请记住本书首发域名");
 
     private final Mode mode;
     private final String customRegex;
     private final Pattern compiled;
+    private final int presetMask;
 
-    private ChapterRule(Mode mode, String customRegex, Pattern compiled) {
+    private ChapterRule(Mode mode, String customRegex, Pattern compiled, int presetMask) {
         this.mode = mode;
         this.customRegex = customRegex;
         this.compiled = compiled;
+        this.presetMask = presetMask;
     }
 
     /** 默认保守档：判定完全委托现有实现，保证老用户零回归。 */
     public static ChapterRule conservative() {
-        return new ChapterRule(Mode.CONSERVATIVE, "", null);
+        return new ChapterRule(Mode.CONSERVATIVE, "", null, 0);
     }
 
     /**
@@ -158,13 +178,42 @@ public final class ChapterRule {
                 // 旧配置也走同一校验，非法/不安全的正则降级为保守判定。
             }
         }
-        return new ChapterRule(resolved, regex, pattern);
+        return new ChapterRule(resolved, regex, pattern, 0);
+    }
+
+    /**
+     * 预设掩码 + 自定义正则的组合档。自定义正则为空时只按勾选的内置预设判定；
+     * 非法/不安全正则降级为忽略自定义部分（预设仍有效），调用方可先校验再落库。
+     *
+     * @param mask 见 {@link #PRESET_NUMBERED} 等位常量，越界位被静默截断
+     */
+    public static ChapterRule combo(int mask, String customRegex) {
+        String regex = customRegex == null ? "" : customRegex;
+        Pattern pattern = null;
+        if (regexInputError(regex) == null) {
+            try {
+                pattern = Pattern.compile(regex);
+            } catch (PatternSyntaxException | StackOverflowError invalid) {
+                // 非法/不安全的正则只忽略自定义部分，不影响已勾选的预设。
+            }
+        }
+        return new ChapterRule(Mode.COMBO, regex, pattern, mask & PRESETS_ALL);
     }
 
     public Mode mode() { return mode; }
     public String customRegex() { return customRegex; }
     public boolean isCustom() { return mode == Mode.CUSTOM; }
-    public boolean hasUnavailableCustomPattern() { return isCustom() && compiled == null; }
+    public boolean isCombo() { return mode == Mode.COMBO; }
+    /** 组合档下已勾选的内置预设位；非组合档恒为 0。 */
+    public int presetMask() { return presetMask; }
+
+    /** 保存的自定义正则在当前平台不可用（组合档下仅当确有正则且编译失败时提示）。 */
+    public boolean hasUnavailableCustomPattern() {
+        if (mode == Mode.COMBO) {
+            return customRegex != null && !customRegex.isEmpty() && compiled == null;
+        }
+        return isCustom() && compiled == null;
+    }
 
     /** 校验用户正则。返回 null 表示合法，否则给出可直接展示的中文提示。 */
     public String validateRegex(String regex) {
@@ -275,6 +324,17 @@ public final class ChapterRule {
         return !inClass;
     }
 
+    /** 组合档：任一勾选的内置预设命中即为标题；内置正则均有界，无需预算中断。 */
+    private static boolean matchesPreset(String value, int mask) {
+        if (mask == 0) return false;
+        return ((mask & PRESET_NUMBERED) != 0 && STANDARD_NUMBERED.matcher(value).matches())
+                || ((mask & PRESET_COMPACT_CJK) != 0 && STANDARD_COMPACT_CJK.matcher(value).matches())
+                || ((mask & PRESET_COMPACT_EN) != 0 && STANDARD_COMPACT_EN.matcher(value).matches())
+                || ((mask & PRESET_BRACKET) != 0 && LOOSE_BRACKET.matcher(value).matches())
+                || ((mask & PRESET_VOLUME) != 0 && LOOSE_VOLUME.matcher(value).matches())
+                || ((mask & PRESET_DIGIT_ONLY) != 0 && LOOSE_DIGIT_ONLY.matcher(value).matches());
+    }
+
     /**
      * 唯一判定入口。保守判定先执行且所有档位共用，附加模式只做增量命中。
      *
@@ -296,11 +356,23 @@ public final class ChapterRule {
         // 保守档与 0.26.0 逐字一致：原样委托，不做任何预处理。
         if (TextChapterHeadings.isHeading(line, isolated)) return true;
         if (mode == Mode.CONSERVATIVE) return false;
+        // 空组合（未勾选预设、无自定义正则）与保守档语义完全相同：提前返回，
+        // 避免走 NFKC 归一化与排除词，彻底消除 Android ICU 畸形 UTF-16 的额外异常面。
+        if (mode == Mode.COMBO && presetMask == 0 && compiled == null) return false;
 
         String value = trim(Normalizer.normalize(line, Normalizer.Form.NFKC));
         if (value.isEmpty() || value.codePointCount(0, value.length()) > MAX_LINE_CODEPOINTS) return false;
         if (EXCLUDED.matcher(value).find()) return false;
 
+        if (mode == Mode.COMBO) {
+            if (matchesPreset(value, presetMask)) return true;
+            if (compiled == null) return false;
+            try {
+                return compiled.matcher(new BudgetCharSequence(value, budgetMs)).find();
+            } catch (RegexBudgetExceeded | StackOverflowError exhausted) {
+                return false; // 灾难性回溯在匹配执行路径上被中断，本行不当标题
+            }
+        }
         if (mode == Mode.CUSTOM) {
             if (compiled == null) return false;
             try {

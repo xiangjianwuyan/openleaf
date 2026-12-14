@@ -1,6 +1,6 @@
 package org.openleaf.reader;
 
-/** 简繁单字映射表。数据源：foliate-js (MIT) src/book.js，由 Anx Reader (MIT) 间接使用；
+/** 简繁单字映射表。数据源：foliate-js src/book.js，由 Anx Reader 间接使用；
  * 简繁对应关系属事实性数据。OpenLeaf 自行实现转换逻辑。 */
 final class ChineseTable {
     private ChineseTable() {}

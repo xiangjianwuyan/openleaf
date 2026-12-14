@@ -4,20 +4,35 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import androidx.core.content.FileProvider;
 import android.graphics.BitmapFactory;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.view.ActionMode;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.openleaf.reader.core.BookParser;
+import org.openleaf.reader.core.EinkMode;
+import org.openleaf.reader.core.EyeCareReminder;
+import org.openleaf.reader.core.ThemeSchemeStore;
+import org.openleaf.reader.core.TocFilter;
 import org.openleaf.reader.core.ThemePalette;
 import org.openleaf.reader.core.UiTokens;
+import org.openleaf.reader.core.TypographyCss;
+import org.openleaf.reader.core.TypographyIntent;
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +40,9 @@ import java.util.concurrent.Executors;
 /** Offline renderer for fragments rebuilt by the EPUB parser, not raw book HTML. */
 public final class EpubActivity extends Activity {
     private static final String BASE = "https://epub.openleaf.invalid/";
+    private static final String LOG_TAG = "OpenLeafEpub";
+    private static final long FONT_WAIT_MILLIS = 4_000L;
+    private static final long FONT_POLL_MILLIS = 40L;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Object archiveLock = new Object();
     private BookParser.IllustratedBook archive;
@@ -32,30 +50,75 @@ public final class EpubActivity extends Activity {
     private boolean closed;
     private SharedPreferences prefs;
     private WebView web;
-    private TextView label, cssStatus, themeStatus;
-    private LinearLayout previous, next, toc;
+    private TextView label, cssStatus, chapterStatus, miniStatus;
+    private LinearLayout readingColumn;
+    private final android.os.Handler statusHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable statusTick = new Runnable() {
+        @Override public void run() {
+            updateMiniStatus();
+            statusHandler.postDelayed(this, 60_000L - System.currentTimeMillis() % 60_000L);
+        }
+    };
+    private ReadestReaderChrome chrome;
     private String id;
     private int chapter, scrollY, generation, theme, font;
-    private int pageIndex, pageCount = 1;
+    private int pageIndex, pageCount = 1, chapterChars;
     private boolean paged, turning, restoreAtEnd;
     private float touchX, touchY;
-    private long touchTime;
-    private boolean multiTouch;
+    private int touchScrollY;
+    private boolean touchActive, touchMoved, touchTop, touchBottom;
+    private int pageTurnSerial;
+    private ActionMode selectionMode;
     private LinearLayout footer;
-    private LinearLayout topBar;
+    private View topBar;
     private boolean chromeVisible = true;
+    private boolean imagePage, imageControlsVisible, volumeTitlePage;
+    private FrameLayout readerRoot, topSlot, bottomSlot;
+    private boolean restoreConfirmed;
+    // 方案 A：护眼提醒只在前台阅读页计时；配色方案为命名共享排版快照。
+    private boolean eyeCareResumed;
+    private long eyeCareLastTickMs;
+    private AlertDialog eyeCareDialog;
+    private final Runnable eyeCareTick = this::tickEyeCare;
+    private boolean readerResumed;
+    private org.openleaf.reader.core.ReadingTimeWindow readingWindow;
     // 0.30.0 #2：有效配色（自定义优先，0 = 未设置回退预设）。
     private int paperColor, inkColor;
+    /** 墨水屏模式：叠加在主题之上的纯黑白显示；开启时图片一并灰度化。 */
+    private boolean einkMode;
     private boolean bookCss; // 是否套用原书 CSS（安全白名单内联）
+    private boolean cjkSerif, originalLayout;
     private String savedCfi; // CFI 主锚点；scrollY 作为回退
     private String[] titles;
+    private AlertDialog contentsDialog, styleDialog, bookSearchDialog;
+    private int autoTurnIndex;
+    private TypographyIntent renderedTypography;
+    private int fragmentTextConvert;
+    private final android.os.Handler autoHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable autoTurnTask = () -> {
+        if (autoTurnIndex <= 0 || bookSearchDialog != null || styleDialog != null || isDestroyed()) return;
+        autoTurnStep();
+        scheduleAutoTurn();
+    };
+    /** 全书搜索命中列表与当前项：复用 BookSearch 四模式，UI 提供 n/N 与上一个/下一个。 */
+    private java.util.List<EpubSearch.Hit> searchHits = new java.util.ArrayList<>();
+    private int activeSearchHit = -1;
+    private boolean searchTruncated = false;
+    private static final int SEARCH_LIMIT = 10000;
+    /** 持久标注（复用 TXT 侧同一张表），EPUB 锚点存 cfiPath 第 7 段。 */
+    private AnnotationStore annotations;
+    private boolean styleReloadPending, styleReloading;
+    private String styleAnchor = "";
+    private Page styleRestoredPage;
+    private int styleRestoredX, styleRestoredY;
     private String fragment, pageError;
-    private int cfiPage = -1;
+    private long progressCapture;
     private int lastIntent = -1;
     private volatile Page currentPage;
     private static final class Page {
         final String url;
         final byte[] html;
+        boolean layoutStarted; // onPageFinished can be delivered more than once for the same document.
         Page(String url, String html) {
             this.url = url;
             this.html = html.getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -68,6 +131,7 @@ public final class EpubActivity extends Activity {
         super.onCreate(state);
         id = getIntent().getStringExtra("bookId");
         if (id == null) { finish(); return; }
+        annotations = new AnnotationStore(this);
         prefs = getSharedPreferences("reader", 0);
         chapter = prefs.getInt("epub_chapter_" + id, 0);
         scrollY = prefs.getInt("epub_scroll_" + id, 0);
@@ -75,9 +139,18 @@ public final class EpubActivity extends Activity {
         theme = ThemeResolver.resolve(prefs.getBoolean(ThemeResolver.KEY_FOLLOW, false),
                 getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK,
                 prefs.getInt("theme", 0));
+        einkMode = prefs.getBoolean(EinkMode.KEY, false);
+        ReaderBrightness.apply(this);
+        if (prefs.getBoolean("keep_screen_on", false)) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         refreshPalette();
-        font = Math.max(14, Math.min(32, prefs.getInt("fontSize", 20)));
+        TypographyIntent initialTypography = TypographyIntent.load(new PrefsIntStore(prefs, prefs.edit()));
+        font = initialTypography.fontSize();
+        autoTurnIndex = initialTypography.autoTurnIndex();
         bookCss = prefs.getBoolean("epubBookCss_" + id, true); // 默认保留原书样式
+        cjkSerif = prefs.getBoolean("epubCjkSerif_" + id, false);
+        originalLayout = prefs.getBoolean("epubOriginalLayout_" + id, false);
         savedCfi = prefs.getString("epubCfi_" + id, "");
         paged = prefs.getBoolean("epub_paged", true);
         pageIndex = Math.max(0, prefs.getInt("epub_page_" + id, 0));
@@ -89,116 +162,215 @@ public final class EpubActivity extends Activity {
             int requested = getIntent().getIntExtra("epubTargetSpine", -1);
             if (requested >= 0 && requested != chapter) { chapter = requested; scrollY = 0; pageIndex = 0; savedCfi = ""; }
         }
-        try { build(); } catch (RuntimeException unavailable) {
+        // Open the archive while the main thread initializes the WebView.
+        if (BuildConfig.DEBUG && getIntent().getBooleanExtra("qaOpenTrace", false)) {
+            qaOpenStarted = android.os.SystemClock.elapsedRealtime();
+        }
+        startOpening();
+        try {
+            build();
+            traceOpen("web-built");
+            readerBuilt = true;
+        } catch (RuntimeException unavailable) {
             new AlertDialog.Builder(this).setMessage("系统 WebView 不可用。")
                     .setPositiveButton("纯文字", (d, w) -> plain()).setNegativeButton("返回", (d, w) -> finish())
                     .setOnCancelListener(d -> finish()).show();
-            return;
         }
+    }
+
+    private boolean readerBuilt;
+    private final StringBuilder qaOpenStages = new StringBuilder();
+    private long qaOpenStarted;
+
+    private synchronized void traceOpen(String stage) {
+        if (qaOpenStarted != 0L) qaOpenStages.append(stage).append('=')
+                .append(android.os.SystemClock.elapsedRealtime() - qaOpenStarted).append(' ');
+    }
+
+    private synchronized String qaOpenStages() { return qaOpenStages.toString(); }
+
+    private void startOpening() {
         worker.execute(() -> {
             try {
                 BookStore store = new BookStore(getApplicationContext());
                 BookStore.Book book = store.find(id);
                 if (!"epub".equals(book.format)) throw new IllegalArgumentException("不是 EPUB 书籍");
                 BookAccess access = store.open(book);
+                traceOpen("file-ready");
                 BookParser.IllustratedBook opened;
-                try { opened = BookParser.openIllustrated(access.file); }
+                try { opened = BookParser.openIllustratedForReading(access.file, qaOpenStarted == 0L ? null : this::traceOpen); }
                 catch (Exception error) { access.close(); throw error; }
                 synchronized (archiveLock) {
                     if (closed) { opened.close(); access.close(); return; }
                     bookAccess = access;
                     archive = opened;
                 }
+                traceOpen("archive-ready");
                 String[] names = new String[opened.size()];
-                for (int i = 0; i < names.length; i++) names[i] = opened.title(i);
+                for (int i = 0; i < names.length; i++) names[i] = opened.titleHint(i);
                 if (names.length == 0) throw new IllegalArgumentException("没有可阅读的章节");
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (!readerBuilt || isFinishing() || isDestroyed()) return;
                     titles = names;
                     load(Math.max(0, Math.min(chapter, names.length - 1)), scrollY);
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) label.setText("无法打开图文版，可切换纯文字。" + message(error)); });
+                runOnUiThread(() -> { if (readerBuilt && !isDestroyed() && !isFinishing()) label.setText("无法打开图文版，可切换纯文字。" + message(error)); });
             }
         });
     }
 
-    private void build() {
-        LinearLayout root = Ui.column(this);
-        // v4 I2b：chrome 走方向令牌；WebView 正文纸张仍由 ThemePalette 独立决定。
-        Ui.mount(this, root, Ui.color(this, UiTokens.Role.BACKGROUND));
-        // One inset owner: Android 15 edge-to-edge and older navigation modes both reserve real space.
-        root.setFitsSystemWindows(false);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.systemBars()
-                        | android.view.WindowInsets.Type.displayCutout());
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-                return android.view.WindowInsets.CONSUMED;
+    private final java.util.ArrayDeque<Jump> back = new java.util.ArrayDeque<>();
+    private final java.util.ArrayDeque<Jump> forward = new java.util.ArrayDeque<>();
+    private final class Jump {
+        final int spine = chapter, page = pageIndex, scroll = web.getScrollY();
+        final String anchor;
+        Jump(String cfi) { anchor = cfi == null ? "" : cfi; }
+    }
+
+    private boolean jumping;
+    private boolean canNavigate() { return titles != null && pageReady && !turning && !jumping && web != null; }
+
+    private void jump(int target, double fraction, java.util.ArrayDeque<Jump> history) {
+        if (!canNavigate() || target < 0 || target >= titles.length || (history != null && history.isEmpty())) return;
+        final Page expected = currentPage;
+        final int origin = pageIndex, y = web.getScrollY();
+        jumping = true;
+        captureCfi(cfi -> {
+            jumping = false;
+            if (!canNavigate() || expected != currentPage || origin != pageIndex || (!paged && y != web.getScrollY())) return;
+            java.util.ArrayDeque<Jump> dest = history == back ? forward : back;
+            if (dest.size() >= 48) dest.removeFirst();
+            dest.addLast(new Jump(cfi));
+            if (history != null) {
+                Jump entry = history.removeLast();
+                load(entry.spine, entry.scroll, entry.anchor, entry.page);
+            } else {
+                forward.clear();
+                load(target, 0, "", 0, fraction);
             }
-            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets.consumeSystemWindowInsets();
         });
-        root.requestApplyInsets();
-        // v4-A：顶栏 = 返回 / 书名与格式 / 更多；查找与设置收进溢出菜单。
-        LinearLayout top = Ui.row(this);
-        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        top.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
-        top.setBackgroundColor(Ui.color(this, UiTokens.Role.SURFACE));
-        top.addView(Ui.iconButton(this, "‹", this::finish, "返回书架"));
-        LinearLayout titleBox = Ui.column(this);
-        TextView title = Ui.text(this, getIntent().getStringExtra("title"), 16, Ui.color(this, UiTokens.Role.PRIMARY));
-        title.setSingleLine(); title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        titleBox.addView(title);
-        titleBox.addView(Ui.micro(this, "EPUB · 图文版"));
-        top.addView(titleBox, Ui.weight());
-        Button more = Ui.iconButton(this, "⋯", () -> { }, "更多阅读操作");
-        more.setOnClickListener(this::openChromeMenu);
-        top.addView(more);
-        topBar = top;
-        root.addView(top);
+    }
+
+    private int scrollRange() {
+        return Math.max(0, Math.round(web.getContentHeight() * web.getScale()) - web.getHeight());
+    }
+
+    private void themeChrome() {
+        if (chrome != null) chrome.applyTheme(android.graphics.Color.luminance(paperColor) < 0.215, einkMode);
+    }
+
+    private ReadestReaderChrome.Host chromeHost() {
+        return new ReadestReaderChrome.Host() {
+            public boolean isCurrentChapterBookmarked() {
+                org.json.JSONArray entries = readBookmarks();
+                for (int i = 0; i < entries.length(); i++) {
+                    org.json.JSONObject item = entries.optJSONObject(i);
+                    if (item != null && item.optInt("chapter", -1) == chapter) return true;
+                }
+                return false;
+            }
+            public void onToggleBookmark() { if (isCurrentChapterBookmarked()) showBookmarks(); else addBookmark(); }
+            public void onOpenTranslateOrAi() { openTranslation(); }
+            public void onOpenAnnotations() {
+                if (selectionMode != null) annotateSelection(true, null, selectionMode);
+                else showAnnotations();
+            }
+            public void onOpenSearch() { searchText(); }
+            public void onOpenMoreMenu(View anchor) { openChromeMenu(anchor); }
+            public void onCloseReader() { finish(); }
+            public void onOpenBookDetail() { startActivity(new Intent(EpubActivity.this, BookDetailActivity.class).putExtra("bookId", id)); }
+            public void onOpenTocSheet() { contents(); }
+            public void onOpenSpeech() { openSpeechControls(); }
+            public String getProgressPillLabel() {
+                if (pageError != null) return pageError;
+                if (titles == null || !pageReady) return "正在载入…";
+                return "第 " + (chapter + 1) + " / " + titles.length + " 章" + (paged ? "  ·  本章 " + (pageIndex + 1) + "/" + pageCount + " 页" : "");
+            }
+            public int getProgressPercent() {
+                if (titles == null || titles.length == 0) return 0;
+                double local = paged ? pageIndex / (double)Math.max(1, pageCount) : web.getScrollY() / (double)Math.max(1, scrollRange());
+                if (chapter == titles.length - 1 && (paged ? pageIndex + 1 >= pageCount : !web.canScrollVertically(1))) return 100;
+                return (int)Math.round(100 * (chapter + local) / titles.length);
+            }
+            public void onSeekProgressPercent(int percent, boolean finished) {
+                if (!finished) return;
+                if (!canNavigate()) { chrome.syncDynamicState(); return; }
+                double position = percent * titles.length / 100.0;
+                int target = Math.min(titles.length - 1, (int)position);
+                jump(target, position - target, null);
+            }
+            public void onPrevChapter() { jump(chapter - 1, 0, null); }
+            public void onNextChapter() { jump(chapter + 1, 0, null); }
+            public void onPrevPage() { if (paged || !web.pageUp(false)) turnPage(-1); }
+            public void onNextPage() { if (paged || !web.pageDown(false)) turnPage(1); }
+            public void onJumpBack() { jump(chapter, 0, back); }
+            public void onJumpForward() { jump(chapter, 0, forward); }
+            public boolean canJumpBack() { return canNavigate() && !back.isEmpty(); }
+            public boolean canJumpForward() { return canNavigate() && !forward.isEmpty(); }
+            public boolean hasPrevNavigation() { return canNavigate() && (chapter > 0 || (paged ? pageIndex > 0 : web.canScrollVertically(-1))); }
+            public boolean hasNextNavigation() { return canNavigate() && (chapter + 1 < titles.length || (paged ? pageIndex + 1 < pageCount : web.canScrollVertically(1))); }
+            public int getFontSizeSp() { return font; }
+            public void onSetFontSizeSp(int value, boolean done) { if (done) changeFont(value - font, chrome::syncDynamicState); }
+            public int getMarginDp() { return currentTypography().get(TypographyIntent.MARGIN) * 12; }
+            public int getLineLevel() { return currentTypography().get(TypographyIntent.LINE) * 5; }
+            public void onSetMarginDp(int value, boolean done) { if (done) setTier("margin", TypographyIntent.MARGIN, Math.round(value / 12f)); }
+            public void onSetLineLevel(int value, boolean done) { if (done) setTier("line", TypographyIntent.LINE, Math.round(value / 5f)); }
+            private void setTier(String key, int field, int value) {
+                prefs.edit().remove(layoutKey(key)).apply();
+                updateTypography(field, value, chrome::syncDynamicState);
+            }
+            public void onOpenMoreTypographySettings() { settings(true); }
+            public int getThemeIndex() { return theme; }
+            public boolean isEinkMode() { return einkMode; }
+            public void onSelectTheme(int index) {
+                theme = ThemePalette.clamp(index);
+                einkMode = false;
+                prefs.edit().putInt("theme", theme).putBoolean(ThemeResolver.KEY_FOLLOW, false).putBoolean(EinkMode.KEY, false).apply();
+                refreshPalette(); requestStyleReload();
+            }
+            public void onToggleEinkMode() {
+                einkMode = !einkMode;
+                prefs.edit().putBoolean(EinkMode.KEY, einkMode).apply();
+                refreshPalette(); requestStyleReload();
+            }
+            public void onOpenThemeSchemes() { openThemeSchemes(); }
+            public void onBrightnessUpdated() { scheduleAutoTurn(); }
+        };
+    }
+
+    @Override public void onBackPressed() {
+        if (chrome != null && chrome.isPanelOpen()) chrome.collapsePanel();
+        else super.onBackPressed();
+    }
+
+    private void build() {
+        FrameLayout root = new FrameLayout(this);
+        readerRoot = root;
+        Ui.mount(this, root, Ui.color(this, UiTokens.Role.BACKGROUND));
+        Ui.stableReaderInsets(this, root, () -> imagePage && !imageControlsVisible);
+        // Keep both chrome slots measured when hidden. Pagination stays stable and chrome
+        // cannot cover the WebView, regardless of text scaling or toolbar height.
+        readingColumn = Ui.column(this);
+        readingColumn.setBackgroundColor(paperColor);
+        root.addView(readingColumn, new FrameLayout.LayoutParams(-1, -1));
+        chapterStatus = Ui.text(this, "正在打开 EPUB…", 11, inkColor);
+        chapterStatus.setSingleLine(); chapterStatus.setEllipsize(TextUtils.TruncateAt.END);
+        chapterStatus.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        chapterStatus.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        chapterStatus.setVisibility(View.INVISIBLE);
+        chrome = new ReadestReaderChrome(this, chromeHost());
+        topBar = chrome.buildTopBar();
         label = Ui.text(this, "正在打开 EPUB…", 11, Ui.color(this, UiTokens.Role.SECONDARY));
         label.setSingleLine(); label.setEllipsize(TextUtils.TruncateAt.END);
         cssStatus = Ui.text(this, ExternalCssStore.lastStatus() == null
                 ? "未导入外部样式（当前使用原书样式 / 应用统一样式）" : ExternalCssStore.lastStatus(), 12, Ui.color(this, UiTokens.Role.SECONDARY));
-        cssStatus.setMaxLines(2); Ui.pad(cssStatus, 8); cssStatus.setVisibility(android.view.View.GONE); root.addView(cssStatus);
-        themeStatus = Ui.text(this, "", 12, Ui.color(this, UiTokens.Role.SECONDARY));
-        themeStatus.setMaxLines(2); Ui.pad(themeStatus, 8); themeStatus.setVisibility(android.view.View.GONE); root.addView(themeStatus);
+        cssStatus.setMaxLines(2); Ui.pad(cssStatus, 8); cssStatus.setVisibility(View.GONE);
         web = new WebView(this);
         web.setSaveEnabled(false);
         web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         web.setHorizontalScrollBarEnabled(false);
-        web.setOnTouchListener((view, event) -> {
-            int action = event.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN) {
-                touchX = event.getX(); touchY = event.getY(); touchTime = event.getEventTime(); multiTouch = false;
-            } else if (action == android.view.MotionEvent.ACTION_POINTER_DOWN) multiTouch = true;
-            else if (action == android.view.MotionEvent.ACTION_UP && !multiTouch) {
-                float dx = event.getX() - touchX, dy = event.getY() - touchY;
-                long elapsed = event.getEventTime() - touchTime;
-                int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
-                if (paged && elapsed < 700 && Math.abs(dx) > Ui.dp(this, 48)
-                        && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
-                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL); web.onTouchEvent(cancel); cancel.recycle();
-                    turnPage(dx < 0 ? 1 : -1); return true;
-                }
-                // 短按分区：上翻 / 下翻 / 中部切换全屏；长按仍交给 WebView 选词。
-                if (elapsed < android.view.ViewConfiguration.getLongPressTimeout()
-                        && Math.abs(dx) < slop && Math.abs(dy) < slop) {
-                    float fraction = event.getY() / Math.max(1f, view.getHeight());
-                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(event);
-                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL); web.onTouchEvent(cancel); cancel.recycle();
-                    if (fraction < 0.35f) turnPage(-1);
-                    else if (fraction > 0.65f) turnPage(1);
-                    else toggleChrome();
-                    return true;
-                }
-            }
-            return false;
-        });
+        web.setOnTouchListener(this::onReaderTouch);
         web.setBackgroundColor(paperColor);
         // 仅用于我们注入的 CFI 定位脚本；书内 script 已被 BookParser 剥离，
         // 且 CSP default-src 'none' 阻止任何外部/内联脚本，页面内容仍不可执行脚本。
@@ -247,53 +419,296 @@ public final class EpubActivity extends Activity {
                         } catch (Exception ignored) { /* Broken images do not prevent text reading. */ }
                     }
                 }
+                if (!request.isForMainFrame() && "GET".equals(request.getMethod())
+                        && url.startsWith(BASE + "font/")) {
+                    String token = url.substring((BASE + "font/").length());
+                    if (token.matches("[0-9]{1,8}")) {
+                        try {
+                            BookParser.EpubFont fontResource;
+                            synchronized (archiveLock) {
+                                fontResource = closed || archive == null ? null : archive.font(token);
+                            }
+                            // Core validates the archive entry, size and font signature. Keep the
+                            // WebView boundary bounded too; never delegate a missing font to HTTPS.
+                            if (fontResource != null && fontResource.bytes != null
+                                    && fontResource.bytes.length > 0 && fontResource.bytes.length <= 8 * 1024 * 1024
+                                    && ("font/ttf".equals(fontResource.mime) || "font/otf".equals(fontResource.mime)
+                                    || "font/woff".equals(fontResource.mime) || "font/woff2".equals(fontResource.mime))) {
+                                return new WebResourceResponse(fontResource.mime, null, 200, "OK",
+                                        java.util.Collections.singletonMap("X-Content-Type-Options", "nosniff"),
+                                        new ByteArrayInputStream(fontResource.bytes));
+                            }
+                            android.util.Log.w(LOG_TAG, "Rejected local EPUB font token=" + token);
+                        } catch (Exception error) {
+                            android.util.Log.w(LOG_TAG, "Local EPUB font failed token=" + token, error);
+                        }
+                    }
+                }
                 return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageFinished(WebView view, String url) {
                 Page page = currentPage;
-                if (page == null || !url.equals(page.url)) return;
+                if (page == null || !url.equals(page.url) || web != view || page.layoutStarted) return;
+                page.layoutStarted = true;
+                traceOpen("web-page-finished");
                 final int target = scrollY;
-                final long myGeneration = generation;
-                view.postVisualStateCallback(generation, new WebView.VisualStateCallback() {
+                final int myGeneration = generation;
+                awaitFonts(view, page, myGeneration, () -> view.postVisualStateCallback(myGeneration, new WebView.VisualStateCallback() {
                     @Override public void onComplete(long token) {
                         if (web != view || token != myGeneration || currentPage != page) return;
-                        view.evaluateJavascript(EpubPageLayout.bootstrap(paged), ignored -> {
+                        view.evaluateJavascript(EpubPageLayout.bootstrap(paged, imagePage, myGeneration), ignored -> {
                             if (web != view || myGeneration != generation || currentPage != page) return;
-                            restoreByCfi(view, savedCfi, target, () -> {
+                            int seekY = target;
+                            if (seekFraction >= 0) {
+                                if (paged && readPageMetrics(ignored)) {
+                                    pageIndex = Math.min(pageCount - 1, (int)(pageCount * seekFraction));
+                                } else if (!paged) {
+                                    seekY = (int)Math.round(scrollRange() * seekFraction);
+                                }
+                                seekFraction = -1;
+                            }
+                            restoreByCfi(view, savedCfi, seekY, () -> {
                                 if (web != view || myGeneration != generation || currentPage != page) return;
                                 pageReady = true; turning = false;
+                                 startReadingWindowIfReady();
+                                traceOpen("ready");
+                                qaOpenStarted = 0L;
+                                if (styleReloading) {
+                                    styleReloading = false;
+                                    styleRestoredPage = page;
+                                    styleRestoredX = view.getScrollX();
+                                    styleRestoredY = view.getScrollY();
+                                }
+                                syncSharedTypography();
+                                if (styleReloading) return;
+                                if (styleReloadPending) { applyStyleWhenReady(); return; }
                                 updateNavigation();
                                 // Only persist once the intended page was reached, otherwise a failed
                                 // first paint would overwrite the good anchor with page one.
-                                if (!paged || lastIntent <= 0 || pageIndex == lastIntent) save();
+                                if (restoreConfirmed) save(true);
                                 repaintRestoredPage(view, page);
+                                applySearchHighlight();
+                                renderAnnotations();
                                 dumpQaMetrics(view);
                             });
                         });
                     }
-                });
+                }));
             }
         });
-        root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        // v4-A：底栏 = 章/页信息行 + 目录 / 上一页 / 下一页 / 纯文字。
+        readingColumn.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        web.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+            if (!paged && !chromeVisible) updateMiniStatus();
+            if (!paged && pageReady && chrome.isPanelOpen()) chrome.syncDynamicState();
+        });
+        miniStatus = Ui.text(this, "", 11, inkColor);
+        miniStatus.setSingleLine(); miniStatus.setEllipsize(TextUtils.TruncateAt.END);
+        miniStatus.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.END);
+        miniStatus.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        miniStatus.setVisibility(View.INVISIBLE);
+        topSlot = new FrameLayout(this);
+        topSlot.addView(topBar, new FrameLayout.LayoutParams(-1, -2));
+        topSlot.addView(chapterStatus, new FrameLayout.LayoutParams(-1, Ui.dp(this, 26), android.view.Gravity.BOTTOM));
+        readingColumn.addView(topSlot, 0, new LinearLayout.LayoutParams(-1, -2));
+        // Reserve only the fixed action row. Inline panels overlay the page without resizing it.
         footer = Ui.column(this);
-        footer.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 6));
-        footer.setBackgroundColor(Ui.color(this, UiTokens.Role.SURFACE));
-        LinearLayout footerInfo = Ui.row(this);
-        footerInfo.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        footerInfo.addView(label, Ui.weight());
-        footer.addView(footerInfo);
-        LinearLayout footerActions = Ui.row(this);
-        toc = Ui.iconAction(this, "≡", "目录", false, this::contents, "章节目录");
-        footerActions.addView(toc, Ui.weight());
-        previous = Ui.iconAction(this, "‹", "上一页", false, () -> turnPage(-1), "上一页");
-        footerActions.addView(previous, Ui.weight());
-        next = Ui.iconAction(this, "›", "下一页", false, () -> turnPage(1), "下一页");
-        footerActions.addView(next, Ui.weight());
-        footerActions.addView(Ui.iconAction(this, "Aa", "纯文字", false, this::plain, "切换纯文字模式"), Ui.weight());
-        footer.addView(footerActions);
-        root.addView(footer);
+        footer.addView(chrome.buildBottomChrome());
+        footer.addView(cssStatus);
+        bottomSlot = new FrameLayout(this);
+        bottomSlot.addView(miniStatus, new FrameLayout.LayoutParams(-1, Ui.dp(this, 24), android.view.Gravity.BOTTOM));
+        readingColumn.addView(bottomSlot, new LinearLayout.LayoutParams(-1, Ui.dp(this, 59)));
+        root.addView(footer, new FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM));
+        label.setGravity(android.view.Gravity.CENTER);
+        label.setBackgroundColor(paperColor);
+        root.addView(label, new FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER));
+        themeChrome();
         updateNavigation();
+    }
+
+    /** Await the actual FontFaceSet promise; the Java watchdog also covers a missing JS callback. */
+    private void awaitFonts(WebView view, Page page, int expectedGeneration, Runnable onReady) {
+        final class FontWait implements Runnable {
+            boolean finished;
+            final long deadline = android.os.SystemClock.uptimeMillis() + FONT_WAIT_MILLIS;
+            final Runnable timeout = () -> complete("font readiness timed out after " + FONT_WAIT_MILLIS + "ms");
+
+            boolean current() {
+                return web == view && currentPage == page && generation == expectedGeneration
+                        && !isFinishing() && !isDestroyed();
+            }
+
+            void complete(String warning) {
+                if (finished) return;
+                finished = true;
+                view.removeCallbacks(this);
+                view.removeCallbacks(timeout);
+                if (!current()) return;
+                if (warning != null) android.util.Log.w(LOG_TAG, warning + "; continuing chapter=" + chapter
+                        + " generation=" + expectedGeneration);
+                onReady.run();
+            }
+
+            @Override public void run() {
+                if (finished) return;
+                if (!current()) { complete(null); return; }
+                if (android.os.SystemClock.uptimeMillis() >= deadline) { timeout.run(); return; }
+                String script = "(function(){try{"
+                        + "if(!document.fonts)return ['unsupported',0];"
+                        + "document.body.offsetHeight;"
+                        + "var s=window.__openleafFontWait;"
+                        + "if(!s){s=window.__openleafFontWait={state:'loading'};"
+                        + "document.fonts.ready.then(function(){s.state='ready';},function(){s.state='failed';});}"
+                        + "var errors=0;document.fonts.forEach(function(f){if(f.status==='error')errors++;});"
+                        + "return [s.state==='ready'&&document.fonts.status!=='loaded'?'loading':s.state,errors];"
+                        + "}catch(e){return ['failed',0];}})()";
+                try {
+                    view.evaluateJavascript(script, value -> {
+                        if (finished) return;
+                        if (!current()) { complete(null); return; }
+                        try {
+                            org.json.JSONArray state = new org.json.JSONArray(value);
+                            String status = state.getString(0);
+                            int failures = state.optInt(1);
+                            if ("ready".equals(status)) {
+                                complete(failures == 0 ? null : "EPUB fonts failed=" + failures);
+                            } else if ("loading".equals(status)) {
+                                view.postDelayed(this, FONT_POLL_MILLIS);
+                            } else {
+                                complete("EPUB font readiness " + status);
+                            }
+                        } catch (Exception invalid) {
+                            complete("Invalid EPUB font readiness response: " + value);
+                        }
+                    });
+                } catch (RuntimeException error) {
+                    complete("EPUB font readiness evaluation failed: " + error);
+                }
+            }
+        }
+        FontWait wait = new FontWait();
+        view.postDelayed(wait.timeout, FONT_WAIT_MILLIS);
+        wait.run();
+    }
+
+    private static final String EPUB_VOLUME_KEYS = "epubVolumeKeys";
+
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        int key = event.getKeyCode();
+        if ((key == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || key == android.view.KeyEvent.KEYCODE_VOLUME_UP)
+                && prefs != null && prefs.getBoolean(EPUB_VOLUME_KEYS, false)
+                && pageReady && web != null && !isFinishing() && hasWindowFocus()
+                && selectionMode == null && (getCurrentFocus() == null || getCurrentFocus() == web)) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                boolean forward = key == android.view.KeyEvent.KEYCODE_VOLUME_DOWN;
+                if (paged) turnPage(forward ? 1 : -1);
+                else if (forward) web.pageDown(false);
+                else web.pageUp(false);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override public void onActionModeStarted(ActionMode mode) {
+        super.onActionModeStarted(mode);
+        if (mode.getType() != ActionMode.TYPE_FLOATING) return;
+        selectionMode = mode;
+        // WebView 的 selection ActionMode 无法用 TextView 的 custom callback，只能在
+        // 系统菜单创建后注入条目。沿用 TXT 侧同样的三项，保留系统原有的复制/全选/翻译。
+        android.view.Menu menu = mode.getMenu();
+        if (menu == null) return;
+        menu.add(0, 101, 0, "高亮").setOnMenuItemClickListener(item -> {
+            annotateSelection(false, AnnotationStore.STYLE_HIGHLIGHT, mode); return true;
+        });
+        menu.add(0, 102, 1, "划线").setOnMenuItemClickListener(item -> {
+            annotateSelection(false, AnnotationStore.STYLE_UNDERLINE, mode); return true;
+        });
+        menu.add(0, 103, 2, "写批注").setOnMenuItemClickListener(item -> {
+            annotateSelection(true, null, mode); return true;
+        });
+    }
+
+    @Override public void onActionModeFinished(ActionMode mode) {
+        if (selectionMode == mode) selectionMode = null;
+        super.onActionModeFinished(mode);
+    }
+
+    private boolean onReaderTouch(View view, MotionEvent event) {
+        if (selectionMode != null) { touchActive = false; return false; }
+        int action = event.getActionMasked();
+        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        if (action == MotionEvent.ACTION_DOWN) {
+            touchX = event.getX(); touchY = event.getY();
+            touchActive = true; touchMoved = false;
+            touchScrollY = web.getScrollY();
+            touchTop = !web.canScrollVertically(-1);
+            touchBottom = !web.canScrollVertically(1);
+            return false;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_CANCEL) touchActive = false;
+        if (!touchActive) return false;
+        float dx = event.getX() - touchX, dy = event.getY() - touchY;
+        if (Math.abs(dx) >= slop || Math.abs(dy) >= slop) touchMoved = true;
+        if (action != MotionEvent.ACTION_UP) return false;
+        touchActive = false;
+
+        long elapsed = event.getEventTime() - event.getDownTime();
+        if (!touchMoved && elapsed >= ViewConfiguration.getLongPressTimeout()) return false;
+        int swipe = Ui.dp(this, 48);
+        int direction = 0;
+        if (paged && touchMoved && Math.abs(dx) > swipe && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+            direction = dx < 0 ? 1 : -1;
+        } else if (!paged && touchMoved && Math.abs(dy) > swipe && Math.abs(dy) > Math.abs(dx) * 1.4f) {
+            // An ordinary drag may finish at the edge; only a push starting there crosses chapters.
+            if (dy < 0 && touchBottom) direction = 1;
+            if (dy > 0 && touchTop) direction = -1;
+        }
+        if (touchMoved && direction == 0) return false;
+
+        MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        web.onTouchEvent(cancel);
+        cancel.recycle();
+        if (direction != 0) {
+            if (paged) turnPage(direction);
+            else if (pageReady && !turning) load(chapter + direction, direction < 0 ? -1 : 0);
+        } else {
+            // Cancel the WebView tap before routing it; a short tap never becomes text selection.
+            float x = touchX / Math.max(1, view.getWidth());
+            float y = touchY / Math.max(1, view.getHeight());
+            if (pageReady && !turning) {
+                if (imagePage) { dispatchReaderTap(paged ? x : y); return true; }
+                Page expected = currentPage;
+                web.evaluateJavascript("window.__openleafReader.illustrationAt(" + x + "," + y + ")", value -> {
+                    if (expected != currentPage || web == null || turning || selectionMode != null) return;
+                    if (value != null && value.length() >= 2 && value.charAt(0) == '"' && value.charAt(value.length() - 1) == '"') {
+                        String hit = value.substring(1, value.length() - 1);
+                        if (hit.startsWith("video:")) {
+                            openVideo(org.openleaf.reader.core.EpubVideoLayout.videoTokenFromDataAttr(hit.substring(6)));
+                        } else if (hit.startsWith("image:")) {
+                            openPreview(hit.substring(6));
+                        } else if (hit.matches("[0-9]{1,8}")) {
+                            openPreview(hit); // Older scripts return a bare numeric token.
+                        } else dispatchReaderTap(paged ? x : y);
+                    } else dispatchReaderTap(paged ? x : y);
+                });
+            } else if (!pageReady && (paged ? x : y) >= .35f && (paged ? x : y) <= .65f) {
+                toggleChrome();
+            }
+        }
+        return true;
+    }
+
+    private void dispatchReaderTap(float fraction) {
+        if (fraction >= .35f && fraction <= .65f) { toggleChrome(); return; }
+        int direction = fraction < .35f ? -1 : 1;
+        if (paged) { turnPage(direction); return; }
+        if (direction < 0 ? touchTop : touchBottom) {
+            load(chapter + direction, direction < 0 ? -1 : 0);
+        } else {
+            int step = Math.max(1, web.getHeight() - Ui.dp(this, 48));
+            web.scrollTo(0, Math.max(0, touchScrollY + direction * step));
+        }
     }
 
     private void openPreview(String token) {
@@ -336,49 +751,348 @@ public final class EpubActivity extends Activity {
         });
     }
 
+    /** 海报点按 → 全屏播放器。视频字节从归档解出后写入应用私有缓存，
+     * 通过 FileProvider 授予一次性读权限；不改写 WebView CSP，不使用 file:// URI。 */
+    private void openVideo(String token) {
+        if (token == null || !org.openleaf.reader.core.EpubVideoLayout.isValidVideoToken(token)
+                || isFinishing() || isDestroyed()) return;
+        Page page = currentPage;
+        worker.execute(() -> {
+            File file = null;
+            try {
+                BookParser.EpubVideo video;
+                synchronized (archiveLock) {
+                    video = closed || archive == null ? null : archive.video(token);
+                }
+                if (video == null || video.bytes == null || video.bytes.length == 0
+                        || video.mime == null || !video.mime.toLowerCase(Locale.ROOT).startsWith("video/")) return;
+                File dir = new File(getCacheDir(), "epub-video");
+                if (!dir.isDirectory() && !dir.mkdirs()) return;
+                String extension = mimeExtension(video.mime);
+                File target = new File(dir, token + extension);
+                File temp = File.createTempFile("video-", ".tmp", dir);
+                try (FileOutputStream out = new FileOutputStream(temp)) {
+                    out.write(video.bytes);
+                    out.flush();
+                }
+                if (!temp.renameTo(target)) {
+                    if (!target.exists() || !temp.delete()) return;
+                }
+                file = target;
+                android.net.Uri uri = FileProvider.getUriForFile(this,
+                        getPackageName() + ".epubvideo.fileprovider", file);
+                final File resolved = file;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || currentPage != page) return;
+                    try {
+                        Intent intent = VideoPlayerActivity.createIntent(this, uri, "视频",
+                                "EPUB 内嵌视频", 0L);
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(intent);
+                    } catch (Exception ignored) {
+                        android.widget.Toast.makeText(this, "此视频无法播放", android.widget.Toast.LENGTH_SHORT).show();
+                        resolved.delete();
+                    }
+                });
+            } catch (Exception ignored) {
+                if (file != null && file.exists()) file.delete();
+            }
+        });
+    }
+
+    private static String mimeExtension(String mime) {
+        if (mime == null) return ".mp4";
+        String normalized = mime.toLowerCase(Locale.ROOT);
+        if (normalized.contains("webm")) return ".webm";
+        if (normalized.contains("ogg")) return ".ogg";
+        if (normalized.contains("quicktime")) return ".mov";
+        if (normalized.contains("x-matroska") || normalized.contains("mkv")) return ".mkv";
+        return ".mp4";
+    }
+
     /** v4-A：查找与设置收进顶栏溢出菜单。 */
+    private void openPagingSettings() {
+        LinearLayout body = Ui.column(this);
+        Ui.pad(body, 16);
+        Button mode = Ui.secondaryToken(this, pageModeLabel(), () -> {}, "切换图文 EPUB 阅读方式");
+        TextView summary = Ui.micro(this, "");
+        Runnable refresh = () -> {
+            mode.setText(pageModeLabel());
+            summary.setText(paged ? "横向分页：使用上一页、下一页，点中间呼出或隐藏工具栏。"
+                    : "连续滚动：上下滑动阅读，点中间呼出或隐藏工具栏。");
+        };
+        mode.setOnClickListener(v -> {
+            paged = !paged;
+            prefs.edit().putBoolean("epub_paged", paged).apply();
+            refresh.run();
+            requestStyleReload();
+        });
+        body.addView(mode);
+        body.addView(summary);
+        refresh.run();
+        new AlertDialog.Builder(this).setTitle("翻页与手势").setView(body).setPositiveButton("返回", null).show();
+    }
+
+    private void openBrightnessAndTheme() {
+        ReaderBrightness.showDialog(this, null, this::recomputeTheme, this::openThemeSchemes);
+    }
+
+    private void openSpeechControls() {
+        ReaderSettingsUi.showSpeech(this, pageReady && !turning && pageError == null
+                ? this::listenFromCurrentChapter : null);
+    }
+
+    private void listenFromCurrentChapter() {
+        if (!pageReady || turning || pageError != null) return;
+        startActivity(new Intent(this, TtsActivity.class)
+                .putExtra(TtsPlaybackService.EXTRA_BOOK_ID, id)
+                .putExtra(TtsPlaybackService.EXTRA_CHAPTER, chapter));
+    }
+
     private void openChromeMenu(android.view.View anchor) {
         android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
         menu.getMenu().add("查找");
+        if (!searchHits.isEmpty()) {
+            menu.getMenu().add("上一个匹配");
+            menu.getMenu().add("下一个匹配");
+        }
+        menu.getMenu().add("添加书签").setEnabled(pageReady && !turning && pageError == null);
+        menu.getMenu().add("本书书签");
+        menu.getMenu().add("本书标注");
         menu.getMenu().add("阅读设置");
         menu.setOnMenuItemClickListener(item -> {
-            if ("查找".contentEquals(item.getTitle())) searchText(); else settings();
+            switch (item.getTitle().toString()) {
+                case "查找": searchText(); break;
+                case "上一个匹配": moveSearchHit(-1); break;
+                case "下一个匹配": moveSearchHit(1); break;
+                case "添加书签": addBookmark(); break;
+                case "本书书签": showBookmarks(); break;
+                case "本书标注": showAnnotations(); break;
+                default: ReaderSettingsUi.showHome(this, null, this::recomputeTheme,
+                        this::settings, this::openPagingSettings, this::openThemeSchemes);
+            }
             return true;
         });
         menu.show();
     }
 
+    static final String BOOKMARK_PREFIX = "epubBookmarks_";
+    private static final int MAX_BOOKMARKS = 100;
+
+    private org.json.JSONArray readBookmarks() {
+        try {
+            Object stored = prefs.getAll().get(BOOKMARK_PREFIX + id);
+            if (!(stored instanceof String) || ((String) stored).length() > 65536) return new org.json.JSONArray();
+            return new org.json.JSONArray((String) stored);
+        } catch (org.json.JSONException invalid) { return new org.json.JSONArray(); }
+    }
+
+    private void addBookmark() {
+        if (!pageReady || turning || pageError != null) return;
+        final Page expected = currentPage;
+        final int spine = chapter, page = pageIndex, scroll = web.getScrollY();
+        final boolean wasPaged = paged;
+        captureCfi(anchor -> {
+            if (isFinishing() || isDestroyed() || !pageReady || turning || expected != currentPage
+                    || spine != chapter || page != pageIndex || wasPaged != paged
+                    || (!paged && scroll != web.getScrollY())) return;
+            String cfi = anchor == null ? "" : anchor;
+            org.json.JSONArray entries = readBookmarks();
+            for (int i = 0; i < Math.min(entries.length(), MAX_BOOKMARKS); i++) {
+                org.json.JSONObject entry = entries.optJSONObject(i);
+                if (entry == null || entry.optInt("chapter", -1) != spine) continue;
+                boolean same = cfi.isEmpty()
+                        ? entry.optString("anchor").isEmpty() && entry.optBoolean("paged") == wasPaged
+                            && (wasPaged ? entry.optInt("page") == page : entry.optInt("scroll") == scroll)
+                        : cfi.equals(entry.optString("anchor"));
+                if (same) { bookmarkMessage("当前位置已有书签"); return; }
+            }
+            if (entries.length() >= MAX_BOOKMARKS) { bookmarkMessage("本书书签已达 100 条"); return; }
+            try {
+                entries.put(new org.json.JSONObject().put("chapter", spine).put("page", page)
+                        .put("scroll", scroll).put("paged", wasPaged).put("anchor", cfi));
+                saveBookmarks(entries);
+                bookmarkMessage("已添加书签");
+            } catch (org.json.JSONException invalid) { bookmarkMessage("无法添加书签"); }
+        });
+    }
+
+    private void saveBookmarks(org.json.JSONArray entries) {
+        android.content.SharedPreferences.Editor edit = prefs.edit();
+        if (entries.length() == 0) edit.remove(BOOKMARK_PREFIX + id);
+        else edit.putString(BOOKMARK_PREFIX + id, entries.toString());
+        edit.apply();
+        chrome.refreshBookmarkIcon();
+    }
+
+    private void bookmarkMessage(String message) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private void showBookmarks() {
+        if (titles == null) return;
+        org.json.JSONArray entries = readBookmarks();
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> indices = new java.util.ArrayList<>();
+        for (int i = Math.min(entries.length(), MAX_BOOKMARKS) - 1; i >= 0; i--) {
+            org.json.JSONObject entry = entries.optJSONObject(i);
+            if (entry == null) continue;
+            int spine = entry.optInt("chapter", -1);
+            if (spine < 0 || spine >= titles.length) continue;
+            int page = Math.max(0, Math.min(1000000, entry.optInt("page")));
+            labels.add((spine + 1) + " · " + titles[spine] + (entry.optBoolean("paged")
+                    ? " · 保存时第 " + (page + 1) + " 页" : " · 滚动位置"));
+            indices.add(i);
+        }
+        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this)
+                .setTitle("本书书签").setNegativeButton("关闭", null);
+        if (!labels.isEmpty()) {
+            builder.setNeutralButton("导出 Markdown", (d, w) -> startBookmarkExport(labels));
+        }
+        if (labels.isEmpty()) builder.setMessage("暂无书签。在阅读菜单点「添加书签」保存当前位置。");
+        else builder.setItems(labels.toArray(new String[0]), (dialog, which) -> {
+            int index = indices.get(which);
+            org.json.JSONObject entry = entries.optJSONObject(index);
+            new android.app.AlertDialog.Builder(this).setTitle(labels.get(which))
+                    .setPositiveButton("跳转", (d, w) -> {
+                        int spine = entry.optInt("chapter");
+                        String anchor = entry.optString("anchor");
+                        org.openleaf.reader.core.EpubCfi.Location location = org.openleaf.reader.core.EpubCfi.parse(anchor);
+                        boolean sameMode = entry.optBoolean("paged") == paged;
+                        load(spine, sameMode && !paged ? Math.max(0, entry.optInt("scroll")) : 0,
+                                location != null && location.spineIndex == spine ? anchor : "",
+                                sameMode && paged ? Math.max(0, entry.optInt("page")) : 0);
+                    })
+                    .setNeutralButton("删除书签", (d, w) -> {
+                        entries.remove(index);
+                        saveBookmarks(entries);
+                        showBookmarks();
+                    }).setNegativeButton("取消", null).show();
+        });
+        builder.show();
+    }
+
     private void updateNavigation() {
         boolean available = titles != null && pageReady && !turning;
         // v4-A：翻页项为图标 + 固定标签，只同步无障碍文案与可用态。
-        previous.setContentDescription(paged ? "上一页" : "上一章");
-        next.setContentDescription(paged ? "下一页" : "下一章");
-        previous.setEnabled(available && (chapter > 0 || (paged && pageIndex > 0)));
-        next.setEnabled(available && (chapter + 1 < titles.length || (paged && pageIndex + 1 < pageCount)));
-        toc.setEnabled(titles != null);
+        chrome.setAvailable(titles != null, available && pageError == null);
+        label.setVisibility(titles == null || pageError != null ? View.VISIBLE : View.GONE);
+        chrome.syncDynamicState();
         if (pageError != null) label.setText(pageError);
-        else if (titles != null) label.setText((chapter + 1) + " / " + titles.length
-                + (paged && pageReady ? " · " + (pageIndex + 1) + "/" + pageCount + " 页" : "") + " · " + titles[chapter]);
+        else if (titles != null) {
+            String eta = "";
+            if (chapterChars > 0 && org.openleaf.reader.core.ReaderBehavior.enabled(
+                    org.openleaf.reader.core.ReaderBehavior.Option.REMAINING_TIME,
+                    getSharedPreferences("reader", MODE_PRIVATE)::getBoolean)) {
+                int remaining = paged && pageReady
+                        ? org.openleaf.reader.core.ReadingPace.remainingByPage(chapterChars, pageIndex, pageCount)
+                        : chapterChars;
+                eta = " · " + org.openleaf.reader.core.ReadingPace.chapterFooterLabel(
+                        remaining, org.openleaf.reader.core.ReadingPace.DEFAULT_CHARS_PER_MINUTE);
+            }
+            label.setText((chapter + 1) + " / " + titles.length
+                    + (paged && pageReady ? " · " + (pageIndex + 1) + "/" + pageCount + " 页" : "")
+                    + eta + " · " + titles[chapter]);
+        }
+        updateMiniStatus();
     }
 
-    /** 短按屏幕中部：隐藏 / 恢复顶栏与底栏，并同步系统栏，避免工具条压住正文。 */
+    /** Only overlay visibility changes: the rendered page, scroll offset and CFI stay untouched. */
     private void toggleChrome() {
+        if (turning) return;
+        if (imagePage) {
+            imageControlsVisible = !imageControlsVisible;
+            applyImageChrome();
+            return;
+        }
+        chrome.collapsePanel();
         chromeVisible = !chromeVisible;
-        float alpha = chromeVisible ? 1f : 0f;
-        for (LinearLayout bar : new LinearLayout[]{topBar, footer}) {
-            if (bar == null) continue;
-            if (chromeVisible) bar.setVisibility(android.view.View.VISIBLE);
-            bar.animate().alpha(alpha).setDuration(180).start();
-            if (!chromeVisible) {
-                bar.postDelayed(() -> {
-                    if (!chromeVisible && bar.getParent() != null) bar.setVisibility(android.view.View.GONE);
-                }, 220);
+        animateBar(topBar, chromeVisible, -1);
+        animateBar(footer, chromeVisible, 1);
+        updateMiniStatus();
+        applySystemBarsForChrome();
+    }
+
+    private void applyImageChrome() {
+        boolean visible = imagePage ? imageControlsVisible : chromeVisible;
+        if (!visible) chrome.collapsePanel();
+        topSlot.setVisibility(imagePage && !visible ? View.GONE : View.VISIBLE);
+        bottomSlot.setVisibility(imagePage && !visible ? View.GONE : View.VISIBLE);
+        for (View bar : new View[]{topBar, footer}) {
+            bar.animate().cancel();
+            bar.setAlpha(1f);
+            bar.setTranslationY(0f);
+            bar.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+        }
+        readerRoot.requestApplyInsets();
+        updateMiniStatus();
+        applySystemBarsForChrome();
+    }
+
+    private void updateMiniStatus() {
+        if (miniStatus == null || chapterStatus == null) return;
+        boolean enabled = !imagePage && !chromeVisible && prefs.getBoolean(
+                org.openleaf.reader.core.ReaderBehavior.Option.SMALL_STATUS.key, true);
+        chapterStatus.setVisibility(enabled ? View.VISIBLE : View.INVISIBLE);
+        miniStatus.setVisibility(enabled ? View.VISIBLE : View.INVISIBLE);
+        if (readingColumn != null) readingColumn.setBackgroundColor(paperColor);
+        chapterStatus.setTextColor(inkColor); miniStatus.setTextColor(inkColor);
+        chapterStatus.setText(pageError != null ? pageError : titles == null ? "正在打开 EPUB…"
+                : (chapter + 1) + " / " + titles.length + " · " + titles[chapter]);
+        String progress = "";
+        if (pageReady && web != null) {
+            if (paged) progress = "本章 " + (pageIndex + 1) + "/" + pageCount + " 页";
+            else {
+                int range = Math.max(0, Math.round(web.getContentHeight() * web.getScale()) - web.getHeight());
+                int percent = range == 0 ? 100 : Math.max(0, Math.min(100,
+                        Math.round(100f * web.getScrollY() / range)));
+                progress = "本章 " + percent + "%";
             }
         }
+        String time = android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date());
+        miniStatus.setText(progress.isEmpty() ? time : progress + "  ·  " + time);
+    }
+
+    private void animateBar(View bar, boolean show, int direction) {
+        if (bar == null) return;
+        bar.animate().cancel();
+        float offset = direction * Ui.dp(this, 18);
+        if (show) {
+            if (bar.getVisibility() != View.VISIBLE) {
+                bar.setAlpha(0f);
+                bar.setTranslationY(offset);
+                bar.setVisibility(View.VISIBLE);
+            }
+            bar.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .withLayer()
+                    .start();
+        } else {
+            if (bar.getVisibility() != View.VISIBLE) return;
+            bar.animate()
+                    .alpha(0f)
+                    .translationY(offset)
+                    .setDuration(150L)
+                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                    .withLayer()
+                    .withEndAction(() -> {
+                        bar.setVisibility(View.INVISIBLE);
+                        bar.setAlpha(1f);
+                        bar.setTranslationY(0f);
+                    })
+                    .start();
+        }
+    }
+
+    private void applySystemBarsForChrome() {
+        boolean showBars = imagePage ? imageControlsVisible : chromeVisible;
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
-                if (chromeVisible) {
+                if (showBars) {
                     controller.show(android.view.WindowInsets.Type.systemBars());
                 } else {
                     controller.setSystemBarsBehavior(
@@ -387,26 +1101,38 @@ public final class EpubActivity extends Activity {
                 }
             }
         } else {
-            getWindow().getDecorView().setSystemUiVisibility(chromeVisible
-                    ? android.view.View.SYSTEM_UI_FLAG_VISIBLE
-                    : android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
-                    | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            View decor = getWindow().getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            int immersive = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            decor.setSystemUiVisibility(showBars ? flags & ~immersive : flags | immersive);
         }
     }
 
     private void turnPage(int direction) {
         if (!pageReady || turning || titles == null || web == null) return;
         if (!paged) { load(chapter + direction, 0); return; }
-        int target = pageIndex + direction;
-        if (target < 0 || target >= pageCount) {
-            load(chapter + direction, direction < 0 ? -1 : 0); return;
-        }
+        pageTurnSerial++;
         turning = true; updateNavigation();
         Page expected = currentPage;
-        web.evaluateJavascript("window.__openleafReader.go(" + target + ")", value -> {
+        web.evaluateJavascript("window.__openleafReader.turn(" + direction + ")", value -> {
             if (expected != currentPage || web == null) return;
-            readPageMetrics(value); turning = false; updateNavigation(); save();
+            turning = false;
+            if ("false".equals(value)) {
+                load(chapter + direction, direction < 0 ? -1 : 0);
+                updateNavigation();
+            } else {
+                styleRestoredPage = null;
+                if (readPageMetrics(value)) {
+                    closeReadingWindow();
+                    startReadingWindowIfReady();
+                    restoreConfirmed = true;
+                    save();
+                }
+                updateNavigation();
+            }
+            syncSharedTypography();
+            if (styleReloadPending) applyStyleWhenReady();
         });
     }
 
@@ -457,11 +1183,15 @@ public final class EpubActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    private void readPageMetrics(String value) {        try {
+    private boolean readPageMetrics(String value) {
+        try {
             org.json.JSONArray metrics = new org.json.JSONArray(value);
-            pageCount = Math.max(1, metrics.getInt(1));
-            pageIndex = Math.max(0, Math.min(pageCount - 1, metrics.getInt(0)));
-        } catch (Exception ignored) { pageIndex = 0; pageCount = 1; }
+            int count = metrics.getInt(1), index = metrics.getInt(0);
+            if (count < 1 || index < 0 || index >= count) return false;
+            pageCount = count;
+            pageIndex = index;
+            return true;
+        } catch (org.json.JSONException ignored) { return false; }
     }
 
     /** Reflow only after the visible text anchor has been captured. */
@@ -470,43 +1200,83 @@ public final class EpubActivity extends Activity {
         Page expected = currentPage;
         captureCfi(cfi -> {
             if (expected != currentPage || web == null) return;
-            if (cfi != null && !cfi.isEmpty()) savedCfi = cfi;
+            savedCfi = cfi;
             scrollY = web.getScrollY();
             load(chapter, scrollY);
         });
     }
 
-    private void load(int target, int offset) {
+    private void load(int target, int offset) { load(target, offset, null); }
+
+    private void load(int target, int offset, String anchor) { load(target, offset, anchor, 0); }
+
+    private double seekFraction = -1;
+    private void load(int target, int offset, String anchor, int fallbackPage) {
+        load(target, offset, anchor, fallbackPage, -1);
+    }
+
+    private void load(int target, int offset, String anchor, int fallbackPage, double fraction) {
         if (titles == null || target < 0 || target >= titles.length) return;
         save();
-        if (target != chapter) { savedCfi = ""; pageIndex = 0; }
+        if (target != chapter || anchor != null) { savedCfi = ""; pageIndex = fallbackPage; }
+        if (anchor != null) savedCfi = anchor;
+        seekFraction = fraction;
         restoreAtEnd = offset < 0;
+        closeReadingWindow();
         chapter = target; scrollY = Math.max(0, offset); pageReady = false; turning = false; currentPage = null;
-        prefs.edit().putInt("epub_chapter_" + id, chapter).putInt("epub_scroll_" + id, scrollY)
-                .putInt("epub_page_" + id, pageIndex).putString("epubCfi_" + id, savedCfi).apply();
-        fragment = null; pageError = null;
+        restoreConfirmed = false;
+        fragment = null; pageError = null; chapterChars = 0;
         int request = ++generation;
         label.setText((chapter + 1) + " / " + titles.length + " · " + titles[chapter]);
         updateNavigation();
+        final boolean applyBookCss = bookCss, applyCjkSerif = cjkSerif;
+        final boolean applyExternalCss = ExternalCssStore.enabled(this);
+        final int textConvert = currentTypography().convert();
         worker.execute(() -> {
             try {
-                String html;
+                final java.util.Map<String, String> extraRules = applyExternalCss
+                        ? ExternalCssStore.rulesFor(getApplicationContext(), id)
+                        : java.util.Collections.<String, String>emptyMap();
+                String html, resolvedTitle;
                 synchronized (archiveLock) {
                     if (closed || archive == null) return;
                     // 外部 CSS 走同一白名单重载；未导入或未启用时传空 map，行为与既有实现一致
-                    html = archive.html(target, bookCss, ExternalCssStore.enabled(this)
-                            ? ExternalCssStore.rulesFor(getApplicationContext(), id)
-                            : java.util.Collections.<String, String>emptyMap());
+                    html = archive.html(target, applyBookCss, extraRules, applyCjkSerif);
+                    resolvedTitle = archive.titleHint(target);
                 }
+                if (textConvert != TypographyIntent.CONVERT_OFF) {
+                    // char-to-char conversion keeps offsets stable, so data-cfi anchors still resolve.
+                    org.jsoup.nodes.Document converted = org.jsoup.Jsoup.parseBodyFragment(html);
+                    convertTextNodes(converted.body(), textConvert);
+                    html = converted.body().html();
+                }
+                org.jsoup.nodes.Document parsed = org.jsoup.Jsoup.parseBodyFragment(html);
+                String text = parsed.body().text();
+                int chars = text.length();
+                boolean singleImage = parsed.select("img[data-epub-preview]").size() == 1
+                        && parsed.select("img, svg, math, video, audio, table, hr").size() == 1
+                        && text.isBlank();
+                boolean volumeTitle = !singleImage && EpubPageLayout.isVolumeTitle(parsed);
+                traceOpen("chapter-ready");
+                final String readyHtml = html;
                 runOnUiThread(() -> {
                     if (web == null || isDestroyed() || request != generation) return;
-                    fragment = html; render();
+                    chapterChars = chars;
+                    titles[target] = resolvedTitle;
+                    label.setText((chapter + 1) + " / " + titles.length + " · " + titles[chapter]);
+                    volumeTitlePage = volumeTitle && !einkMode;
+                    setImagePage(singleImage || volumeTitlePage);
+                    fragmentTextConvert = textConvert;
+                    fragment = readyHtml; render();
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (web == null || isDestroyed() || request != generation) return;
+                    volumeTitlePage = false;
+                    setImagePage(false);
                     pageError = "此章无法显示，可切换纯文字。" + message(error);
                     label.setText(pageError);
+                    fragmentTextConvert = currentTypography().convert();
                     fragment = "<p>此章无法显示。</p>";
                     render();
                 });
@@ -514,21 +1284,47 @@ public final class EpubActivity extends Activity {
         });
     }
 
+    private void setImagePage(boolean value) {
+        if (imagePage == value) return;
+        imagePage = value;
+        imageControlsVisible = false;
+        applyImageChrome();
+    }
+
     private void render() {
         if (fragment == null) return;
+        TypographyIntent typography = currentTypography();
+        // Text conversion happened in the worker before the render-time preference read.
+        typography.set(TypographyIntent.CONVERT, fragmentTextConvert);
+        renderedTypography = typography;
         pageReady = false;
         String url = BASE + "chapter-" + (++generation);
         // C1：边框色取主题字色，不再硬编码灰色；cssColor 用 #%06x 保证 6 位合法 hex。
-        String border = cssColor(ThemePalette.presetInk(theme));
+        String border = cssColor(einkMode ? EinkMode.INK : ThemePalette.presetInk(theme));
         String css = "body{margin:1.2em;line-height:1.65;overflow-wrap:anywhere;font-family:serif;color:"
                 + cssColor(inkColor) + ";background:" + cssColor(paperColor) + ";font-size:" + font + "px}"
-                + "body{max-width:42em;margin:1.2em auto;padding:0 1.2em;box-sizing:border-box}"
-                + "img{max-width:100%;height:auto;vertical-align:middle}figure{margin:1em 0;text-align:center}"
-                + "a.epub-illustration{display:inline-block;max-width:100%;cursor:zoom-in}"
+                + (originalLayout ? "img{max-width:100%;vertical-align:middle}"
+                    : "body{max-width:42em;margin:1.2em auto;padding:0 1.2em;box-sizing:border-box}"
+                    + "img{max-width:100%;height:auto;vertical-align:middle}figure{margin:1em 0;text-align:center}")
+                + "a.epub-illustration{display:contents}a.epub-illustration,img[data-epub-preview]{cursor:zoom-in}"
                 + "a.epub-illustration:focus-visible{outline:2px solid currentColor}"
                 + "figcaption{font-size:.85em;text-align:center}blockquote{margin-inline:1em;padding-inline-start:.7em;border-inline-start:2px solid " + border + "}"
                 + "pre{white-space:pre-wrap}table{border-collapse:collapse;display:block;overflow:auto}td,th{padding:.35em;border:1px solid " + border + "}";
-        css += EpubPageLayout.css(paged);
+        if (einkMode) {
+            css += "#epub-content *{color:#000!important;background-color:transparent!important;"
+                    + "background-image:none!important;border-color:#000!important;outline-color:#000!important;text-shadow:none!important;box-shadow:none!important}"
+                    + "#epub-content a[href]{text-decoration:underline!important}"
+                    + "#epub-content img{filter:grayscale(1)!important}";
+        }
+        if (volumeTitlePage) css += EpubPageLayout.volumeTitleCss();
+        else if (imagePage) css += EpubPageLayout.imagePageCss(einkMode);
+        else {
+            // With the book's own layout, let its page geometry decide; the shared margin tier yields.
+            css += EpubPageLayout.css(paged,
+                    originalLayout ? 20 : typography.sideMarginDp(), originalLayout);
+            // Intent rules come after the layout rules so the shared tiers win over base CSS.
+            css += TypographyCss.build(typography, originalLayout);
+        }
         web.getSettings().setBuiltInZoomControls(!paged);
         web.setVerticalScrollBarEnabled(!paged);
         web.setBackgroundColor(paperColor);
@@ -536,73 +1332,814 @@ public final class EpubActivity extends Activity {
                 + (paged ? ",user-scalable=no" : "");
         currentPage = new Page(url, "<!doctype html><html><head><meta charset=utf-8>"
                 + "<meta name=viewport content='" + viewport + "'>"
-                + "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; img-src https://epub.openleaf.invalid; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
+                + "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; img-src https://epub.openleaf.invalid; font-src https://epub.openleaf.invalid; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
                 + "<style>" + css + "</style></head><body><main id=epub-content>" + fragment + "</main></body></html>");
         web.loadUrl(url);
     }
 
-    /** 从 reader prefs 重算有效配色；0.29.0 默认路径逐字不变。 */
+    /** 从 reader prefs 重算有效配色；墨水屏开关叠加在主题之上，不改主题档位。 */
     private void refreshPalette() {
         int[] palette = ThemePalette.resolve(theme,
                 prefs.getInt("custom_bg_color", 0), prefs.getInt("custom_ink_color", 0));
+        palette = EinkMode.resolve(einkMode, palette[0], palette[1]);
         paperColor = palette[0];
         inkColor = palette[1];
+        themeChrome();
     }
 
     private static String cssColor(int color) { return String.format(Locale.ROOT, "#%06x", color & 0xffffff); }
     private static String message(Exception e) { return e.getMessage() == null ? "" : " " + e.getMessage(); }
     private void contents() {
-        if (titles != null) new AlertDialog.Builder(this).setTitle("目录")
-                .setSingleChoiceItems(titles, chapter, (d, which) -> {
-                    d.dismiss(); savedCfi = ""; pageIndex = 0; load(which, 0);
-                })
-                .setNegativeButton("关闭", null).show();
+        if (titles == null || titles.length == 0 || contentsDialog != null) return;
+        String[] chapterTitles = titles;
+        java.util.List<String> names = java.util.Arrays.asList(chapterTitles);
+        LinearLayout panel = Ui.column(this);
+        Ui.pad(panel, 12);
+        panel.setFocusableInTouchMode(true);
+        android.widget.EditText search = new android.widget.EditText(this);
+        search.setSingleLine(true);
+        search.setHint("输入章节标题关键词");
+        search.setContentDescription("目录搜索框");
+        search.setMinHeight(Ui.dp(this, 48));
+        panel.addView(Ui.secondaryToken(this, "本章提纲", this::chapterOutline,
+                "查看当前章的离线提纲"));
+        panel.addView(search, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout statusRow = Ui.row(this);
+        TextView status = Ui.text(this, "", 13, Ui.color(this, UiTokens.Role.SECONDARY));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        statusRow.addView(status, Ui.weight());
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setContentDescription("章节列表");
+        statusRow.addView(Ui.secondaryToken(this, "定位当前章", () -> {
+            if (search.length() > 0) search.setText("");
+            list.setSelection(chapter);
+        }, "在目录列表中定位当前章"));
+        panel.addView(statusRow);
+        int listHeight = Math.min(380, getResources().getConfiguration().screenHeightDp / 2);
+        final TocFastScroller fastScroll = new TocFastScroller(list, 0, position -> {
+            Object item = list.getAdapter().getItem(position);
+            return chapterTitles[(Integer) item];
+        });
+        panel.addView(fastScroll, new LinearLayout.LayoutParams(-1, Ui.dp(this, listHeight), 1));
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("目录")
+                .setView(panel).setNegativeButton("关闭", null).create();
+        android.widget.ArrayAdapter<Integer> rows = new android.widget.ArrayAdapter<Integer>(this,
+                android.R.layout.simple_list_item_1) {
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView row = (TextView) super.getView(position, convertView, parent);
+                int index = getItem(position);
+                row.setText(chapterTitles[index] + (index == chapter ? "  ● 当前" : ""));
+                row.setMinHeight(Ui.dp(EpubActivity.this, 48));
+                row.setOnClickListener(view -> {
+                    dialog.dismiss();
+                    if (index != chapter) jump(index, 0, null);
+                });
+                return row;
+            }
+        };
+        list.setAdapter(rows);
+        Runnable refresh = () -> {
+            String query = search.getText().toString().trim();
+            int[] filtered = TocFilter.filter(names, query);
+            rows.setNotifyOnChange(false);
+            rows.clear();
+            for (int index : filtered) rows.add(index);
+            rows.notifyDataSetChanged();
+            fastScroll.setAvailable(search.length() == 0);
+            status.setText(query.isEmpty() ? "共 " + chapterTitles.length + " 章"
+                    : filtered.length == 0 ? "未找到匹配章节"
+                    : "匹配 " + filtered.length + " / " + chapterTitles.length + " 章");
+            if (filtered.length > 0) list.setSelection(Math.max(0, TocFilter.positionOf(filtered, chapter)));
+        };
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refresh.run(); }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        });
+        refresh.run();
+        panel.requestFocus();
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        contentsDialog = dialog;
+        dialog.setOnDismissListener(ignored -> contentsDialog = null);
+        dialog.show();
+        Runnable refreshTitles = () -> {
+            int first = list.getFirstVisiblePosition();
+            View firstRow = list.getChildAt(0);
+            int top = firstRow == null ? 0 : firstRow.getTop();
+            refresh.run();
+            list.setSelectionFromTop(Math.max(0, first), top);
+        };
+        resolveContentsTitles(0, chapterTitles, refreshTitles, dialog);
     }
-    private void settings() {
-        boolean follow = prefs.getBoolean(ThemeResolver.KEY_FOLLOW, false);
-        String followLabel = follow
-                ? "跟随系统：开（夜间系统主题 = 夜间；手动主题选择将关闭跟随）"
-                : "跟随系统：关（当前：" + themeName() + "）";
-        new AlertDialog.Builder(this).setTitle("阅读设置").setItems(new String[]{
-                "减小字号", "增大字号", "切换主题", "原书样式：" + (bookCss ? "开" : "关") + "（点击切换）",
-                "纯文字与书内查找", "样式、位置与翻页方式", "外部样式…", followLabel}, (d, which) -> {
-            if (which == 4) { plain(); return; }
-            if (which == 5) {
-                new AlertDialog.Builder(this).setTitle("样式、位置与翻页方式")
-                        .setMessage("左右分页：左右划动或使用底部按钮逐页阅读，章节结尾会自动换章。上下滚动：自由滚动正文，底栏用于换章。\n\n原书样式：保留原书的对齐、间距与行高；关闭后使用统一排版。字号和主题始终由应用控制。\n\n调整排版后会尽量保持当前文字位置。\n\n" + cssStatus.getText())
-                        .setPositiveButton("知道了", null)
-                        .setNeutralButton(paged ? "改用上下滚动" : "改用左右分页", (dialog, button) -> {
-                            paged = !paged;
-                            prefs.edit().putBoolean("epub_paged", paged).apply();
-                            reloadCurrent();
-                        }).show();
+
+    /** Small queued batches keep navigation/closing ahead of optional uncatalogued title work. */
+    private void resolveContentsTitles(int start, String[] names, Runnable refresh, AlertDialog dialog) {
+        if (contentsDialog != dialog || start >= names.length || worker.isShutdown()) return;
+        worker.execute(() -> {
+            int end = Math.min(start + 16, names.length);
+            String[] resolved = new String[end - start];
+            for (int i = start; i < end; i++) {
+                synchronized (archiveLock) {
+                    if (closed || archive == null) return;
+                    try { resolved[i - start] = archive.resolveTitle(i); }
+                    catch (java.io.IOException unavailable) { /* Keep the safe placeholder for an unreadable chapter. */ }
+                }
+            }
+            runOnUiThread(() -> {
+                if (isDestroyed() || contentsDialog != dialog) return;
+                boolean changed = false;
+                for (int i = start; i < end; i++) if (resolved[i - start] != null && !resolved[i - start].equals(names[i])) {
+                    names[i] = resolved[i - start]; changed = true;
+                }
+                if (changed) refresh.run();
+                resolveContentsTitles(end, names, refresh, dialog);
+            });
+        });
+    }
+    private AlertDialog translationDialog;
+    private AiClient.Request translationRequest;
+
+    private void openTranslation() {
+        if (!canNavigate() || translationDialog != null) return;
+        final Page expected = currentPage;
+        final int expectedPage = pageIndex, expectedY = web.getScrollY();
+        web.evaluateJavascript("""
+                (() => {
+                  const root = document.getElementById('epub-content');
+                  if (!root) return '';
+                  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                  const range = document.createRange();
+                  let result = '', node, count = 0;
+                  while (result.length < 1500 && count++ < 12000 && (node = walker.nextNode())) {
+                    const parent = node.parentElement;
+                    if (!parent || !node.data.trim() || parent.closest('style,script,template,[hidden],[aria-hidden=true]')
+                        || getComputedStyle(parent).visibility !== 'visible') continue;
+                    range.selectNodeContents(node);
+                    const pieces = range.getClientRects();
+                    for (const rect of pieces) {
+                      if (rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0
+                          && rect.left < innerWidth && rect.top < innerHeight) {
+                        result += (result ? '\\n' : '') + node.data.trim().slice(0, 1500 - result.length);
+                        break;
+                      }
+                    }
+                  }
+                  return result.slice(0, 1500).replace(/[\\uD800-\\uDBFF]$/, '');
+                })()
+                """, value -> {
+            if (isFinishing() || isDestroyed() || !canNavigate() || expected != currentPage
+                    || expectedPage != pageIndex || expectedY != web.getScrollY() || translationDialog != null) return;
+            String source = "";
+            try {
+                Object decoded = new org.json.JSONTokener(value == null ? "null" : value).nextValue();
+                if (decoded instanceof String) source = ((String) decoded).trim();
+            } catch (org.json.JSONException ignored) { }
+            if (source.isEmpty()) {
+                android.widget.Toast.makeText(this, "当前页没有可翻译的文字", android.widget.Toast.LENGTH_SHORT).show();
                 return;
             }
-            if (which == 6) { externalCssMenu(); return; }
-            if (which == 7) {
-                prefs.edit().putBoolean(ThemeResolver.KEY_FOLLOW, !follow).apply();
-                recomputeTheme();
-                themeStatus.setText(follow ? "跟随系统：关（当前：" + themeName() + "）"
-                        : "跟随系统：开（夜间系统主题 = 夜间；手动主题选择将关闭跟随）");
+            previewTranslation(source);
+        });
+    }
+
+    private void previewTranslation(String source) {
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("AI 对照翻译")
+                .setMessage("以下选段取自当前页所显示的段落。选择译入语言后，才会把这段文字发送到已配置的 AI 接口。\n\n" + source)
+                .setNegativeButton("取消", null)
+                .setNeutralButton("译为英文", (d, w) -> translateExcerpt(source, "English"))
+                .setPositiveButton("译为简体中文", (d, w) -> translateExcerpt(source, "简体中文"))
+                .create();
+        translationDialog = dialog;
+        dialog.setOnDismissListener(d -> { if (translationDialog == dialog) translationDialog = null; });
+        dialog.show();
+    }
+
+    private void translateExcerpt(String source, String language) {
+        AiClient.Settings settings = AiClient.snapshot(this);
+        if (!settings.ready()) {
+            ExtensionScreen.showAiApiDialog(this);
+            return;
+        }
+        AiClient.Request request = new AiClient.Request(settings);
+        translationRequest = request;
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("AI 对照翻译")
+                .setMessage("正在翻译…").setNegativeButton("关闭", null).create();
+        translationDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            request.cancel();
+            if (translationRequest == request) translationRequest = null;
+            if (translationDialog == dialog) translationDialog = null;
+        });
+        dialog.show();
+        new Thread(() -> {
+            String result = AiClient.translate(request, source, language);
+            runOnUiThread(() -> {
+                if (translationRequest != request || !dialog.isShowing() || isFinishing() || isDestroyed()) return;
+                dialog.setMessage(result == null || result.isBlank()
+                        ? "翻译请求失败，请检查网络或 AI 接口设置。" : source + "\n\n译文\n" + result);
+            });
+        }, "epub-translate").start();
+    }
+
+    private void chapterOutline() {
+        final WebView view = web;
+        final Page expected = currentPage;
+        final AlertDialog directory = contentsDialog;
+        final int spine = chapter;
+        if (view == null || !pageReady || turning || expected == null || directory == null) {
+            android.widget.Toast.makeText(this, "正文尚未就绪", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // Read only the rendered chapter, not scripts, CSS, or the entire archive.
+        view.evaluateJavascript("""
+                (() => {
+                  const root = document.getElementById('epub-content');
+                  if (!root) return '';
+                  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                  let text = '', last = null, node, visited = 0;
+                  while (text.length < 65536 && visited++ < 12000 && (node = walker.nextNode())) {
+                    const parent = node.parentElement;
+                    if (!parent || parent.closest('script,style,template,[hidden],[aria-hidden=true]')) continue;
+                    const block = parent.closest('p,li,blockquote,div,section,h1,h2,h3,h4,h5,h6,td,pre');
+                    if (block !== last && text.length) text += '\\n';
+                    last = block;
+                    text += node.data.slice(0, 65536 - text.length);
+                  }
+                  if (/[\\uD800-\\uDBFF]$/.test(text)) text = text.slice(0, -1);
+                  return text;
+                })()
+                """, value -> {
+            if (view != web || expected != currentPage || spine != chapter || !directory.isShowing()
+                    || isFinishing() || isDestroyed()) return;
+            final String text;
+            try {
+                Object decoded = new org.json.JSONTokener(value == null ? "null" : value).nextValue();
+                if (!(decoded instanceof String)) throw new org.json.JSONException("No chapter text result");
+                text = (String) decoded;
+            } catch (org.json.JSONException failure) {
+                android.widget.Toast.makeText(this, "无法读取本章正文", android.widget.Toast.LENGTH_SHORT).show();
                 return;
             }
-            save();
-            if (which == 0) font = Math.max(14, font - 2);
-            if (which == 1) font = Math.min(32, font + 2);
-            boolean manualTheme = which == 2;
-            if (manualTheme) theme = (theme + 1) % ThemePalette.PRESET_COUNT;
-            if (manualTheme) refreshPalette();
-            if (which == 3) {
-                bookCss = !bookCss;
-                prefs.edit().putBoolean("epubBookCss_" + id, bookCss).apply();
-                reloadCurrent(); // 用新样式重渲染当前章
+            java.util.List<String> excerpts = org.openleaf.reader.core.LocalChapterExcerpt.extract(titles[spine], text);
+            StringBuilder message = new StringBuilder(titles[spine]).append("\n\n");
+            if (excerpts.isEmpty()) message.append("本章没有可摘取的正文。");
+            else {
+                message.append("原文摘取 · 无需联网\n\n");
+                for (int i = 0; i < excerpts.size(); i++) {
+                    if (i > 0) message.append("\n\n");
+                    message.append(i + 1).append(". ").append(excerpts.get(i));
+                }
+            }
+            directory.dismiss();
+            new AlertDialog.Builder(this).setTitle("本章提纲").setMessage(message)
+                    .setNegativeButton("关闭", null)
+                    .setPositiveButton("跳到本章开头", (dialog, which) -> jumpToChapterStart(view, expected))
+                    .show();
+        });
+    }
+
+    private void jumpToChapterStart(WebView view, Page expected) {
+        if (view != web || expected != currentPage || !pageReady || turning) return;
+        pageTurnSerial++;
+        turning = true;
+        updateNavigation();
+        view.evaluateJavascript("window.__openleafReader.go(0)", value -> {
+            if (view != web || expected != currentPage) return;
+            turning = false;
+            if (!readPageMetrics(value)) { updateNavigation(); return; }
+            if (!paged) view.scrollTo(0, 0);
+            styleRestoredPage = null;
+            restoreConfirmed = true;
+            savedCfi = "";
+            updateNavigation();
+            save(true);
+            if (styleReloadPending) applyStyleWhenReady();
+        });
+    }
+
+    private void settings() { settings(false); }
+
+    private void settings(boolean expanded) {
+        if (styleDialog != null) return;
+        autoHandler.removeCallbacks(autoTurnTask);
+        LinearLayout panel = Ui.column(this);
+        Ui.pad(panel, 16);
+        LinearLayout size = Ui.row(this);
+        size.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView value = Ui.text(this, "", 16, Ui.color(this, UiTokens.Role.PRIMARY));
+        value.setGravity(android.view.Gravity.CENTER);
+        value.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        Button smaller = Ui.button(this, "−", () -> {}, "减小字号");
+        Button larger = Ui.button(this, "+", () -> {}, "增大字号");
+        Runnable refresh = () -> {
+            value.setText("字号 " + font);
+            smaller.setEnabled(font > 14);
+            larger.setEnabled(font < TypographyIntent.FONT_MAX);
+        };
+        smaller.setOnClickListener(v -> changeFont(-2, refresh));
+        larger.setOnClickListener(v -> changeFont(2, refresh));
+        refresh.run();
+        size.addView(smaller);
+        size.addView(value, Ui.weight());
+        size.addView(larger);
+        panel.addView(size);
+
+        Button pickTheme = Ui.button(this, "主题 · " + themeName(), () -> {}, "切换主题");
+        panel.addView(pickTheme);
+        Button eyeCare = Ui.button(this,
+                "护眼提醒 · " + EyeCareReminder.label(prefs.getInt("eyeCareMinutes", 0)), () -> {}, "护眼提醒");
+        eyeCare.setOnClickListener(v -> {
+            cycleEyeCare();
+            eyeCare.setText("护眼提醒 · " + EyeCareReminder.label(prefs.getInt("eyeCareMinutes", 0)));
+        });
+        panel.addView(eyeCare);
+        Button schemeEntry = Ui.button(this, "配色方案…", () -> {}, "配色方案");
+        schemeEntry.setOnClickListener(v -> openThemeSchemes());
+        panel.addView(schemeEntry);
+        LinearLayout advanced = Ui.column(this);
+        advanced.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        Button expand = Ui.button(this, expanded ? "高级排版 ▴" : "高级排版 ▾", () -> {}, "高级排版");
+        expand.setOnClickListener(v -> {
+            boolean open = advanced.getVisibility() == View.VISIBLE;
+            advanced.setVisibility(open ? View.GONE : View.VISIBLE);
+            expand.setText(open ? "高级排版 ▾" : "高级排版 ▴");
+        });
+        panel.addView(expand);
+        panel.addView(advanced);
+        android.widget.Switch css = styleSwitch("原书样式", bookCss);
+        css.setOnCheckedChangeListener((button, checked) -> {
+            bookCss = checked;
+            prefs.edit().putBoolean("epubBookCss_" + id, checked).apply();
+            requestStyleReload();
+        });
+        advanced.addView(css);
+        advanced.addView(Ui.micro(this, "保留书内背景、图文布局和字体；墨水屏模式仍优先使用纯黑白。"));
+        android.widget.Switch serif = styleSwitch("中文衬线字体回退", cjkSerif);
+        serif.setOnCheckedChangeListener((button, checked) -> {
+            cjkSerif = checked;
+            prefs.edit().putBoolean("epubCjkSerif_" + id, checked).apply();
+            requestStyleReload();
+        });
+        advanced.addView(serif);
+        advanced.addView(Ui.micro(this, "当前书籍：仿宋、宋体缺失时优先使用系统衬线字体，黑体标题保持原样。"));
+        android.widget.Switch original = styleSwitch("原书排版优先", originalLayout);
+        original.setOnCheckedChangeListener((button, checked) -> {
+            originalLayout = checked;
+            android.content.SharedPreferences.Editor edit = prefs.edit().putBoolean("epubOriginalLayout_" + id, checked);
+            if (checked) {
+                bookCss = true; cjkSerif = true;
+                edit.putBoolean("epubBookCss_" + id, true).putBoolean("epubCjkSerif_" + id, true)
+                        .putInt(layoutKey("line"), 1).putInt(layoutKey("paragraph"), 1);
+            }
+            edit.apply();
+            css.setChecked(bookCss); serif.setChecked(cjkSerif);
+            // Recreate labels so they reflect the neutral per-book line/paragraph choices immediately.
+            if (styleDialog != null) {
+                AlertDialog previousDialog = styleDialog;
+                styleDialog = null;
+                previousDialog.dismiss();
+                settings(true);
+            }
+            requestStyleReload();
+        });
+        advanced.addView(original);
+        advanced.addView(Ui.micro(this, "当前书籍：减少应用对宽度、图片高度与留白的覆盖；开启时恢复原书行距、段距并启用衬线回退。"));
+        android.widget.Switch volumeKeys = styleSwitch("音量键翻页", prefs.getBoolean(EPUB_VOLUME_KEYS, false));
+        volumeKeys.setOnCheckedChangeListener((button, checked) -> prefs.edit().putBoolean(EPUB_VOLUME_KEYS, checked).apply());
+        advanced.addView(volumeKeys);
+        android.widget.Switch keepAwake = styleSwitch("阅读时屏幕常亮", prefs.getBoolean("keep_screen_on", false));
+        keepAwake.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean("keep_screen_on", checked).apply();
+            if (checked) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+        advanced.addView(keepAwake);
+        android.widget.Switch follow = styleSwitch("跟随系统主题", prefs.getBoolean(ThemeResolver.KEY_FOLLOW, false));
+        follow.setOnCheckedChangeListener((button, checked) -> {
+            if (checked == prefs.getBoolean(ThemeResolver.KEY_FOLLOW, false)) return;
+            prefs.edit().putBoolean(ThemeResolver.KEY_FOLLOW, checked).apply();
+            theme = ThemeResolver.resolve(checked,
+                    getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK,
+                    prefs.getInt("theme", 0));
+            refreshPalette();
+            pickTheme.setText("主题 · " + themeName());
+            requestStyleReload();
+        });
+        advanced.addView(follow);
+        android.widget.Switch mono = styleSwitch("墨水屏模式（纯黑白、关动画）", einkMode);
+        mono.setOnCheckedChangeListener((button, checked) -> {
+            if (checked == einkMode) return;
+            einkMode = checked;
+            prefs.edit().putBoolean(EinkMode.KEY, checked).apply();
+            refreshPalette();
+            requestStyleReload();
+        });
+        advanced.addView(mono);
+        pickTheme.setOnClickListener(v -> {
+            theme = (theme + 1) % ThemePalette.PRESET_COUNT;
+            prefs.edit().putInt("theme", theme).putBoolean(ThemeResolver.KEY_FOLLOW, false).apply();
+            follow.setChecked(false);
+            refreshPalette();
+            pickTheme.setText("主题 · " + themeName());
+            requestStyleReload();
+        });
+        Button mode = Ui.button(this, pageModeLabel(), () -> {});
+        mode.setOnClickListener(v -> {
+            paged = !paged;
+            prefs.edit().putBoolean("epub_paged", paged).apply();
+            mode.setText(pageModeLabel());
+            requestStyleReload();
+        });
+        advanced.addView(mode);
+        Button lineControl = layoutControl("行距", "line", new String[]{"紧凑", "原样", "宽松"});
+        Button paraControl = layoutControl("段距", "paragraph", new String[]{"紧凑", "原样", "宽松"});
+        Button marginControl = layoutControl("左右页边距", "margin", new String[]{"窄", "标准", "宽"});
+        advanced.addView(lineControl);
+        advanced.addView(paraControl);
+        advanced.addView(marginControl);
+        advanced.addView(intentControl("字距", TypographyIntent.LETTER,
+                new String[]{"无", "极窄", "窄", "中", "宽"}));
+        Button alignControl = intentControl("对齐", TypographyIntent.ALIGN,
+                new String[]{"左", "两端", "居中", "右"});
+        Button indentControl = intentControl("首行缩进", TypographyIntent.INDENT_FIELD,
+                new String[]{"无", "1 字符", "2 字符"});
+        advanced.addView(alignControl);
+        advanced.addView(indentControl);
+        advanced.addView(intentControl("简繁", TypographyIntent.CONVERT,
+                new String[]{"原文", "简转繁", "繁转简"}));
+        advanced.addView(intentControl("排版预设", TypographyIntent.PRESET,
+                new String[]{"自定义", "紧凑", "标准", "宽松", "小说", "漫画"}));
+        advanced.addView(intentControl("自动翻页", TypographyIntent.AUTOTURN,
+                new String[]{"关闭", "4 秒", "8 秒", "15 秒", "30 秒", "60 秒"}));
+        if (originalLayout) {
+            lineControl.setEnabled(false);
+            paraControl.setEnabled(false);
+            marginControl.setEnabled(false);
+            alignControl.setEnabled(false);
+            indentControl.setEnabled(false);
+            advanced.addView(Ui.micro(this,
+                    "原书排版优先已开启：行距/段距/页边距/对齐/缩进由原书样式决定。"));
+        }
+        advanced.addView(Ui.button(this, "☀ 阅读亮度…", () -> { styleDialog.dismiss(); ReaderBrightness.showDialog(this); }));
+        advanced.addView(Ui.button(this, "全局正文字体…", () -> {
+            styleDialog.dismiss();
+            ReaderSettingsUi.showTypography(this, this::syncSharedTypography);
+        }));
+        advanced.addView(Ui.button(this, "外部样式…", () -> { styleDialog.dismiss(); externalCssMenu(); }));
+        advanced.addView(Ui.button(this, "纯文字模式", () -> { styleDialog.dismiss(); plain(); }));
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(panel);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("排版").setView(scroll)
+                .setPositiveButton("完成", null).create();
+        styleDialog = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (styleDialog == dialog) styleDialog = null;
+            scheduleAutoTurn();
+        });
+        dialog.show();
+        dialog.getWindow().setGravity(android.view.Gravity.BOTTOM);
+        dialog.getWindow().setDimAmount(.12f);
+    }
+
+    private android.widget.Switch styleSwitch(String title, boolean checked) {
+        android.widget.Switch control = new android.widget.Switch(this);
+        control.setText(title);
+        control.setMinHeight(Ui.dp(this, 48));
+        control.setChecked(checked);
+        return control;
+    }
+
+    private String pageModeLabel() { return paged ? "翻页：左右分页" : "翻页：上下滚动"; }
+
+    private void changeFont(int delta, Runnable refresh) {
+        int next = Math.max(TypographyIntent.FONT_MIN, Math.min(TypographyIntent.FONT_MAX, font + delta));
+        if (next == font) return;
+        updateTypography(TypographyIntent.FONT, next, refresh);
+    }
+
+    private boolean atStyleAnchor() {
+        return pageReady && web != null && currentPage != null && currentPage == styleRestoredPage
+                && web.getScrollX() == styleRestoredX && web.getScrollY() == styleRestoredY && !styleAnchor.isEmpty();
+    }
+
+    private String layoutKey(String key) { return "epub_layout_" + key + "_" + id; }
+    private int layoutChoice(String key) {
+        // Existing global choices remain the default until this book is customized.
+        return Math.max(0, Math.min(2, prefs.getInt(layoutKey(key), prefs.getInt("epub_layout_" + key, 1))));
+    }
+
+    /** The persisted shared intent, without this book's layout exception. Use for writes. */
+    private TypographyIntent plainTypography() {
+        return TypographyIntent.load(new PrefsIntStore(prefs, prefs.edit()));
+    }
+
+    /** Render view: shared intent plus this book's legacy tier exception. Never persisted. */
+    private TypographyIntent currentTypography() {
+        TypographyIntent intent = plainTypography();
+        font = intent.fontSize();
+        if (prefs.contains(layoutKey("line"))) {
+            intent.set(TypographyIntent.LINE, epubTierToShared(layoutChoice("line")));
+        }
+        if (prefs.contains(layoutKey("paragraph"))) {
+            intent.set(TypographyIntent.PARA, epubTierToShared(layoutChoice("paragraph")));
+        }
+        if (prefs.contains(layoutKey("margin"))) {
+            intent.set(TypographyIntent.MARGIN, epubTierToShared(layoutChoice("margin")));
+        }
+        return intent;
+    }
+
+    private static int epubTierToShared(int tier) { return tier <= 0 ? 0 : tier == 1 ? 2 : 4; }
+
+    /** Writes one shared tier and refreshes through the existing CFI-preserving reload path. */
+    private void updateTypography(int field, int value, Runnable afterWrite) {
+        TypographyIntent intent = plainTypography();
+        if (field == TypographyIntent.PRESET) intent.applyPreset(value);
+        else intent.set(field, value);
+        intent.writeTo(new PrefsIntStore(prefs, prefs.edit()));
+        font = intent.fontSize();
+        if (field == TypographyIntent.AUTOTURN) {
+            autoTurnIndex = intent.autoTurnIndex();
+            scheduleAutoTurn();
+        }
+        if (afterWrite != null) afterWrite.run();
+        requestStyleReload();
+    }
+
+    /** Apply global changes once; this book's layout exceptions are already merged by currentTypography(). */
+    private void syncSharedTypography() {
+        TypographyIntent next = currentTypography();
+        if (autoTurnIndex != next.autoTurnIndex()) {
+            autoTurnIndex = next.autoTurnIndex();
+            if (readerResumed) scheduleAutoTurn();
+        }
+        if (renderedTypography == null || !pageReady || turning || styleReloading) return;
+        for (int field = TypographyIntent.FONT; field <= TypographyIntent.CONVERT; field++) {
+            if (renderedTypography.get(field) != next.get(field)) {
+                requestStyleReload();
                 return;
             }
-            SharedPreferences.Editor editor = prefs.edit().putInt("theme", theme).putInt("fontSize", font);
-            if (manualTheme) editor.putBoolean(ThemeResolver.KEY_FOLLOW, false); // 手动切换自动关跟随
-            editor.apply();
-            reloadCurrent();
-        }).show();
+        }
+    }
+
+    private void scheduleAutoTurn() {
+        autoHandler.removeCallbacks(autoTurnTask);
+        if (autoTurnIndex > 0 && readerResumed && !isDestroyed()) {
+            autoHandler.postDelayed(autoTurnTask, TypographyIntent.AUTO_TURN_MS[autoTurnIndex]);
+        }
+    }
+
+    private void autoTurnStep() {
+        if (!pageReady || pageError != null || web == null) return;
+        if (paged) { turnPage(1); return; }
+        if (!web.canScrollVertically(1)) turnPage(1);
+        else web.scrollBy(0, Math.max(1, web.getHeight() - 40));
+    }
+
+    /** Converts text nodes only: style/script bodies and every data-cfi attribute stay untouched. */
+    private static void convertTextNodes(org.jsoup.nodes.Node node, int mode) {
+        for (org.jsoup.nodes.Node child : node.childNodes()) {
+            if (child instanceof org.jsoup.nodes.Element) {
+                String tag = ((org.jsoup.nodes.Element) child).normalName();
+                if (tag.equals("style") || tag.equals("script")) continue;
+            }
+            if (child instanceof org.jsoup.nodes.TextNode) {
+                org.jsoup.nodes.TextNode text = (org.jsoup.nodes.TextNode) child;
+                text.text(ChineseConverter.convert(text.getWholeText(), mode));
+            } else {
+                convertTextNodes(child, mode);
+            }
+        }
+    }
+
+    /** Search runs against the original book text, so map the typed query back to that script. */
+    private String searchNeedle(String typed) {
+        int convert = currentTypography().convert();
+        if (convert == TypographyIntent.CONVERT_S2T) {
+            return ChineseConverter.convert(typed, ReaderStyle.CONVERT_T2S);
+        }
+        if (convert == TypographyIntent.CONVERT_T2S) {
+            return ChineseConverter.convert(typed, ReaderStyle.CONVERT_S2T);
+        }
+        return typed;
+    }
+
+    private Button layoutControl(String title, String key, String[] labels) {
+        Button control = Ui.button(this, title + "：" + labels[layoutChoice(key)], () -> {}, title);
+        control.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, layoutChoice(key), (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which == layoutChoice(key)) return;
+                    prefs.edit().putInt(layoutKey(key), which).apply();
+                    control.setText(title + "：" + labels[which]);
+                    requestStyleReload();
+                }).setNegativeButton("取消", null).show());
+        return control;
+    }
+
+    private Button intentControl(String title, final int field, String[] labels) {
+        final Button control = Ui.button(this,
+                title + "：" + labels[currentTypography().get(field)], () -> {}, title);
+        control.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, currentTypography().get(field), (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which == currentTypography().get(field)) return;
+                    updateTypography(field, which, () -> control.setText(title + "：" + labels[which]));
+                }).setNegativeButton("取消", null).show());
+        return control;
+    }
+
+    private void requestStyleReload() {
+        styleReloadPending = true;
+        applyStyleWhenReady();
+    }
+
+    private void applyStyleWhenReady() {
+        if (!pageReady || turning || styleReloading || web == null) return;
+        styleReloadPending = false;
+        styleReloading = true;
+        turning = true;
+        updateNavigation();
+        Page expected = currentPage;
+        java.util.function.Consumer<String> reflow = anchor -> {
+            if (expected != currentPage || web == null) return;
+            styleAnchor = anchor == null ? "" : anchor;
+            savedCfi = styleAnchor;
+            load(chapter, web.getScrollY());
+        };
+        if (atStyleAnchor()) reflow.accept(styleAnchor); else captureCfi(reflow);
+    }
+
+    // ---------- 方案 A：护眼提醒（前台计时）与命名配色方案 ----------
+    private String eyeCareToday() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new java.util.Date());
+    }
+
+    private void startEyeCare() {
+        int threshold = EyeCareReminder.clampThreshold(prefs.getInt("eyeCareMinutes", 0));
+        if (threshold == 0) return;
+        String today = eyeCareToday();
+        String storedDay = prefs.getString("eyeCareDate", "");
+        // eyeCareDate 记统计日（跨日归零），eyeCareRemindedDate 记「今天已提醒」；
+        // 两个语义必须分开，否则首日永远不弹或每 tick 都误清零。
+        if (!today.equals(storedDay)) {
+            prefs.edit().putLong("eyeCareActiveMs", 0L).putString("eyeCareDate", today).apply();
+        }
+        eyeCareLastTickMs = System.currentTimeMillis();
+        statusHandler.removeCallbacks(eyeCareTick);
+        statusHandler.postDelayed(eyeCareTick, EyeCareReminder.TICK_MS);
+    }
+
+    private void stopEyeCare() {
+        statusHandler.removeCallbacks(eyeCareTick);
+        if (eyeCareLastTickMs > 0) {
+            long active = EyeCareReminder.accumulate(prefs.getLong("eyeCareActiveMs", 0L),
+                    System.currentTimeMillis() - eyeCareLastTickMs);
+            prefs.edit().putLong("eyeCareActiveMs", active).apply();
+            eyeCareLastTickMs = 0L;
+        }
+        if (eyeCareDialog != null) {
+            try { eyeCareDialog.dismiss(); } catch (Exception ignored) { }
+            eyeCareDialog = null;
+        }
+    }
+
+    private void tickEyeCare() {
+        if (!eyeCareResumed || isFinishing() || isDestroyed()) return;
+        int threshold = EyeCareReminder.clampThreshold(prefs.getInt("eyeCareMinutes", 0));
+        if (threshold == 0) return;
+        long now = System.currentTimeMillis();
+        String today = eyeCareToday();
+        String storedDay = prefs.getString("eyeCareDate", "");
+        if (!today.equals(storedDay)) {
+            eyeCareLastTickMs = now;
+            prefs.edit().putLong("eyeCareActiveMs", 0L).putString("eyeCareDate", today).apply();
+            statusHandler.postDelayed(eyeCareTick, EyeCareReminder.TICK_MS);
+            return;
+        }
+        long delta = now - eyeCareLastTickMs;
+        eyeCareLastTickMs = now;
+        long active = EyeCareReminder.accumulate(prefs.getLong("eyeCareActiveMs", 0L), delta);
+        prefs.edit().putLong("eyeCareActiveMs", active).apply();
+        String reminded = prefs.getString("eyeCareRemindedDate", "");
+        if (EyeCareReminder.shouldRemind(active, threshold, reminded, today)) {
+            if (eyeCareDialog != null && eyeCareDialog.isShowing()) return;
+            eyeCareDialog = new AlertDialog.Builder(this)
+                    .setTitle("休息一下")
+                    .setMessage("已连续阅读 " + EyeCareReminder.minutesLabel(active) + "，建议远眺或起身活动片刻。")
+                    .setPositiveButton("继续阅读", (dialog, which) -> {
+                        prefs.edit().putString("eyeCareRemindedDate", today).apply();
+                        eyeCareDialog = null;
+                    })
+                    .setOnCancelListener(dialog -> eyeCareDialog = null)
+                    .create();
+            eyeCareDialog.show();
+        }
+        statusHandler.postDelayed(eyeCareTick, EyeCareReminder.TICK_MS);
+    }
+
+    private void cycleEyeCare() {
+        int current = EyeCareReminder.clampThreshold(prefs.getInt("eyeCareMinutes", 0));
+        int next = 0;
+        int[] options = EyeCareReminder.THRESHOLDS;
+        for (int i = 0; i < options.length; i++) {
+            if (options[i] == current) { next = options[(i + 1) % options.length]; break; }
+        }
+        stopEyeCare();
+        // 改阈值即重新计时，避免旧累计在重新开启时立刻弹窗。
+        prefs.edit().putLong("eyeCareActiveMs", 0L).putInt("eyeCareMinutes", next).apply();
+        if (next > 0 && eyeCareResumed) startEyeCare();
+        android.widget.Toast.makeText(this, "护眼提醒：" + EyeCareReminder.label(next), android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private int[] schemeValues() {
+        TypographyIntent intent = plainTypography();
+        int[] values = new int[ThemeSchemeStore.VALUE_COUNT];
+        for (int i = 0; i < values.length; i++) values[i] = intent.get(i);
+        return values;
+    }
+
+    private void openThemeSchemes() {
+        String raw = prefs.getString(ThemeSchemeStore.KEY, "");
+        java.util.List<ThemeSchemeStore.Scheme> schemes = ThemeSchemeStore.decode(raw);
+        int size = schemes.size();
+        String[] options = new String[size + 2];
+        for (int i = 0; i < size; i++) options[i] = schemes.get(i).name;
+        options[size] = "保存当前配色为方案…";
+        options[size + 1] = "删除方案…";
+        new AlertDialog.Builder(this).setTitle("配色方案（最多 " + ThemeSchemeStore.MAX_SCHEMES + " 条）")
+                .setItems(options, (dialog, which) -> {
+                    if (which < size) applyThemeScheme(schemes.get(which));
+                    else if (which == size) promptSaveScheme(raw);
+                    else promptDeleteScheme(schemes);
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void promptSaveScheme(String raw) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setHint("例如：夜间宽松");
+        new AlertDialog.Builder(this).setTitle("保存配色方案").setView(input)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    ThemeSchemeStore.Scheme scheme = ThemeSchemeStore.create(input.getText().toString(),
+                            schemeValues(), theme, prefs.getInt("custom_bg_color", 0), prefs.getInt("custom_ink_color", 0));
+                    if (scheme == null) {
+                        android.widget.Toast.makeText(this, "方案名称不能为空", android.widget.Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    boolean existed = ThemeSchemeStore.find(raw, scheme.name) != null;
+                    if (!existed && ThemeSchemeStore.decode(raw).size() >= ThemeSchemeStore.MAX_SCHEMES) {
+                        android.widget.Toast.makeText(this, "最多保存 " + ThemeSchemeStore.MAX_SCHEMES + " 条方案",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    java.util.List<ThemeSchemeStore.Scheme> updated = ThemeSchemeStore.upsert(raw, scheme);
+                    prefs.edit().putString(ThemeSchemeStore.KEY, ThemeSchemeStore.encode(updated)).apply();
+                    android.widget.Toast.makeText(this, "已保存：" + scheme.name, android.widget.Toast.LENGTH_SHORT).show();
+                    openThemeSchemes();
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void promptDeleteScheme(java.util.List<ThemeSchemeStore.Scheme> schemes) {
+        if (schemes.isEmpty()) {
+            android.widget.Toast.makeText(this, "还没有保存过方案", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] names = new String[schemes.size()];
+        for (int i = 0; i < names.length; i++) names[i] = schemes.get(i).name;
+        new AlertDialog.Builder(this).setTitle("删除配色方案").setItems(names, (dialog, which) -> {
+            String raw = prefs.getString(ThemeSchemeStore.KEY, "");
+            java.util.List<ThemeSchemeStore.Scheme> left = ThemeSchemeStore.remove(raw, names[which]);
+            prefs.edit().putString(ThemeSchemeStore.KEY, ThemeSchemeStore.encode(left)).apply();
+            android.widget.Toast.makeText(this, "已删除：" + names[which], android.widget.Toast.LENGTH_SHORT).show();
+            openThemeSchemes();
+        }).setNegativeButton("取消", null).show();
+    }
+
+    /** 应用方案：写入共享意图（含 EPUB 三档镜像）→ 复用 CFI 保持的重排通道。按书例外仍在 currentTypography 中优先。 */
+    private void applyThemeScheme(ThemeSchemeStore.Scheme scheme) {
+        save();
+        PrefsIntStore store = new PrefsIntStore(prefs, prefs.edit());
+        TypographyIntent intent = TypographyIntent.load(store);
+        for (int i = 0; i < ThemeSchemeStore.VALUE_COUNT; i++) intent.set(i, scheme.values[i]);
+        intent.writeTo(store);
+        SharedPreferences.Editor editor = prefs.edit();
+        if (scheme.bg == 0) editor.remove("custom_bg_color"); else editor.putInt("custom_bg_color", scheme.bg);
+        if (scheme.ink == 0) editor.remove("custom_ink_color"); else editor.putInt("custom_ink_color", scheme.ink);
+        theme = ThemePalette.clamp(scheme.theme);
+        editor.putInt("theme", theme).putBoolean(ThemeResolver.KEY_FOLLOW, false).apply();
+        font = intent.fontSize();
+        autoTurnIndex = intent.autoTurnIndex();
+        refreshPalette();
+        requestStyleReload();
+        scheduleAutoTurn();
+        android.widget.Toast.makeText(this, "已应用：" + scheme.name, android.widget.Toast.LENGTH_SHORT).show();
     }
 
     private String themeName() { return ThemePalette.presetName(theme); }
@@ -662,18 +2199,456 @@ public final class EpubActivity extends Activity {
         }).setNegativeButton("关闭", null).show();
     }
 
+    private static final int REQ_EXPORT_BOOKMARKS = 4107;
+    private String pendingBookmarkMarkdown;
+
+    private void startBookmarkExport(java.util.List<String> labels) {
+        String bookTitle = getIntent().getStringExtra("title");
+        pendingBookmarkMarkdown = org.openleaf.reader.core.BookmarkMarkdownExport.format(bookTitle, "EPUB", labels);
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/markdown")
+                .putExtra(Intent.EXTRA_TITLE, org.openleaf.reader.core.BookmarkMarkdownExport.suggestedFileName(bookTitle));
+        startActivityForResult(intent, REQ_EXPORT_BOOKMARKS);
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQ_EXPORT_BOOKMARKS) {
+            String markdown = pendingBookmarkMarkdown;
+            pendingBookmarkMarkdown = null;
+            if (result != RESULT_OK || data == null || data.getData() == null || markdown == null) return;
+            android.net.Uri target = data.getData();
+            worker.execute(() -> {
+                try (java.io.OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                    if (out == null) throw new java.io.IOException("无法打开保存目标");
+                    out.write(markdown.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    runOnUiThread(() -> bookmarkMessage("书签已导出为 Markdown"));
+                } catch (Exception failure) {
+                    runOnUiThread(() -> bookmarkMessage("导出失败：" + failure.getMessage()));
+                }
+            });
+            return;
+        }
         if (ExternalCssStore.handleResult(this, request, result, data)) {
             if (cssStatus != null) cssStatus.setText(ExternalCssStore.lastStatus());
             reloadCurrent(); // 导入后立即重渲染（§12 后续动作）
         }
     }
     private void searchText() {
-        save();
-        Intent intent = new Intent(this, ReaderActivity.class).putExtras(getIntent())
-                .putExtra("epubTargetSpine", chapter).putExtra("startBookSearch", true);
-        startActivity(intent);
+        if (titles == null || !pageReady || bookSearchDialog != null) return;
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 20);
+        panel.setPadding(pad, 0, pad, 0);
+
+        android.widget.EditText query = new android.widget.EditText(this);
+        query.setTag("epub-search-query");
+        query.setSingleLine(true);
+        query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
+        query.setHint("输入正文关键词");
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        panel.addView(query, new LinearLayout.LayoutParams(-1, -2));
+
+        // 与纯文字版一致的四模式 + 大小写 + 范围，共用 BookSearch 常量。
+        String[] modes = {"字面", "正则", "全词", "附近词"};
+        android.widget.Spinner mode = new android.widget.Spinner(this);
+        mode.setTag("epub-search-mode");
+        mode.setAdapter(new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, modes));
+        android.widget.CheckBox caseBox = new android.widget.CheckBox(this);
+        caseBox.setTag("epub-search-case");
+        caseBox.setText("区分大小写");
+        android.widget.CheckBox chapterBox = new android.widget.CheckBox(this);
+        chapterBox.setTag("epub-search-scope");
+        chapterBox.setText("只查当前章");
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.addView(mode, new LinearLayout.LayoutParams(0, -2, 1f));
+        controls.addView(caseBox, new LinearLayout.LayoutParams(-2, -2));
+        controls.addView(chapterBox, new LinearLayout.LayoutParams(-2, -2));
+        panel.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView status = new TextView(this);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        status.setText("只查找此书的文字，不联网");
+        panel.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setTag("epub-search-results");
+        panel.addView(list, new LinearLayout.LayoutParams(-1,
+                Ui.dp(this, Math.min(300, Math.max(100, getResources().getConfiguration().screenHeightDp / 3))), 1));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("全书搜索").setView(panel)
+                .setPositiveButton("搜索", null).setNegativeButton("关闭", null).create();
+        bookSearchDialog = dialog;
+        Thread[] running = {null};
+        dialog.setOnDismissListener(d -> {
+            if (running[0] != null) running[0].interrupt();
+            if (bookSearchDialog == dialog) {
+                bookSearchDialog = null;
+                scheduleAutoTurn();
+            }
+        });
+        dialog.show();
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        android.widget.Button submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        submit.setOnClickListener(v -> {
+            final String needle = searchNeedle(query.getText().toString());
+            if (needle.isEmpty()) { query.setError("请输入正文关键词"); return; }
+            final int searchMode = mode.getSelectedItemPosition();
+            final boolean matchCase = caseBox.isChecked();
+            final int scope = chapterBox.isChecked() ? chapter : -1;
+            final int nearWindow = org.openleaf.reader.core.BookSearch.DEFAULT_NEAR_WINDOW;
+            list.setAdapter(null);
+            list.setOnItemClickListener(null);
+            submit.setEnabled(false);
+            query.setEnabled(false);
+            ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(query.getWindowToken(), 0);
+            status.setText(currentTypography().convert() == TypographyIntent.CONVERT_OFF
+                    ? "正在查找…" : "正文已做简繁转换，关键词已按原文处理");
+            String[] chapterTitles = titles;
+            running[0] = new Thread(() -> {
+                java.util.ArrayList<EpubSearch.Hit> hits = new java.util.ArrayList<>();
+                boolean[] truncated = new boolean[1];
+                int skipped = 0, index = 0;
+                int first = scope < 0 ? 0 : scope;
+                int last = scope < 0 ? chapterTitles.length : Math.min(scope + 1, chapterTitles.length);
+                for (index = first; index < last && hits.size() < SEARCH_LIMIT; index++) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    try {
+                        String html;
+                        synchronized (archiveLock) {
+                            if (closed || archive == null || Thread.currentThread().isInterrupted()) return;
+                            html = archive.html(index, false);
+                        }
+                        // 8 MiB 是单章防护，不再累计截断全书；超大单章跳过并计数。
+                        if (html.length() > EpubSearch.MAX_HTML_CHARS) { skipped++; continue; }
+                        truncated[0] |= EpubSearch.collect(html, index, needle, matchCase, searchMode, nearWindow,
+                                SEARCH_LIMIT - hits.size(), () -> Thread.currentThread().isInterrupted(), hits);
+                    } catch (Exception cannotReadChapter) { skipped++; }
+                }
+                int unread = skipped;
+                runOnUiThread(() -> {
+                    if (bookSearchDialog != dialog || !dialog.isShowing() || isDestroyed()) return;
+                    query.setEnabled(true);
+                    submit.setEnabled(true);
+                    searchHits = hits;
+                    activeSearchHit = -1;
+                    searchTruncated = truncated[0];
+                    String countLabel = org.openleaf.reader.core.BookSearch.formatHitCount(hits.size(), searchTruncated);
+                    status.setText((hits.isEmpty() ? "未找到匹配文字" : "找到 " + countLabel + " 处匹配")
+                            + (unread > 0 ? " · " + unread + " 章未能读取" : ""));
+                    java.util.ArrayList<String> rows = new java.util.ArrayList<>();
+                    for (int i = 0; i < hits.size(); i++) {
+                        EpubSearch.Hit hit = hits.get(i);
+                        rows.add("第 " + (i + 1) + " / " + countLabel + " 处 · "
+                                + chapterTitles[hit.chapter()] + "\n" + hit.snippet());
+                    }
+                    list.setAdapter(new android.widget.ArrayAdapter<>(this,
+                            android.R.layout.simple_list_item_1, rows));
+                    list.setOnItemClickListener((parent, row, position, id) -> {
+                        activeSearchHit = position;
+                        dialog.dismiss();
+                        jumpToSearchHit(position);
+                    });
+                });
+            }, "epub-local-search");
+            running[0].start();
+        });
+        query.setOnEditorActionListener((v, action, event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            if (submit.isEnabled()) submit.performClick();
+            return true;
+        });
+    }
+
+    /** 跳到指定命中：关闭对话框后加载对应章节与 CFI，高亮在页面恢复完成后注入。 */
+    private void jumpToSearchHit(int position) {
+        if (position < 0 || position >= searchHits.size()) return;
+        EpubSearch.Hit hit = searchHits.get(position);
+        String anchor = org.openleaf.reader.core.EpubCfi.create(
+                hit.chapter(), parsePath(hit.path()), hit.offset());
+        load(hit.chapter(), 0, anchor);
+    }
+
+    /** 在结果间循环移动，复用与列表点击相同的跳转路径。 */
+    private void moveSearchHit(int delta) {
+        if (searchHits.isEmpty()) return;
+        int next = activeSearchHit < 0 ? 0 : (activeSearchHit + delta + searchHits.size()) % searchHits.size();
+        activeSearchHit = next;
+        jumpToSearchHit(next);
+        android.widget.Toast.makeText(this,
+                "第 " + (next + 1) + " / " + org.openleaf.reader.core.BookSearch.formatHitCount(
+                        searchHits.size(), searchTruncated) + " 处", android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    /** 页面 CFI 恢复完成后注入命中高亮；不改动 DOM 锚点时优先 CSS Highlight。 */
+    private void applySearchHighlight() {
+        if (web == null || activeSearchHit < 0 || activeSearchHit >= searchHits.size()) return;
+        EpubSearch.Hit hit = searchHits.get(activeSearchHit);
+        int length = Math.max(1, hit.end() - hit.start());
+        String path = hit.path() == null ? "" : hit.path();
+        final String js = "window.__openleafReader ? window.__openleafReader.highlight("
+                + org.json.JSONObject.quote(path) + "," + hit.offset() + "," + length + ") : 0";
+        web.evaluateJavascript(js, ignored -> { });
+    }
+
+    /** 选区快照：结构路径、文本内偏移、长度、原文。JS 侧返回，JSON 解析失败即视为无选区。 */
+    private static final class SelectionSnapshot {
+        final String path;
+        final int offset, length;
+        final String quote;
+        SelectionSnapshot(String path, int offset, int length, String quote) {
+            this.path = path; this.offset = offset; this.length = length;
+            this.quote = quote == null ? "" : quote;
+        }
+    }
+
+    private void annotateSelection(boolean withNote, String forcedStyle, ActionMode mode) {
+        if (web == null || !pageReady || isFinishing() || isDestroyed()) {
+            if (mode != null) mode.finish();
+            return;
+        }
+        final Page expected = currentPage;
+        final int spine = chapter;
+        web.evaluateJavascript("window.__openleafReader ? window.__openleafReader.selectionInfo() : null", value -> {
+            if (mode != null) mode.finish();
+            if (expected != currentPage || spine != chapter || web == null || isFinishing() || isDestroyed()) return;
+            SelectionSnapshot snap = parseSelectionSnapshot(value);
+            if (snap == null || snap.length <= 0) {
+                android.widget.Toast.makeText(this, "请先按住文字拖选要标注的内容", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int[] path = parsePath(snap.path);
+            if (path.length == 0) {
+                android.widget.Toast.makeText(this, "所选内容没有可用的定位锚点", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String cfi = org.openleaf.reader.core.EpubCfi.create(spine, path, snap.offset);
+            final AnnotationStore.Anchor anchor = new AnnotationStore.Anchor(
+                    spine, snap.offset, snap.offset + snap.length, spine, -1, snap.quote, cfi);
+            int defaultColor = prefs.getInt("annotColor", AnnotationStore.COLORS[0]);
+            String defaultStyle = forcedStyle != null ? forcedStyle
+                    : prefs.getString("annotStyle", AnnotationStore.STYLE_HIGHLIGHT);
+            if (!withNote) {
+                prefs.edit().putString("annotStyle", defaultStyle).apply();
+                boolean saved = annotations.insert(id, anchor, AnnotationStore.TYPE_HIGHLIGHT,
+                        defaultColor, "", defaultStyle) != null;
+                android.widget.Toast.makeText(this, saved
+                        ? (AnnotationStore.STYLE_UNDERLINE.equals(defaultStyle) ? "已添加划线" : "已添加高亮")
+                        : "标注保存失败", android.widget.Toast.LENGTH_SHORT).show();
+                if (saved) renderAnnotations();
+                return;
+            }
+            showAnnotationEditor(anchor, defaultColor, defaultStyle);
+        });
+    }
+
+    private static SelectionSnapshot parseSelectionSnapshot(String value) {
+        if (value == null || value.equals("null") || value.isEmpty()) return null;
+        try {
+            org.json.JSONObject obj = new org.json.JSONObject(value);
+            String path = obj.optString("path", "");
+            if (path.isEmpty()) return null;
+            int offset = Math.max(0, obj.optInt("offset", -1));
+            int length = Math.max(0, obj.optInt("length", -1));
+            if (offset < 0 || length <= 0) return null;
+            return new SelectionSnapshot(path, offset, length, obj.optString("quote", ""));
+        } catch (org.json.JSONException invalid) { return null; }
+    }
+
+    /** 与 TXT 侧同款「划线与批注」弹窗：摘录 + 样式 + 5 色 + 笔记。 */
+    private void showAnnotationEditor(AnnotationStore.Anchor anchor, int defaultColor, String defaultStyle) {
+        final int[] pickedColor = { defaultColor };
+        final String[] pickedStyle = { defaultStyle };
+        LinearLayout panel = Ui.column(this);
+        int pad = Ui.dp(this, 18);
+        panel.setPadding(pad, Ui.dp(this, 12), pad, Ui.dp(this, 8));
+        LinearLayout quoteCard = Ui.row(this);
+        quoteCard.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        quoteCard.setBackground(Ui.shape(Ui.color(this, UiTokens.Role.SURFACE), 10, this));
+        View accentBar = new View(this);
+        accentBar.setBackgroundColor(pickedColor[0]);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(Ui.dp(this, 3), -1);
+        barLp.rightMargin = Ui.dp(this, 10);
+        quoteCard.addView(accentBar, barLp);
+        TextView quoteView = Ui.text(this, anchor.quote, 13, Ui.color(this, UiTokens.Role.SECONDARY));
+        quoteView.setMaxLines(4); quoteView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        quoteCard.addView(quoteView, Ui.weight());
+        panel.addView(quoteCard);
+        Ui.gap(panel, 12);
+        LinearLayout styleRow = Ui.row(this);
+        styleRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        Button hlBtn = Ui.button(this, "高亮", () -> { });
+        Button ulBtn = Ui.button(this, "划线", () -> { });
+        Runnable syncStyle = () -> {
+            boolean isUl = AnnotationStore.STYLE_UNDERLINE.equals(pickedStyle[0]);
+            hlBtn.setAlpha(isUl ? 0.55f : 1.0f);
+            ulBtn.setAlpha(isUl ? 1.0f : 0.55f);
+        };
+        hlBtn.setOnClickListener(v -> { pickedStyle[0] = AnnotationStore.STYLE_HIGHLIGHT; syncStyle.run(); });
+        ulBtn.setOnClickListener(v -> { pickedStyle[0] = AnnotationStore.STYLE_UNDERLINE; syncStyle.run(); });
+        syncStyle.run();
+        LinearLayout.LayoutParams hlLp = new LinearLayout.LayoutParams(0, -2, 1);
+        hlLp.rightMargin = Ui.dp(this, 8);
+        styleRow.addView(hlBtn, hlLp);
+        styleRow.addView(ulBtn, new LinearLayout.LayoutParams(0, -2, 1));
+        panel.addView(styleRow);
+        Ui.gap(panel, 12);
+        LinearLayout colorRow = Ui.row(this);
+        colorRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        colorRow.addView(Ui.micro(this, "颜色"), new LinearLayout.LayoutParams(-2, -2));
+        View[] dots = new View[AnnotationStore.COLORS.length];
+        Runnable syncColors = () -> {
+            accentBar.setBackgroundColor(pickedColor[0]);
+            for (int i = 0; i < AnnotationStore.COLORS.length; i++) {
+                android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+                gd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                gd.setColor(AnnotationStore.COLORS[i]);
+                if (AnnotationStore.COLORS[i] == pickedColor[0])
+                    gd.setStroke(Ui.dp(this, 2), Ui.color(this, UiTokens.Role.PRIMARY));
+                dots[i].setBackground(gd);
+            }
+        };
+        for (int i = 0; i < AnnotationStore.COLORS.length; i++) {
+            final int c = AnnotationStore.COLORS[i];
+            View dot = new View(this);
+            int sz = Ui.dp(this, 26);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(sz, sz);
+            dlp.leftMargin = Ui.dp(this, 10);
+            dot.setOnClickListener(v -> { pickedColor[0] = c; syncColors.run(); });
+            dots[i] = dot; colorRow.addView(dot, dlp);
+        }
+        syncColors.run();
+        panel.addView(colorRow);
+        Ui.gap(panel, 12);
+        android.widget.EditText note = new android.widget.EditText(this);
+        note.setHint("写下你的想法或批注（可留空）");
+        note.setMinLines(2); note.setMaxLines(5);
+        note.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        panel.addView(note);
+        new AlertDialog.Builder(this).setTitle("划线与批注").setView(panel)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (d, w) -> {
+                    prefs.edit().putInt("annotColor", pickedColor[0])
+                            .putString("annotStyle", pickedStyle[0]).apply();
+                    boolean saved = annotations.insert(id, anchor, AnnotationStore.TYPE_HIGHLIGHT,
+                            pickedColor[0], note.getText().toString().trim(), pickedStyle[0]) != null;
+                    android.widget.Toast.makeText(this, saved ? "已保存划线与批注" : "标注保存失败",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    if (saved) renderAnnotations();
+                }).show();
+    }
+
+    /** 把本章 EPUB 持久标注渲染到页面；与搜索命中高亮互不干扰（CSS Highlight 命名独立）。 */
+    private void renderAnnotations() {
+        if (web == null || !pageReady) return;
+        java.util.List<AnnotationStore.Record> records = annotations.list(id, AnnotationStore.SORT_CHAPTER, -1);
+        org.json.JSONArray items = new org.json.JSONArray();
+        for (AnnotationStore.Record r : records) {
+            AnnotationStore.Anchor a = r.anchor;
+            if (!a.hasEpubCfi() || a.chapter != chapter) continue;
+            org.openleaf.reader.core.EpubCfi.Location loc =
+                    org.openleaf.reader.core.EpubCfi.parse(a.cfiPath);
+            if (loc == null || loc.spineIndex != chapter || loc.path.length == 0) continue;
+            String path = loc.pathString();
+            int length = Math.max(1, a.end - a.start);
+            int color = r.color & 0xFFFFFF;
+            String css = String.format(java.util.Locale.ROOT, "#%06X", color);
+            try {
+                items.put(new org.json.JSONObject().put("path", path).put("offset", loc.offset)
+                        .put("length", length).put("style", r.style).put("color", css));
+            } catch (org.json.JSONException ignored) { }
+        }
+        final WebView expectedView = web;
+        final Page expectedPage = currentPage;
+        final int expectedSpine = chapter, expectedGeneration = generation;
+        web.evaluateJavascript("window.__openleafReader ? window.__openleafReader.applyAnnotations("
+                + items.toString() + "," + expectedGeneration + ") : 0", ignored -> {
+            // 保存后立刻翻页/改排版：丢弃过期页的注入，避免把旧章标注画到新页。
+            if (web != expectedView || currentPage != expectedPage || chapter != expectedSpine
+                    || generation != expectedGeneration) return;
+        });
+    }
+
+    /** 本书标注列表：复用同一张 annotations 表，点击按 CFI 跳回，条目可改色/改样式/改笔记/删除。 */
+    private void showAnnotations() {
+        java.util.List<AnnotationStore.Record> all = annotations.list(id, AnnotationStore.SORT_CHAPTER, -1);
+        final java.util.List<AnnotationStore.Record> records = new java.util.ArrayList<>();
+        for (AnnotationStore.Record r : all) if (r.anchor.hasEpubCfi()) records.add(r);
+        if (records.isEmpty()) {
+            android.widget.Toast.makeText(this, "还没有标注。长按选文字，选「高亮 / 划线 / 写批注」即可添加。",
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        for (AnnotationStore.Record r : records) {
+            String kind = AnnotationStore.STYLE_UNDERLINE.equals(r.style) ? "划线"
+                    : AnnotationStore.STYLE_STRIKE.equals(r.style) ? "删除线" : "高亮";
+            String quote = r.anchor.quote.length() > 20 ? r.anchor.quote.substring(0, 20) + "…" : r.anchor.quote;
+            labels.add("第 " + (r.anchor.chapter + 1) + " 章 · " + kind + " · " + quote
+                    + (r.note.isEmpty() ? "" : "  [" + r.note + "]"));
+        }
+        new AlertDialog.Builder(this).setTitle("本书标注（" + records.size() + "）")
+                .setAdapter(new android.widget.ArrayAdapter<>(this,
+                        android.R.layout.simple_list_item_1, labels), (dialog, which) -> {
+                    AnnotationStore.Record r = records.get(which);
+                    editEpubAnnotation(r);
+                }).setNegativeButton("关闭", null).show();
+    }
+
+    private void editEpubAnnotation(AnnotationStore.Record record) {
+        String[] actions = {"跳到此处", "改颜色", "改样式", "编辑笔记", "删除"};
+        new AlertDialog.Builder(this).setTitle("标注详情")
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        org.openleaf.reader.core.EpubCfi.Location loc =
+                                org.openleaf.reader.core.EpubCfi.parse(record.anchor.cfiPath);
+                        if (loc == null || loc.path.length == 0) {
+                            android.widget.Toast.makeText(this, "这个标注的位置已失效", android.widget.Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        load(loc.spineIndex, 0, record.anchor.cfiPath);
+                    } else if (which == 1) {
+                        int cur = 0;
+                        for (int i = 0; i < AnnotationStore.COLORS.length; i++)
+                            if (AnnotationStore.COLORS[i] == record.color) cur = i;
+                        int next = (cur + 1) % AnnotationStore.COLORS.length;
+                        boolean changed = annotations.update(record.id, null, AnnotationStore.COLORS[next], null);
+                        if (changed) renderAnnotations();
+                        else android.widget.Toast.makeText(this, "修改失败，标注可能已不存在", android.widget.Toast.LENGTH_SHORT).show();
+                    } else if (which == 2) {
+                        int idx = 0;
+                        for (int i = 0; i < AnnotationStore.STYLES.length; i++)
+                            if (AnnotationStore.STYLES[i].equals(record.style)) idx = i;
+                        boolean changed = annotations.update(record.id, null, null,
+                                AnnotationStore.STYLES[(idx + 1) % AnnotationStore.STYLES.length]);
+                        if (changed) renderAnnotations();
+                        else android.widget.Toast.makeText(this, "修改失败，标注可能已不存在", android.widget.Toast.LENGTH_SHORT).show();
+                    } else if (which == 3) {
+                        android.widget.EditText note = new android.widget.EditText(this);
+                        note.setText(record.note);
+                        note.setHint("笔记内容");
+                        new AlertDialog.Builder(this).setTitle("编辑笔记").setView(note)
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("保存", (d, w) -> {
+                                    boolean changed = annotations.update(record.id,
+                                            note.getText().toString().trim(), null, null);
+                                    if (changed) { renderAnnotations(); showAnnotations(); }
+                                    else android.widget.Toast.makeText(this, "保存失败，标注可能已不存在",
+                                            android.widget.Toast.LENGTH_SHORT).show();
+                                }).show();
+                        return;
+                    } else {
+                        boolean removed = annotations.delete(record.id);
+                        android.widget.Toast.makeText(this, removed ? "已删除标注" : "删除失败",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        renderAnnotations();
+                        showAnnotations();
+                        return;
+                    }
+                }).setNegativeButton("返回", null).show();
     }
 
     private void plain() {
@@ -681,23 +2656,33 @@ public final class EpubActivity extends Activity {
         startActivity(new Intent(this, ReaderActivity.class).putExtras(getIntent()).putExtra("epubTargetSpine", chapter));
         finish();
     }
-    private void save() {
-        if (!pageReady || web == null || prefs == null) return;
-        scrollY = web.getScrollY();
+    private void save() { save(false); }
+
+    private void save(boolean keepRestoredAnchor) {
+        if (!pageReady || !restoreConfirmed || turning || web == null || prefs == null || pageError != null) return;
+        final WebView view = web;
+        scrollY = view.getScrollY();
         final Page expected = currentPage;
-        final int spine = chapter;
-        prefs.edit().putInt("epub_chapter_" + id, spine).putInt("epub_scroll_" + id, scrollY)
-                .putInt("epub_page_" + id, pageIndex).apply();
+        final int spine = chapter, page = pageIndex, scroll = scrollY, turn = pageTurnSerial;
+        final boolean pageMode = paged;
+        final long capture = ++progressCapture;
+        final String anchorKey = "epubCfi_" + id;
+        // Publish the fallback and its matching anchor together before asking WebView for text.
+        boolean samePosition = prefs.getInt("epub_chapter_" + id, -1) == spine
+                && prefs.getInt("epub_page_" + id, -1) == page
+                && (pageMode || prefs.getInt("epub_scroll_" + id, -1) == scroll);
+        if (atStyleAnchor()) savedCfi = styleAnchor;
+        else if (!keepRestoredAnchor) savedCfi = samePosition ? prefs.getString(anchorKey, "") : "";
+        prefs.edit().putInt("epub_chapter_" + id, spine).putInt("epub_scroll_" + id, scroll)
+                .putInt("epub_page_" + id, page).putString(anchorKey, savedCfi).apply();
+        if (!savedCfi.isEmpty()) return;
         captureCfi(cfi -> {
-            if (expected != currentPage || spine != chapter) return;
-            if (cfi == null || cfi.isEmpty()) {
-                // Never keep an anchor that belongs to another page: it would outrank the saved page.
-                if (cfiPage == pageIndex) { savedCfi = ""; cfiPage = -1; }
-                dumpQaSave("empty", spine);
-                return;
-            }
+            if (capture != progressCapture || expected != currentPage || view != web
+                    || spine != chapter || page != pageIndex || pageMode != paged || turning
+                    || turn != pageTurnSerial || (!pageMode && scroll != view.getScrollY())) return;
+            if (cfi.isEmpty()) { dumpQaSave("empty", spine); return; }
             savedCfi = cfi;
-            prefs.edit().putString("epubCfi_" + id, cfi).apply();
+            prefs.edit().putString(anchorKey, cfi).apply();
             dumpQaSave(cfi, spine);
         });
     }
@@ -710,12 +2695,14 @@ public final class EpubActivity extends Activity {
         try {
             web.evaluateJavascript("window.__openleafReader ? window.__openleafReader.capture() : null", value -> {
                 if (expected != currentPage || spine != chapter) { callback.accept(""); return; }
+                String cfi;
                 try {
                     org.json.JSONObject anchor = new org.json.JSONObject(value);
-                    callback.accept(org.openleaf.reader.core.EpubCfi.create(spine,
-                            parsePath(anchor.getString("path")), anchor.optInt("offset", 0)));
-                    if (spine == chapter) cfiPage = pageIndex;
-                } catch (Exception invalid) { callback.accept(""); }
+                    int[] path = parsePath(anchor.getString("path"));
+                    cfi = path.length == 0 ? "" : org.openleaf.reader.core.EpubCfi.create(
+                            spine, path, anchor.optInt("offset", 0));
+                } catch (org.json.JSONException invalid) { cfi = ""; }
+                callback.accept(cfi);
             });
         } catch (Exception ignored) { callback.accept(""); }
     }
@@ -748,8 +2735,23 @@ public final class EpubActivity extends Activity {
         try {
             view.evaluateJavascript(js, value -> {
                 if (expected != currentPage || web != view) return;
-                readPageMetrics(value); restoreAtEnd = false;
-                retryRestore(view, expected, intended, 1, onDone);
+                restoreAtEnd = false;
+                if (!readPageMetrics(value)) {
+                    restoreConfirmed = false;
+                    completeRestoreFrame(view, expected, onDone);
+                    return;
+                }
+                // The layout returns its target separately from the initially observed scroll page.
+                // Retrying the saved fallback would undo a successful text-anchor jump after reflow.
+                org.json.JSONArray restored;
+                try { restored = new org.json.JSONArray(value); }
+                catch (org.json.JSONException invalid) { restored = new org.json.JSONArray(); }
+                if (cfi != null && cfi.equals(savedCfi) && (!valid || !restored.optBoolean(3))) {
+                    savedCfi = "";
+                    if (cfi.equals(styleAnchor)) styleAnchor = "";
+                }
+                int target = paged ? restored.optInt(2, intended) : intended;
+                retryRestore(view, expected, target, 1, onDone);
             });
         } catch (Exception ignored) {
             if (!paged) view.scrollTo(0, fallbackScroll);
@@ -768,10 +2770,11 @@ public final class EpubActivity extends Activity {
     private void repaintRestoredPage(WebView view, Page expected) {
         if (!paged || pageIndex <= 0) return;
         final int page = pageIndex;
+        final int serial = pageTurnSerial;
         view.postDelayed(() -> {
-            if (web != view || expected != currentPage) return;
+            if (web != view || expected != currentPage || turning || serial != pageTurnSerial) return;
             view.evaluateJavascript("window.__openleafReader.go(" + page + ")", value -> {
-                if (web != view || expected != currentPage) return;
+                if (web != view || expected != currentPage || turning || serial != pageTurnSerial) return;
                 readPageMetrics(value);
             });
         }, 240L);
@@ -780,41 +2783,115 @@ public final class EpubActivity extends Activity {
     private void retryRestore(WebView view, Page expected, int intended, int attempt, Runnable onDone) {
         dumpQaRestore("verify attempt=" + attempt + " intended=" + intended + " actual=" + pageIndex
                 + " scrollX=" + (paged ? pageIndex : -1));
-        if (!paged || intended <= 0 || pageIndex == intended) {
+        restoreConfirmed = !paged || pageIndex == intended;
+        if (restoreConfirmed) {
             // A programmatic scroll during the load can update scrollX without repainting the
             // column; one 1px round trip forces the compositor to redraw at the restored offset.
             if (paged && intended > 0 && pageIndex == intended) {
-                view.evaluateJavascript("window.scrollBy(1,0);window.scrollBy(-1,0);null", null);
-                view.invalidate();
+                completeRestoreFrame(view, expected, () -> {
+                    view.evaluateJavascript("window.scrollBy(1,0);window.scrollBy(-1,0);null", ignored ->
+                            completeRestoreFrame(view, expected, onDone));
+                });
+            } else {
+                completeRestoreFrame(view, expected, onDone);
             }
-            onDone.run();
             return;
         }
-        if (attempt > 3) { onDone.run(); return; }
+        if (attempt > 3) { completeRestoreFrame(view, expected, onDone); return; }
         view.postDelayed(() -> {
             if (expected != currentPage || web != view) return;
             view.evaluateJavascript("window.__openleafReader.go(" + intended + ")", value -> {
                 if (expected != currentPage || web != view) return;
-                readPageMetrics(value);
+                if (!readPageMetrics(value)) {
+                    restoreConfirmed = false;
+                    completeRestoreFrame(view, expected, onDone);
+                    return;
+                }
                 retryRestore(view, expected, intended, attempt + 1, onDone);
             });
         }, 180L * attempt);
     }
+    /** Publish ready state only after the renderer has presented the restored scroll position. */
+    private void completeRestoreFrame(WebView view, Page expected, Runnable onDone) {
+        final int expectedGeneration = generation;
+        view.postVisualStateCallback(expectedGeneration, new WebView.VisualStateCallback() {
+            @Override public void onComplete(long requestId) {
+                if (web != view || currentPage != expected || generation != expectedGeneration
+                        || isFinishing() || isDestroyed()) return;
+                view.postOnAnimation(() -> {
+                    if (web != view || currentPage != expected || generation != expectedGeneration
+                            || isFinishing() || isDestroyed()) return;
+                    onDone.run();
+                });
+            }
+        });
+        view.invalidate();
+    }
+
+    private void startReadingWindowIfReady() {
+        if (readingWindow != null || !readerResumed || !pageReady || pageError != null
+                || id == null || isFinishing() || isDestroyed()) return;
+        readingWindow = new org.openleaf.reader.core.ReadingTimeWindow(android.os.SystemClock.elapsedRealtime(),
+                System.currentTimeMillis(), java.time.ZoneId.systemDefault());
+    }
+
+    private void closeReadingWindow() {
+        var previous = readingWindow;
+        readingWindow = null;
+        if (previous == null) return;
+        var days = previous.secondsByDay(android.os.SystemClock.elapsedRealtime(),
+                Math.toIntExact(ReadingStatsStore.MIN_SECONDS), Math.toIntExact(ReadingStatsStore.MAX_SECONDS));
+        if (days.isEmpty()) return;
+        try {
+            new ReadingStatsStore(this).recordWindow(java.util.UUID.randomUUID(), id,
+                    org.openleaf.reader.core.ReadingLedger.Kind.TEXT, days, null, null);
+        } catch (RuntimeException failure) {
+            android.util.Log.w("OpenLeafStats", "Cannot commit EPUB reading interval", failure);
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
-        // 系统主题切换后回到阅读器即时生效（跟随开时重算 + 重渲染）
+        // Merge theme and typography changes into the existing reload, then start one timer.
         recomputeTheme();
+        syncSharedTypography();
+        readerResumed = true;
+        statusHandler.removeCallbacks(statusTick);
+        startReadingWindowIfReady();
+        statusTick.run();
+        applySystemBarsForChrome();
+        scheduleAutoTurn();
+        eyeCareResumed = true;
+        startEyeCare();
     }
-    @Override protected void onPause() { save(); super.onPause(); }
+    @Override protected void onPause() {
+        stopEyeCare();
+        eyeCareResumed = false;
+        readerResumed = false;
+        closeReadingWindow();
+        statusHandler.removeCallbacks(statusTick);
+        autoHandler.removeCallbacks(autoTurnTask);
+        save(); super.onPause();
+    }
     @Override protected void onSaveInstanceState(Bundle state) {
-        save(); state.putInt("chapter", chapter); state.putInt("scroll", scrollY);
-        // A CFI captured on an older page must not override the newer page number after rotation.
-        state.putString("cfi", cfiPage == pageIndex ? savedCfi : "");
-        state.putInt("page", pageIndex);
+        save();
+        if (prefs != null) {
+            state.putInt("chapter", prefs.getInt("epub_chapter_" + id, chapter));
+            state.putInt("scroll", prefs.getInt("epub_scroll_" + id, scrollY));
+            state.putString("cfi", prefs.getString("epubCfi_" + id, savedCfi));
+            state.putInt("page", prefs.getInt("epub_page_" + id, pageIndex));
+        }
         super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy() {
+        stopEyeCare();
+        statusHandler.removeCallbacks(statusTick);
+        autoHandler.removeCallbacks(autoTurnTask);
+        if (bookSearchDialog != null) bookSearchDialog.dismiss();
+        if (styleDialog != null) styleDialog.dismiss();
         if (preview != null) preview.dismiss();
+        if (translationRequest != null) translationRequest.cancel();
+        if (translationDialog != null) translationDialog.dismiss();
         currentPage = null;
         if (web != null) { web.stopLoading(); web.destroy(); web = null; }
         worker.execute(() -> {

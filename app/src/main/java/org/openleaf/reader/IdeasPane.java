@@ -15,8 +15,8 @@ abstract class IdeasPane {
     static final String K_VIEW = "ideas_view", K_BOOK = "ideas_book", K_BOOK_TITLE = "ideas_book_title",
             K_COLLAPSED = "ideas_collapsed", K_CHAPTER = "ideas_chapter", K_DIGEST_ALL = "ideas_digest_all";
 
-    // 与 IdeasActivity.ACCENT 同值（8.1：沿用既有色值，不新增色值）
-    static final int ACCENT = 0xFF3F7D58;
+    // 与 IdeasActivity.ACCENT 同值：素笺 accent-primary
+    static final int ACCENT = Ui.GREEN;
 
     // ---- 第 5 节三态文案（逐字） ----
     static final String TX_PICK_BOOK_T = "先选一本书";
@@ -103,13 +103,13 @@ abstract class IdeasPane {
 
     final void setSubtitle(String text) { host.setSubtitle(text); }
 
-    /** ✧ 44sp 0xFFC9C4BB + 17sp INK + 13sp MUTED 行距 +4dp + 可选 14sp ACCENT 文字按钮。 */
+    /** ✧ 44sp LINE_STRONG + 17sp INK + 13sp MUTED 行距 +4dp + 可选 14sp ACCENT 文字按钮。 */
     static LinearLayout noticeBlock(Context c, String heading, String hint,
                                     String actionLabel, Runnable action) {
         LinearLayout box = Ui.column(c);
         box.setGravity(Gravity.CENTER);
         box.setPadding(Ui.dp(c, 40), Ui.dp(c, 60), Ui.dp(c, 40), Ui.dp(c, 60));
-        TextView icon = Ui.text(c, "✧", 44, 0xFFC9C4BB);
+        TextView icon = Ui.text(c, "✧", 44, Ui.LINE_STRONG); // 纯装饰字形
         icon.setGravity(Gravity.CENTER);
         box.addView(icon);
         Ui.gap(box, 12);

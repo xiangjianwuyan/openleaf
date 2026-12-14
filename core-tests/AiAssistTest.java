@@ -6,6 +6,7 @@ public final class AiAssistTest {
 
     public static void main(String[] args) {
         privacyGate();
+        keyBinding();
         inputClipping();
         sanitizeOutput();
         parseResponse();
@@ -22,6 +23,18 @@ public final class AiAssistTest {
         yes(!AiAssist.shouldRequest(true, "sk-valid", ""), "空文本不发请求");
         yes(!AiAssist.shouldRequest(true, "sk-valid", null), "null 文本不发请求");
         yes(AiAssist.shouldRequest(true, "sk-valid", "第一章开头"), "显式开启+有key+有文本才发");
+        passed++;
+    }
+
+    private static void keyBinding() {
+        String a = "https://provider-a.example/v1/chat/completions";
+        String b = "https://provider-b.example/v1/chat/completions";
+        eq("old", AiAssist.keyForEndpoint(a, "old", a, " "));
+        eq("", AiAssist.keyForEndpoint(a, "old", b, " "));
+        eq("", AiAssist.keyForEndpoint(a, "old", b, "old"));
+        eq("", AiAssist.keyForEndpoint(a, "old", a + "?account=2", null));
+        eq("new", AiAssist.keyForEndpoint(a, "old", b, " new "));
+        eq("", AiAssist.keyForEndpoint(a, "old", "", "new"));
         passed++;
     }
 

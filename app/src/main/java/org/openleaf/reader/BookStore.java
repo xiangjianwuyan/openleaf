@@ -33,6 +33,7 @@ import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -107,6 +108,8 @@ public final class BookStore {
 
     private final Context context;
     private final LibraryDatabase helper;
+    /** Legacy rows have no digest. Index their local files by size so imports hash only candidates. */
+    private Map<Long, List<Book>> unverifiedBySize;
 
     BookStore(Context context) {
         this.context = context.getApplicationContext();
@@ -205,7 +208,8 @@ public final class BookStore {
         try (Cursor cursor = db.query(TABLE_BOOKS,
                 new String[]{"id", "title", "format", "file", "added"},
                 null, null, null, null, "order_index ASC, added DESC, id ASC")) {
-            while (cursor.moveToNext()) books.add(LibraryDatabase.toBook(db, cursor));
+            java.util.Map<String, String> mediaTitles = LibraryDatabase.mediaTitles(db);
+            while (cursor.moveToNext()) books.add(LibraryDatabase.toBook(db, cursor, mediaTitles));
         }
         return books;
     }
@@ -243,10 +247,39 @@ public final class BookStore {
                 sql+="INNER JOIN book_folders bf ON bf.book_id=b.id WHERE bf.folder_id=? ";args=new String[]{folderId};
             }
             try(Cursor cursor=db.rawQuery(sql+"ORDER BY b.order_index ASC,b.added DESC,b.id ASC",args)){
-                while(cursor.moveToNext())books.add(LibraryDatabase.toBook(db, cursor));
+                java.util.Map<String, String> mediaTitles = LibraryDatabase.mediaTitles(db);
+                while(cursor.moveToNext())books.add(LibraryDatabase.toBook(db, cursor, mediaTitles));
             }
         }
         return new ShelfContents(folders,books);
+    }
+
+    List<Book> booksBelow(String folderId) throws IOException {
+        return readFolderBooks(folderId, false);
+    }
+
+    List<Book> folderPreview(String folderId) throws IOException {
+        return readFolderBooks(folderId, true);
+    }
+
+    private List<Book> readFolderBooks(String folderId, boolean preview) throws IOException {
+        ensureMigrated();
+        SQLiteDatabase db = helper.getReadableDatabase();
+        boolean unclassified = UNCLASSIFIED.equals(folderId);
+        String tree = "WITH RECURSIVE subtree(id) AS (SELECT ? UNION SELECT f.id FROM folders f JOIN subtree s ON f.parent_id=s.id) ";
+        String filter = unclassified ? "NOT EXISTS (SELECT 1 FROM book_folders bf WHERE bf.book_id=b.id)"
+                : "b.id IN (SELECT bf.book_id FROM book_folders bf JOIN subtree s ON bf.folder_id=s.id)";
+        List<Book> result = new ArrayList<>();
+        String sql = (unclassified ? "" : tree) + "SELECT b.id,b.title,b.format,b.file,b.added FROM books b WHERE " + filter
+                + " ORDER BY b.added DESC,b.id ASC" + (preview ? " LIMIT 4" : "");
+        try (Cursor cursor = db.rawQuery(sql, unclassified ? null : new String[]{folderId})) {
+            java.util.Map<String, String> mediaTitles = LibraryDatabase.mediaTitles(db);
+            while (cursor.moveToNext()) {
+                if (preview) result.add(new Book(cursor.getString(0), cursor.getString(1), cursor.getString(2), "", cursor.getLong(4)));
+                else result.add(LibraryDatabase.toBook(db, cursor, mediaTitles));
+            }
+        }
+        return result;
     }
 
     List<Folder> allFolders() throws IOException {
@@ -271,6 +304,30 @@ public final class BookStore {
             db.insertOrThrow("folders",null,values);db.setTransactionSuccessful();
         }finally{db.endTransaction();}
         return id;
+    }
+
+    /** Additive grouping: existing source memberships and physical files stay intact. */
+    String groupBooks(String parentId, String name, List<String> bookIds) throws IOException {
+        ensureMigrated();
+        SQLiteDatabase db = helper.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ArrayList<String> ids = checkedBooks(db, bookIds);
+            if (ids.size() < 2) throw new IOException("至少选择两本不同的书籍");
+            String normalized = validFolderName(name, parentId);
+            if (parentId != null) requireFolder(db, parentId);
+            requireUniqueName(db, parentId, normalized, null);
+            String id = "folder:" + UUID.randomUUID();
+            ContentValues values = new ContentValues();
+            values.put("id", id);
+            if (parentId == null) values.putNull("parent_id"); else values.put("parent_id", parentId);
+            values.put("name", normalized); values.put("source_tree", "manual:" + UUID.randomUUID());
+            values.put("relative_path", "");
+            db.insertOrThrow("folders", null, values);
+            for (String bookId : ids) linkBook(db, bookId, id);
+            db.setTransactionSuccessful();
+            return id;
+        } finally { db.endTransaction(); }
     }
 
     void renameFolder(String folderId,String name) throws IOException {
@@ -448,6 +505,19 @@ public final class BookStore {
         return readTags(helper.getReadableDatabase(), bookId);
     }
 
+    /** Book → folder ids in one query, so the RN shelf can filter by folder without per-book lookups. */
+    Map<String, List<String>> allBookFolders() throws IOException {
+        ensureMigrated();
+        Map<String, List<String>> result = new HashMap<>();
+        try (Cursor cursor = helper.getReadableDatabase().query("book_folders",
+                new String[]{"book_id", "folder_id"}, null, null, null, null, "book_id, folder_id")) {
+            while (cursor.moveToNext()) {
+                result.computeIfAbsent(cursor.getString(0), key -> new ArrayList<>()).add(cursor.getString(1));
+            }
+        }
+        return result;
+    }
+
     /** Read labels for the library in one query so shelf search does not issue per-book lookups. */
     Map<String, List<String>> allTags() throws IOException {
         ensureMigrated();
@@ -544,12 +614,25 @@ public final class BookStore {
 
     boolean isReferenced(Book book) throws IOException { return sourceUri(book)!=null; }
 
+    /** 写事务内判定引用书：直接用当前连接查询，不触发 ensureMigrated 嵌套。 */
+    private static boolean isReferencedIn(SQLiteDatabase db, String bookId) {
+        try (Cursor row = db.query("book_references", new String[]{"source_uri"},
+                "book_id=?", new String[]{bookId}, null, null, null, "1")) {
+            return row.moveToFirst();
+        }
+    }
+
     Uri sourceUri(Book book) throws IOException {
         ensureMigrated();
         try(Cursor row=helper.getReadableDatabase().query("book_references",new String[]{"source_uri"},
                 "book_id=?",new String[]{book.id},null,null,null,"1")) {
             return row.moveToFirst()?Uri.parse(row.getString(0)):null;
         }
+    }
+
+    Uri comicUri(Book book) throws IOException {
+        Uri reference = sourceUri(book);
+        return reference != null ? reference : Uri.fromFile(file(book));
     }
 
     long size(Book book) throws IOException {
@@ -635,37 +718,37 @@ public final class BookStore {
     }
 
     /**
-     * Once per import session, stream-hash old local files that predate the hash column.
-     * Missing/unreadable legacy files are skipped; cancellation propagates immediately.
+     * Index legacy local files by length without reading their contents. Their full SHA-256 digest is
+     * computed lazily only when an incoming file has the same length, preserving de-duplication
+     * without forcing every import to read the entire existing library first.
      */
     void prepareImport(CancellationSignal cancellation) throws IOException {
         checkCanceled(cancellation);
         ensureMigrated();
-        SQLiteDatabase db = helper.getWritableDatabase();
-        List<String[]> pending = new ArrayList<>();
-        try (Cursor cursor = db.query(TABLE_BOOKS, new String[]{"id", "file"},
-                "sha256 IS NULL", null, null, null, "order_index ASC")) {
-            while (cursor.moveToNext()) pending.add(new String[]{cursor.getString(0), cursor.getString(1)});
-        }
-        for (String[] row : pending) {
-            checkCanceled(cancellation);
-            Book book = new Book(row[0], "", "", row[1], 0);
-            File local;
-            try {
-                local = file(book);
-                if (!local.isFile() || !local.canRead()) continue;
-                String digest = hashFile(local, cancellation, MAX_FILE);
-                checkCanceled(cancellation);
-                ContentValues values = new ContentValues();
-                values.put("sha256", digest);
-                db.update(TABLE_BOOKS, values, "id=? AND sha256 IS NULL", new String[]{book.id});
-            } catch (FileNotFoundException missing) {
-                // A stale metadata row must not block importing new books.
-            } catch (IOException unreadable) {
-                // A corrupt or partially unreadable legacy file is also non-blocking.
-            } catch (SecurityException inaccessible) {
-                // Likewise skip a file the app can no longer read.
+        synchronized (this) {
+            if (unverifiedBySize != null) return;
+            SQLiteDatabase db = helper.getReadableDatabase();
+            Map<Long, List<Book>> bySize = new HashMap<>();
+            try (Cursor cursor = db.query(TABLE_BOOKS,
+                    new String[]{"id", "title", "format", "file", "added"},
+                    "sha256 IS NULL", null, null, null, "order_index ASC")) {
+                while (cursor.moveToNext()) {
+                    checkCanceled(cancellation);
+                    Book book = new Book(cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                            cursor.getString(3), cursor.getLong(4));
+                    if (book.file == null || book.file.isEmpty()) continue;
+                    try {
+                        File local = file(book);
+                        if (!local.isFile() || !local.canRead()) continue;
+                        long length = local.length();
+                        if (length <= 0 || length > importLimit(book.format)) continue;
+                        bySize.computeIfAbsent(length, ignored -> new ArrayList<>()).add(book);
+                    } catch (IOException | SecurityException inaccessible) {
+                        // Stale or inaccessible legacy rows must not block new imports.
+                    }
+                }
             }
+            unverifiedBySize = bySize;
         }
     }
 
@@ -718,17 +801,18 @@ public final class BookStore {
         if (folderId != null) requireFolder(helper.getReadableDatabase(), folderId);
         String displayName = knownName == null || knownName.trim().isEmpty()
                 ? displayName(uri, cancellation) : knownName;
-        if (displayName.toLowerCase(Locale.ROOT).endsWith(".olbook")) return importTagged(uri, cancellation, displayName, progress);
+        if (displayName.toLowerCase(Locale.ROOT).endsWith(".olbook")) return importTagged(uri, cancellation, displayName, progress, true);
         String format = knownFormat == null || knownFormat.trim().isEmpty()
                 ? identifyFormat(uri, displayName) : knownFormat.trim().toLowerCase(Locale.ROOT);
         return importReference(uri, displayName, format, cancellation, folderId, progress);
     }
 
     ImportResult importTagged(Uri uri, CancellationSignal cancellation) throws Exception {
-        return importTagged(uri, cancellation, "带标签书包", null);
+        return importTagged(uri, cancellation, "带标签书包", null, true);
     }
 
-    private ImportResult importTagged(Uri uri, CancellationSignal cancellation, String name, ImportProgress progress) throws Exception {
+    private ImportResult importTagged(Uri uri, CancellationSignal cancellation, String name,
+                                      ImportProgress progress, boolean reuseReference) throws Exception {
         checkCanceled(cancellation);
         ensureMigrated();
         publish(progress, name, ImportPhase.COPY, 0, -1);
@@ -737,61 +821,87 @@ public final class BookStore {
             try (TaggedBookPackage.Payload payload = TaggedBookPackage.read(input, context.getCacheDir(), () -> checkCanceled(cancellation))) {
                 checkCanceled(cancellation);
                 for (String label : payload.tags) normalizeTag(label);
-                return importContent(null, payload.title, payload.format, payload, cancellation, null, progress);
+                return importContent(null, payload.title, payload.format, payload, cancellation, null, progress, reuseReference, false);
             }
         }
     }
 
-    private ImportResult importReference(Uri uri,String name,String format,CancellationSignal cancellation,
+    private ImportResult importReference(Uri uri,String name,String hintedFormat,CancellationSignal cancellation,
                                          String folderId,ImportProgress progress) throws Exception {
         requirePersistentRead(uri);
         publish(progress,name,ImportPhase.COPY,0,-1);
-        try(BookAccess access=BookAccess.source(context,uri,importLimit(format),cancellation)) {
+        try(BookAccess access=BookAccess.source(context,uri,importLimit(hintedFormat),cancellation)) {
+            checkCanceled(cancellation);
+            String format=hintedFormat;
+            if(format==null) {
+                try(InputStream input=new FileInputStream(access.file)) {
+                    format=org.openleaf.reader.core.LocalFormatProbe.detect(input);
+                }
+                checkCanceled(cancellation);
+                if(format==null) throw new IOException("无法识别文件格式，请选择受支持的电子书或漫画文件");
+            }
             long size=access.descriptor==null?access.file.length():access.descriptor.getStatSize();
             publish(progress,name,ImportPhase.COPY,0,size);
             String hash=hashReference(access.file,cancellation,importLimit(format),name,size,progress);
-            String parsedTitle=null;
-            int comicPageCount=0;String comicCoverEntry=null;
-            Book existing=findByHash(helper.getReadableDatabase(),hash);
-            if(existing==null) {
-                publish(progress,name,ImportPhase.VALIDATE,0,-1);
-                if("comic".equals(format)){
-                    org.openleaf.reader.core.ComicFlow.ComicMeta meta=validateComicArchive(access.file, name, cancellation);
-                    comicPageCount=meta.pageCount;comicCoverEntry=meta.coverEntry;
-                }
-                else if("pdf".equals(format))validatePdf(access.file);
-                else parsedTitle=BookParser.validateForImport(access.file,format,()->checkCanceled(cancellation));
-            }
-            checkCanceled(cancellation);
-            publish(progress,name,ImportPhase.SAVE,0,-1);
-            SQLiteDatabase db=helper.getWritableDatabase();db.beginTransaction();
+            String parsedTitle = null;
+            org.openleaf.reader.core.ComicFlow.ComicMeta comicMeta = null;
+            ComicZipImport comicImport = null;
+            boolean coverCommitted = false;
             try {
-                checkCanceled(cancellation);
-                existing=findByHash(db,hash);
-                boolean duplicate=existing!=null;
-                if(existing==null) {
-                    String id=UUID.randomUUID().toString();
-                    String title=deriveTitle(name,id);
-                    if(!"txt".equals(format)&&parsedTitle!=null&&!parsedTitle.trim().isEmpty()
-                            &&!parsedTitle.equals(access.file.getName()))title=parsedTitle;
-                    existing=new Book(id,title,format,"",System.currentTimeMillis());
-                    ContentValues row=LibraryDatabase.values(existing.id,existing.title,format,"",existing.added,hash);
-                    if("comic".equals(format)){
-                        row.put("media_type", org.openleaf.reader.core.ComicMigration.MEDIA_COMIC);
-                        row.put("page_count", comicPageCount);
-                        row.put("cover_entry", comicCoverEntry);
-                    }
-                    row.put("order_index",firstOrderIndex(db)-1);db.insertOrThrow(TABLE_BOOKS,null,row);
-                    LibraryDatabase.writeMediaItemShadow(context, db,row); // 3-B Y-1 双写（漫画）
-                    bindReference(db,existing.id,uri);
-                } else if(referenced(db,existing.id)) {
-                    // Re-importing identical bytes can repair a moved or revoked reference.
-                    bindReference(db,existing.id,uri);
+                boolean comic = "comic".equals(format);
+                Book existing = findByHash(helper.getReadableDatabase(), hash);
+                if (existing == null) {
+                    existing = findLegacyDuplicate(hash, comic, access.file.length(), cancellation);
                 }
-                applyImportMetadata(db,existing.id,folderId,uri,name,null);
-                checkCanceled(cancellation);db.setTransactionSuccessful();
-                return new ImportResult(existing,duplicate);
-            } finally {db.endTransaction();}
+                if (comic || existing == null) {
+                    publish(progress, name, ImportPhase.VALIDATE, 0, -1);
+                    if (comic) {
+                        if (isRarComic(name)) {
+                            comicMeta = org.openleaf.reader.core.ComicFlow.metaFrom(RarArchive.imageEntries(access.file));
+                        } else {
+                            comicImport = ComicZipImport.prepare(context, access.file, cancellation);
+                            comicMeta = comicImport.meta;
+                        }
+                    } else if ("pdf".equals(format)) {
+                        validatePdf(access.file);
+                        if (hintedFormat == null) validateDetectedPdf(access.file);
+                    } else parsedTitle = BookParser.validateForImport(access.file, format, () -> checkCanceled(cancellation));
+                }
+                checkCanceled(cancellation);
+                publish(progress, name, ImportPhase.SAVE, 0, -1);
+                SQLiteDatabase db = helper.getWritableDatabase();
+                boolean duplicate;
+                db.beginTransaction();
+                try {
+                    checkCanceled(cancellation);
+                    existing = findByHash(db, hash);
+                    duplicate = existing != null;
+                    if (!duplicate) {
+                        String id = UUID.randomUUID().toString();
+                        String title = deriveTitle(name, id);
+                        if (!"txt".equals(format) && parsedTitle != null && !parsedTitle.trim().isEmpty()
+                                && !parsedTitle.equals(access.file.getName())) title = parsedTitle;
+                        if (comicImport != null) title = comicImport.info.titleOr(title);
+                        existing = new Book(id, title, format, "", System.currentTimeMillis());
+                        ContentValues row = LibraryDatabase.values(id, title, format, "", existing.added, hash);
+                        if (comicMeta != null) putComicMetadata(row, comicMeta);
+                        row.put("order_index", firstOrderIndex(db) - 1);
+                        db.insertOrThrow(TABLE_BOOKS, null, row);
+                        if (comicImport != null) insertComicDetails(db, id, comicImport);
+                        LibraryDatabase.writeMediaItemShadow(context, db, row);
+                        bindReference(db, id, uri);
+                    } else if (referenced(db, existing.id)) {
+                        bindReference(db, existing.id, uri);
+                    }
+                    applyImportMetadata(db, existing.id, folderId, uri, name, null);
+                    checkCanceled(cancellation);
+                    db.setTransactionSuccessful();
+                } finally { db.endTransaction(); }
+                coverCommitted = !duplicate;
+                return new ImportResult(existing, duplicate);
+            } finally {
+                if (!coverCommitted && comicImport != null) CoverFiles.discard(context, comicImport.coverName);
+            }
         }
     }
 
@@ -811,8 +921,264 @@ public final class BookStore {
         return hex(digest.digest());
     }
 
+    /** Import an app-owned download as a durable library copy, never as a SAF reference. */
+    ImportResult importDownloadedBook(File source, CancellationSignal cancellation) throws Exception {
+        return importDownloadedBook(source, null, cancellation);
+    }
+
+    ImportResult importDownloadedBook(File source, String displayName, CancellationSignal cancellation) throws Exception {
+        return importDurableCopy(source.getCanonicalFile(), displayName, cancellation, true, true);
+    }
+
+    /**
+     * Durable-copy ingestion shared by download import and Open With. displayName is passed
+     * explicitly: an Open With staged file is named openwith-<uuid>, which must not become the
+     * book's title. The URI is always file://, so no content reference is ever persisted.
+     * requireOwnCopy controls the downloaded-copy verification; reuseReference independently
+     * controls de-dup: downloads stay idempotent (reuse), Open With must own a local copy
+     * (never reuse a stale SAF reference book).
+     */
+    private ImportResult importDurableCopy(File owned, String displayName,
+                                           CancellationSignal cancellation,
+                                           boolean requireOwnCopy, boolean reuseReference) throws Exception {
+        File downloads = new File(context.getFilesDir(), "downloads").getCanonicalFile();
+        if (!downloads.equals(owned.getParentFile()) || !owned.isFile())
+            throw new IOException("暂存文件不在应用下载目录内或不可用");
+        checkCanceled(cancellation);
+        ensureMigrated();
+        Uri uri = Uri.fromFile(owned);
+        String name = displayName == null || displayName.trim().isEmpty() ? owned.getName() : displayName;
+        if (name.toLowerCase(Locale.ROOT).endsWith(".olbook")) {
+            ImportResult result = importTagged(uri, cancellation, name, null, reuseReference);
+            if (result.duplicate && requireOwnCopy) verifyDownloadedDuplicate(result.book, cancellation);
+            return result;
+        }
+        String format = identifyFormat(uri, name);
+        if (format == null) {
+            try (InputStream input = new FileInputStream(owned)) {
+                format = org.openleaf.reader.core.LocalFormatProbe.detect(input);
+            }
+            if (format == null) throw new IOException("无法识别下载的书籍格式");
+            if ("pdf".equals(format)) validateDetectedPdf(owned);
+        }
+        if ("comic".equals(format) && isRarComic(name)) throw new IOException("下载漫画入库仅支持 CBZ / ZIP");
+        // Media-source caching supplies its own chapter title; an Open With filename is only a fallback.
+        boolean keepChapterTitle = requireOwnCopy && displayName != null && !displayName.trim().isEmpty();
+        ImportResult result = importContent(uri, name, format, null, cancellation, null, null,
+                reuseReference, keepChapterTitle);
+        if (result.duplicate && requireOwnCopy) verifyDownloadedDuplicate(result.book, cancellation);
+        return result;
+    }
+
+    /**
+     * Import a file opened from another app (ACTION_VIEW / ACTION_SEND). Such URIs carry only a
+     * temporary read grant, so requirePersistentRead() cannot pass. Copy the bytes into the
+     * app-private downloads directory while the grant is live, then reuse the durable-copy path:
+     * importDownloadedBook passes a file:// URI, so applyImportMetadata never stores a source_uri
+     * reference and the book survives the grant's death. The staged copy is always removed.
+     */
+    ImportResult importOpenWithUri(Uri uri, CancellationSignal cancellation) throws Exception {
+        if (uri == null) throw new IOException("没有要打开的文件");
+        if (!"content".equals(uri.getScheme()))
+            throw new IOException("此打开方式不支持，请从文件管理器选择文件");
+        checkCanceled(cancellation);
+        // Hash legacy books with an empty sha256 first, otherwise importContent's findByHash
+        // misses an identical existing book and creates a duplicate (PickerImport does the same).
+        prepareImport(cancellation);
+        String displayName = displayName(uri, cancellation);
+        if (displayName == null || displayName.trim().isEmpty()) displayName = "外部书籍";
+        String mime = context.getContentResolver().getType(uri);
+        String extension = openWithExtension(displayName, mime);
+        if (org.openleaf.reader.core.ComicLibrary.isComic(displayName == null ? "" : displayName))
+            throw new IOException("漫画请从「导入本地文件」添加（需要持久授权），暂不支持从外部直接打开");
+
+        File downloads = new File(context.getFilesDir(), "downloads");
+        if (!downloads.isDirectory() && !downloads.mkdirs() && !downloads.isDirectory())
+            throw new IOException("无法创建导入暂存目录");
+        File staged = new File(downloads, "openwith-" + UUID.randomUUID() + extension);
+        try {
+            long copied = 0;
+            try (InputStream input = openInputStream(uri, cancellation);
+                 OutputStream output = new java.io.FileOutputStream(staged)) {
+                if (input == null) throw new IOException("无法读取所选文件");
+                byte[] buffer = new byte[128 * 1024];
+                int count;
+                long limit = importLimit(extension.equals(".txt") || extension.equals(".md")
+                        ? "txt" : extension.equals(".pdf") ? "pdf"
+                        : extension.equals(".epub") ? "epub" : null);
+                while ((count = readChunk(input, buffer, (int) Math.min(buffer.length, limit - copied + 1),
+                        cancellation)) != -1) {
+                    copied += count;
+                    if (copied > limit) throw new IOException("所选文件超过导入大小上限");
+                    output.write(buffer, 0, count);
+                }
+            }
+            if (copied <= 0) throw new IOException("所选文件为空");
+            checkCanceled(cancellation);
+            // No usable extension from the provider: sniff the staged bytes (epub / pdf).
+            if (extension.isEmpty()) {
+                try (InputStream input = new FileInputStream(staged)) {
+                    String sniffed = org.openleaf.reader.core.LocalFormatProbe.detect(input);
+                    if (sniffed == null) throw new IOException("无法识别此文件格式");
+                    String ext = "." + sniffed;
+                    File renamed = new File(downloads, "openwith-" + UUID.randomUUID() + ext);
+                    if (!staged.renameTo(renamed)) throw new IOException("无法整理导入暂存文件");
+                    staged = renamed;
+                }
+            }
+            // Open With never deletes a source file, so a duplicate simply opens the existing
+            // book; the download-only "durable local copy" check does not apply here.
+            // importDurableCopy compares against the canonical downloads dir; filesDir may be a
+            // symlinked path (/data/user/0 -> /data/data), so canonicalize like the download path.
+            return importDurableCopy(staged.getCanonicalFile(), displayName, cancellation, false, false);
+        } finally {
+            staged.delete();
+        }
+    }
+
+    private static String openWithExtension(String displayName, String mime) {
+        String lower = displayName == null ? "" : displayName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".epub")) return ".epub";
+        if (lower.endsWith(".pdf")) return ".pdf";
+        if (lower.endsWith(".txt") || lower.endsWith(".md")) return lower.substring(lower.lastIndexOf('.'));
+        if (hasMobiExtension(lower)) return lower.substring(lower.lastIndexOf('.'));
+        if ("application/epub+zip".equals(mime)) return ".epub";
+        if ("application/pdf".equals(mime)) return ".pdf";
+        if ("text/plain".equals(mime)) return ".txt";
+        if (isMobiMime(mime)) return ".mobi";
+        return "";
+    }
+
+    static final class SourceComicSnapshot {
+        final Book book;
+        final boolean usable;
+        SourceComicSnapshot(Book book, boolean usable) {
+            this.book = book;
+            this.usable = usable;
+        }
+    }
+
+    java.util.Map<String, Boolean> sourceComicChapters(String source, String work) throws IOException {
+        ensureMigrated();
+        java.util.Map<String, Boolean> result = new java.util.HashMap<>();
+        for (java.util.Map.Entry<String, String> row : SourceComicIndex.chapters(
+                helper.getReadableDatabase(), source, work).entrySet()) {
+            String name = row.getValue();
+            result.put(row.getKey(), name != null && SourceComicIndex.bookIdFromFile(name) != null
+                    && new File(context.getFilesDir(), "books/" + name).isFile());
+        }
+        return result;
+    }
+
+    SourceComicSnapshot sourceComic(SourceComicIndex.Key key, CancellationSignal signal) throws IOException {
+        checkCanceled(signal);
+        ensureMigrated();
+        String id = SourceComicIndex.find(helper.getReadableDatabase(), key);
+        Book book = id == null ? null : find(id);
+        if (book == null) return new SourceComicSnapshot(null, false);
+        try {
+            verifyDownloadedDuplicate(book, signal);
+            return new SourceComicSnapshot(book, true);
+        } catch (IOException invalidCopy) {
+            checkCanceled(signal);
+            return new SourceComicSnapshot(book, false);
+        }
+    }
+
+    /** Publish a new revision without changing the old row or files until validation succeeds. */
+    ImportResult publishSourceComic(SourceComicIndex.Key key, SourceComicSnapshot before, File staged,
+                                    String title, CancellationSignal signal) throws Exception {
+        String hash = hashFile(staged, signal, importLimit("comic"));
+        ComicZipImport comic = ComicZipImport.prepare(context, staged, signal);
+        File target = null;
+        File retired = null;
+        boolean moved = false;
+        boolean committed = false;
+        boolean adoptedCover = false;
+        try {
+            File directory = new File(context.getFilesDir(), "books");
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
+                throw new IOException("无法创建书库目录");
+            SQLiteDatabase db = helper.getWritableDatabase();
+            db.beginTransaction();
+            try {
+                checkCanceled(signal);
+                String currentId = SourceComicIndex.find(db, key);
+                Book current = currentId == null ? null : find(currentId);
+                if (before.book == null && current != null) {
+                    verifyDownloadedDuplicate(current, signal);
+                    return new ImportResult(current, true);
+                }
+                if (before.book != null && (current == null || !before.book.id.equals(current.id)
+                        || !before.book.file.equals(current.file)))
+                    throw new IOException("本地章节已发生变化，请重新打开章节列表");
+                if (current != null && before.usable && hash.equals(storedHash(current.id))) {
+                    verifyDownloadedDuplicate(current, signal);
+                    return new ImportResult(current, true);
+                }
+                String id = current == null ? UUID.randomUUID().toString() : current.id;
+                String name = id + "--" + UUID.randomUUID() + ".cbz";
+                target = new File(directory, name);
+                if (current != null) retired = file(current);
+                if (!staged.renameTo(target)) throw new IOException("无法发布漫画归档");
+                moved = true;
+                Book updated = new Book(id, current == null ? title : current.title,
+                        "comic", name, current == null ? System.currentTimeMillis() : current.added);
+                ContentValues row = LibraryDatabase.values(id, updated.title, updated.format, name, updated.added, hash);
+                row.put("media_type", "comic");
+                row.put("page_count", comic.meta.pageCount);
+                row.put("cover_entry", comic.meta.coverEntry);
+                if (current == null) {
+                    row.put("order_index", firstOrderIndex(db) - 1);
+                    db.insertOrThrow(TABLE_BOOKS, null, row);
+                    insertComicDetails(db, id, comic);
+                    adoptedCover = true;
+                    SourceComicIndex.insert(db, key, id);
+                } else {
+                    // Keep existing title, cover and other editable metadata on refresh.
+                    db.update(TABLE_BOOKS, row, "id=?", new String[]{id});
+                    db.delete("media_items", "path=?", new String[]{current.file});
+                }
+                LibraryDatabase.writeMediaItemShadow(context, db, row);
+                checkCanceled(signal);
+                db.setTransactionSuccessful();
+                committed = true;
+                return new ImportResult(updated, false);
+            } finally {
+                try { db.endTransaction(); }
+                catch (RuntimeException uncertainCommit) {
+                    // Do not delete either version if the database commit outcome is unknown.
+                    moved = false;
+                    retired = null;
+                    adoptedCover = true;
+                    committed = true;
+                    throw uncertainCommit;
+                }
+            }
+        } finally {
+            if (moved && !committed) target.delete();
+            if (committed && retired != null) retired.delete();
+            if (!committed || !adoptedCover) CoverFiles.discard(context, comic.coverName);
+        }
+    }
+
+
+    private void verifyDownloadedDuplicate(Book book, CancellationSignal cancellation) throws IOException {
+        // A referenced book does not replace the only app-owned copy of a download.
+        String expected = storedHash(book.id);
+        if (expected == null || isReferenced(book)
+                || !expected.equals(hashFile(file(book), cancellation, importLimit(book.format))))
+            throw new IOException("同内容书籍没有可验证的本地副本，保留下载文件");
+    }
+
+    /**
+     * @param reuseReference 命中同内容书且对方是 SAF 引用书时是否复用。普通导入 / .olbook / 下载入库为 true
+     *                       （幂等，下载另有 verifyDownloadedDuplicate 兜底）；Open With 为 false，必须新建
+     *                       本地副本，避免打开一条随时失效的 SAF 引用。
+     */
     private ImportResult importContent(Uri uri, String displayName, String format, TaggedBookPackage.Payload pack,
-                                       CancellationSignal cancellation, String folderId, ImportProgress progress) throws Exception {
+                                       CancellationSignal cancellation, String folderId, ImportProgress progress,
+                                       boolean reuseReference, boolean keepChapterTitle) throws Exception {
         String id = UUID.randomUUID().toString();
         File directory = new File(context.getFilesDir(), "books");
         if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
@@ -820,7 +1186,9 @@ public final class BookStore {
         // A checked package payload is already an app-private temporary file. Adopt it instead
         // of writing a second full copy; Payload.close() safely tolerates its later rename/delete.
         File staged = pack == null ? new File(directory, ".import-" + id + ".part") : pack.file;
-        File committedFile = new File(directory, id + "." + format);
+        boolean comic = "comic".equals(format);
+        File committedFile = new File(directory, id + (comic ? ".cbz" : "." + format));
+        ComicZipImport comicImport = null;
         boolean committed = false;
 
         try {
@@ -842,26 +1210,40 @@ public final class BookStore {
             }
             checkCanceled(cancellation);
 
-            Book duplicate = findByHash(helper.getReadableDatabase(), sha256);
-            if (duplicate != null) {
+            Book duplicate = findImportDuplicate(helper.getReadableDatabase(), sha256, comic);
+            if (duplicate == null) {
+                duplicate = findLegacyDuplicate(sha256, comic, staged.length(), cancellation);
+            }
+            boolean reuseHit = org.openleaf.reader.core.ImportDedupPolicy.reuseDuplicate(
+                    duplicate != null, duplicate != null && isReferenced(duplicate), reuseReference);
+            if (reuseHit) {
                 publish(progress, displayName, ImportPhase.SAVE, 0, -1);
                 SQLiteDatabase duplicateDb=helper.getWritableDatabase();
                 duplicateDb.beginTransaction();
+                boolean stillReusable = false;
                 try{
                     checkCanceled(cancellation);
-                    duplicate=findByHash(duplicateDb,sha256);
-                    if (duplicate != null) applyImportMetadata(duplicateDb, duplicate.id, folderId, uri, displayName, pack);
+                    duplicate=findImportDuplicate(duplicateDb,sha256,comic);
+                    // 锁内二次判定：并发下命中被换成引用书时不得复用（退回新建本地副本）。
+                    stillReusable = org.openleaf.reader.core.ImportDedupPolicy.reuseDuplicate(
+                            duplicate != null, duplicate != null && isReferencedIn(duplicateDb, duplicate.id),
+                            reuseReference);
+                    if (stillReusable) applyImportMetadata(duplicateDb, duplicate.id, folderId, uri, displayName, pack);
                     checkCanceled(cancellation);
                     duplicateDb.setTransactionSuccessful();
                 }finally{duplicateDb.endTransaction();}
-                if(duplicate!=null)return new ImportResult(duplicate,true);
+                if(stillReusable && duplicate!=null)return new ImportResult(duplicate,true);
+                duplicate=null;
             }
 
             String title = pack == null ? deriveTitle(displayName, id) : pack.title;
             // Deliberately parse outside a SQLite transaction: EPUB parsing can take time.
             checkCanceled(cancellation);
             publish(progress, displayName, ImportPhase.VALIDATE, 0, -1);
-            if (!"pdf".equals(format)) {
+            if (comic) {
+                comicImport = ComicZipImport.prepare(context, staged, cancellation);
+                if (!keepChapterTitle) title = comicImport.info.titleOr(title);
+            } else if (!"pdf".equals(format)) {
                 String parsedTitle = BookParser.validateForImport(staged, format, () -> checkCanceled(cancellation));
                 checkCanceled(cancellation);
                 String stagedFallback = staged.getName().replaceFirst("(?i)\\.part$", "");
@@ -885,13 +1267,21 @@ public final class BookStore {
             db.beginTransaction();
             try {
                 checkCanceled(cancellation);
-                duplicateAfterLock = findByHash(db, sha256);
-                if (duplicateAfterLock == null) {
+                duplicateAfterLock = findImportDuplicate(db, sha256, comic);
+                boolean reuseLocked = org.openleaf.reader.core.ImportDedupPolicy.reuseDuplicate(
+                        duplicateAfterLock != null,
+                        duplicateAfterLock != null && isReferencedIn(db, duplicateAfterLock.id),
+                        reuseReference);
+                if (!reuseLocked) {
+                    // 没有重复，或命中引用书但本次要求本地副本：新建独立本地书。
+                    duplicateAfterLock = null;
                     ContentValues values = LibraryDatabase.values(candidate.id, candidate.title,
                             candidate.format, candidate.file, candidate.added, sha256);
                     values.put("order_index", firstOrderIndex(db) - 1);
+                    if (comicImport != null) putComicMetadata(values, comicImport.meta);
                     if (!staged.renameTo(committedFile)) throw new IOException("无法保存已导入文件");
                     db.insertOrThrow(TABLE_BOOKS, null, values);
+                    if (comicImport != null) insertComicDetails(db, candidate.id, comicImport);
                     LibraryDatabase.writeMediaItemShadow(context, db, values); // 3-B Y-1 双写
                     checkCanceled(cancellation);
                 }
@@ -907,7 +1297,10 @@ public final class BookStore {
             return new ImportResult(candidate, false);
         } finally {
             staged.delete();
-            if (!committed && committedFile.exists()) committedFile.delete();
+            if (!committed) {
+                if (committedFile.exists()) committedFile.delete();
+                if (comicImport != null) CoverFiles.discard(context, comicImport.coverName);
+            }
         }
     }
 
@@ -961,7 +1354,8 @@ public final class BookStore {
                                             String displayName, TaggedBookPackage.Payload pack) throws IOException {
         linkBook(db, id, folderId);
         if (pack == null) {
-            rememberSource(db, id, uri, displayName);
+            // A private staging path is consumed after import; it is not a recoverable source.
+            if (uri != null && "content".equals(uri.getScheme())) rememberSource(db, id, uri, displayName);
             return;
         }
         // Never silently overwrite a different local review on content de-duplication.
@@ -1118,7 +1512,7 @@ public final class BookStore {
 
     private static String deriveTitle(String displayName, String id) {
         String title = displayName == null ? "" : displayName.trim();
-        title = title.replaceFirst("(?i)\\.(txt|epub|pdf)$", "").trim();
+        title = title.replaceFirst("(?i)\\.(txt|epub|pdf|cbz|zip|cbr|rar)$", "").trim();
         return title.isEmpty() ? "未命名书籍" : title;
     }
 
@@ -1131,17 +1525,25 @@ public final class BookStore {
         if (lower.endsWith(".azw4")) {
             throw new IOException("该格式暂不支持（支持 MOBI / PRC / AZW / AZW3；AZW4 请先转换）。");
         }
-        if (lower.endsWith(".mobi") || lower.endsWith(".prc")
-                || lower.endsWith(".azw") || lower.endsWith(".azw3")) return "mobi";
+        if (hasMobiExtension(lower)) return "mobi";
         // 阶段 2-B：漫画归档走引用模式入库（cbz/zip + Q3 采纳后的 cbr/rar）
         if (org.openleaf.reader.core.ComicLibrary.isComic(name)) return "comic";
         String mime = context.getContentResolver().getType(uri);
         if ("application/pdf".equals(mime)) return "pdf";
         if ("application/epub+zip".equals(mime)) return "epub";
         if ("text/plain".equals(mime)) return "txt";
-        if ("application/x-mobipocket-ebook".equals(mime) || "application/x-mobi8-ebook".equals(mime)
-                || "application/vnd.amazon.ebook".equals(mime)) return "mobi";
-        throw new IOException("请选择 TXT、EPUB、PDF 或 MOBI 文件");
+        if (isMobiMime(mime)) return "mobi";
+        return null;
+    }
+
+    static boolean hasMobiExtension(String lowerName) {
+        return lowerName.endsWith(".mobi") || lowerName.endsWith(".prc")
+                || lowerName.endsWith(".azw") || lowerName.endsWith(".azw3");
+    }
+
+    static boolean isMobiMime(String mime) {
+        return "application/x-mobipocket-ebook".equals(mime) || "application/x-mobi8-ebook".equals(mime)
+                || "application/vnd.amazon.ebook".equals(mime);
     }
 
     private static IOException tooLarge(String format) {
@@ -1199,31 +1601,40 @@ public final class BookStore {
         return 1;
     }
 
-    /**
-     * 阶段 2-B：校验漫画归档并取页数/封面。只列条目名、不解压图片内容；
-     * RAR/CBR 需要 junrar（阶段二），此处明确拒绝而非静默失败。
-     */
-    private static org.openleaf.reader.core.ComicFlow.ComicMeta validateComicArchive(File file, String name,
-                                                                                     CancellationSignal cancellation)
-            throws IOException {
+    private static boolean isRarComic(String name) {
         String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".cbr") || lower.endsWith(".rar")) {
-            java.util.List<String> rarEntries = RarArchive.imageEntries(file);
-            return org.openleaf.reader.core.ComicFlow.metaFrom(rarEntries);
-        }
-        java.util.List<String> entries = new java.util.ArrayList<>();
-        try (InputStream raw = new FileInputStream(file);
-             java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(raw)) {
-            java.util.zip.ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                if (cancellation != null) checkCanceled(cancellation);
-                if (!entry.isDirectory()) entries.add(entry.getName());
-                if (entries.size() > org.openleaf.reader.core.ComicFlow.MAX_ENTRIES)
-                    throw new IOException("压缩包条目数超过上限");
+        return lower.endsWith(".rar") || lower.endsWith(".cbr");
+    }
+
+    private static void putComicMetadata(ContentValues row, org.openleaf.reader.core.ComicFlow.ComicMeta meta) {
+        row.put("media_type", org.openleaf.reader.core.ComicMigration.MEDIA_COMIC);
+        row.put("page_count", meta.pageCount);
+        row.put("cover_entry", meta.coverEntry);
+    }
+
+    private static void insertComicDetails(SQLiteDatabase db, String id, ComicZipImport comic) {
+        ContentValues details = new ContentValues();
+        details.put("book_id", id);
+        details.put("cover_name", comic.coverName);
+        details.put("author", comic.info.author);
+        details.put("description", comic.info.description);
+        db.insertOrThrow("book_metadata", null, details);
+    }
+
+    private static void validateDetectedPdf(File file) throws IOException {
+        try (ParcelFileDescriptor source = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
+            ParcelFileDescriptor owned = source.dup();
+            android.graphics.pdf.PdfRenderer renderer;
+            try {
+                renderer = new android.graphics.pdf.PdfRenderer(owned);
+            } catch (IOException | RuntimeException invalid) {
+                try { owned.close(); } catch (IOException cleanup) { invalid.addSuppressed(cleanup); }
+                throw new IOException("无法打开识别出的 PDF（文件可能损坏或需要密码）", invalid);
+            }
+            try (android.graphics.pdf.PdfRenderer opened = renderer) {
+                if (opened.getPageCount() < 1) throw new IOException("识别出的 PDF 没有可读页面");
             }
         }
-        if (entries.isEmpty()) throw new IOException("压缩包内没有条目");
-        return org.openleaf.reader.core.ComicFlow.metaFrom(entries);
     }
 
     private static void validatePdf(File file) throws IOException {
@@ -1237,6 +1648,51 @@ public final class BookStore {
             }
             if (!"%PDF-".equals(new String(header, StandardCharsets.US_ASCII)))
                 throw new IOException("文件不是有效的 PDF");
+        }
+    }
+
+    private Book findLegacyDuplicate(String hash, boolean ownedComic, long incomingLength,
+                                     CancellationSignal cancellation) throws IOException {
+        if (incomingLength <= 0) return null;
+        prepareImport(cancellation);
+        List<Book> candidates = unverifiedBySize.get(incomingLength);
+        if (candidates == null || candidates.isEmpty()) return null;
+        SQLiteDatabase db = helper.getWritableDatabase();
+        java.util.Iterator<Book> iterator = candidates.iterator();
+        while (iterator.hasNext()) {
+            checkCanceled(cancellation);
+            Book candidate = iterator.next();
+            if (ownedComic && !"comic".equals(candidate.format)) continue;
+            try {
+                File local = file(candidate);
+                if (!local.isFile() || local.length() != incomingLength) {
+                    iterator.remove();
+                    continue;
+                }
+                String digest = hashFile(local, cancellation, importLimit(candidate.format));
+                ContentValues values = new ContentValues();
+                values.put("sha256", digest);
+                db.update(TABLE_BOOKS, values, "id=? AND sha256 IS NULL", new String[]{candidate.id});
+                iterator.remove();
+                if (hash.equals(digest)) return candidate;
+            } catch (IOException | SecurityException inaccessible) {
+                iterator.remove();
+                // Keep imports usable when an old local row points at a missing or unreadable file.
+            }
+        }
+        if (candidates.isEmpty()) unverifiedBySize.remove(incomingLength);
+        return null;
+    }
+
+    private static Book findImportDuplicate(SQLiteDatabase db, String hash, boolean ownedComic) {
+        if (!ownedComic) return findByHash(db, hash);
+        // A SAF item never replaces a durable copy, even if it sorts before an owned copy.
+        try (Cursor cursor = db.query(TABLE_BOOKS,
+                new String[]{"id", "title", "format", "file", "added"},
+                "sha256=? AND format='comic' AND file<>'' AND NOT EXISTS "
+                        + "(SELECT 1 FROM book_references r WHERE r.book_id=books.id)",
+                new String[]{hash}, null, null, "order_index ASC", "1")) {
+            return cursor.moveToFirst() ? LibraryDatabase.toBook(db, cursor) : null;
         }
     }
 
@@ -1274,6 +1730,45 @@ public final class BookStore {
                 .remove("chapter_"+book.id).remove("offset_"+book.id)
                 .remove("bottom_"+book.id).remove("lineFraction_"+book.id)
                 .remove("progress_"+book.id).remove("opened_"+book.id).remove("pdf_page_"+book.id).remove("pdf_count_"+book.id).apply();
+    }
+
+    /** 从粘贴的文本直接创建本地 TXT 书籍并入库，返回新书 id。 */
+    Book importPastedText(String title, String content) throws Exception {
+        ensureMigrated();
+        String safeText = content == null ? "" : content;
+        if (safeText.trim().isEmpty()) throw new IOException("文本内容不能为空");
+        byte[] bytes = safeText.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_TXT_FILE) throw new IOException("文本内容超过大小上限");
+        String safeTitle = title == null ? "" : title.trim();
+        if (safeTitle.isEmpty()) {
+            String firstLine = safeText.trim().split("\\r?\\n", 2)[0].trim();
+            safeTitle = firstLine.isEmpty() ? "粘贴的文本" : (firstLine.length() > 36 ? firstLine.substring(0, 36) : firstLine);
+        }
+        String id = UUID.randomUUID().toString();
+        File directory = new File(context.getFilesDir(), "books");
+        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
+            throw new IOException("无法创建书库目录");
+        File destination = new File(directory, id + ".txt");
+        try (OutputStream output = new FileOutputStream(destination)) {
+            output.write(bytes);
+        }
+        String hash = hashFile(destination, null, MAX_TXT_FILE);
+        long now = System.currentTimeMillis();
+        SQLiteDatabase db = helper.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            ContentValues row = LibraryDatabase.values(id, safeTitle, "txt", destination.getName(), now, hash);
+            row.put("order_index", firstOrderIndex(db) - 1);
+            db.insertOrThrow(TABLE_BOOKS, null, row);
+            LibraryDatabase.writeMediaItemShadow(context, db, row);
+            db.setTransactionSuccessful();
+            return new Book(id, safeTitle, "txt", destination.getName(), now);
+        } catch (Exception failure) {
+            if (destination.exists()) destination.delete();
+            throw failure;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     void sample() throws Exception {

@@ -108,7 +108,7 @@ public final class EpubStreamingOomProbe {
         } else if ("s4".equals(kind)) {
             generateS4(files, 23L * MIB);
         } else if ("s4over".equals(kind)) {
-            generateS4(files, 24L * MIB + 4096L);
+            generateS4(files, BookParser.MAX_EPUB_READ_BYTES + 4096L);
         } else if ("s6".equals(kind)) {
             generateS6(files);
         } else {
@@ -141,7 +141,7 @@ public final class EpubStreamingOomProbe {
         files.put("OPS/package.opf", opf(items.toString(), spine.toString()));
     }
 
-    /** S4 / S4-over：单个 XHTML 条目逼近或超过 MAX_EPUB_ENTRY_BYTES。 */
+    /** S4 / S4-over：单个 XHTML 条目逼近旧 24MiB 边界，或超过 MAX_EPUB_READ_BYTES。 */
     private static void generateS4(Map<String, byte[]> files, long targetBytes) {
         byte[] unit = UNIT.getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream body = new ByteArrayOutputStream((int) targetBytes);

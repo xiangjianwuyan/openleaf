@@ -17,10 +17,16 @@ import java.util.regex.*;
 /** Independently implemented static subset of Legado's JSON source format. No script execution. */
 final class LegadoClient {
     static final int MAX_SOURCE_BYTES=1024*1024, MAX_RESPONSE=2*1024*1024, MAX_BOOKS=500, MAX_CHAPTERS=10000;
+    static final class ExploreTab {
+        final String title, url;
+        ExploreTab(String title, String url) { this.title = title; this.url = url; }
+    }
     static final class Source {
-        final String name,url,searchUrl;
+        final String name,url,searchUrl,exploreUrl;
+        final boolean enabled, enabledExplore;
         private final JSONObject raw;
-        final JSONObject search,info,toc,content;
+        final JSONObject search,explore,info,toc,content;
+        final List<ExploreTab> exploreTabs;
         Source(JSONObject input)throws Exception {
             if(input.toString().getBytes(StandardCharsets.UTF_8).length>MAX_SOURCE_BYTES)throw new IOException("单个书源超过1 MiB");
             raw=new JSONObject(input.toString());
@@ -28,11 +34,15 @@ final class LegadoClient {
             if(raw.optInt("bookSourceType",0)!=0)throw new IOException("只支持文字书源 bookSourceType=0");
             for(String key:new String[]{"jsLib","loginUrl","loginUi","loginCheckJs","coverDecodeJs","header"})
                 if(!raw.optString(key,"").trim().isEmpty())throw new IOException("暂不支持书源字段 "+key+"（脚本、登录或自定义请求头）");
+            enabled=raw.optBoolean("enabled",true);
+            enabledExplore=raw.optBoolean("enabledExplore",true);
             searchUrl=required(raw,"searchUrl",4096);requestUrl(this,searchUrl,"test",1);
-            search=rules(raw,"ruleSearch");info=rules(raw,"ruleBookInfo");toc=rules(raw,"ruleToc");content=rules(raw,"ruleContent");
+            exploreUrl=raw.optString("exploreUrl","").trim();
+            search=rules(raw,"ruleSearch");explore=rules(raw,"ruleExplore");info=rules(raw,"ruleBookInfo");toc=rules(raw,"ruleToc");content=rules(raw,"ruleContent");
             requireRule(search,"bookList");requireRule(search,"name");requireRule(search,"bookUrl");
             requireRule(toc,"chapterList");requireRule(toc,"chapterName");requireRule(toc,"chapterUrl");requireRule(content,"content");
             if(!content.optString("nextContentUrl","").isEmpty())throw new IOException("暂不支持分段正文 nextContentUrl，请使用单页正文规则");
+            exploreTabs=enabledExplore?parseExploreTabs(this,exploreUrl):Collections.emptyList();
         }
         JSONObject json()throws Exception{return new JSONObject(raw.toString());}
     }
@@ -74,11 +84,66 @@ final class LegadoClient {
     List<Book> search(Source source,String keyword,int page,CancellationSignal signal)throws Exception {
         if(keyword==null||keyword.trim().isEmpty()||keyword.length()>256||page<1||page>10000)throw new IOException("搜索词或页码无效");
         String address=requestUrl(source,source.searchUrl,keyword,page);Object root=page(address,signal);
-        List<Object> items=select(root,source.search.getString("bookList"));if(items.size()>MAX_BOOKS)throw new IOException("搜索结果超过500项，请使用分页规则");
+        return parseBookList(root,address,source.search,null,signal);
+    }
+    /** 发现页分类/榜单列表抓取：支持 {{page}} 分页；未配置 ruleExplore 时自动回退到 ruleSearch。 */
+    List<Book> explore(Source source,String exploreTemplate,int page,CancellationSignal signal)throws Exception {
+        if(exploreTemplate==null||exploreTemplate.trim().isEmpty()||page<1||page>10000)throw new IOException("发现地址或页码无效");
+        String address=requestUrl(source,exploreTemplate,"",page);Object root=page(address,signal);
+        boolean hasExplore=source.explore!=null&&!source.explore.optString("bookList","").trim().isEmpty();
+        JSONObject primary=hasExplore?source.explore:source.search;
+        JSONObject fallback=hasExplore?source.search:null;
+        return parseBookList(root,address,primary,fallback,signal);
+    }
+    private List<Book> parseBookList(Object root,String address,JSONObject primary,JSONObject fallback,CancellationSignal signal)throws Exception {
+        List<Object> items=select(root,primary.getString("bookList"));if(items.size()>MAX_BOOKS)throw new IOException("列表结果超过500项，请使用分页规则");
         ArrayList<Book> books=new ArrayList<>();
-        for(Object item:items){check(signal);String title=value(item,source.search,"name",false);String link=value(item,source.search,"bookUrl",false);if(title.isEmpty()||link.isEmpty())continue;
-            String url=resolve(address,link);books.add(new Book(title,value(item,source.search,"author",false),url,optionalUrl(address,value(item,source.search,"coverUrl",false)),value(item,source.search,"intro",true),url));}
+        for(Object item:items){check(signal);
+            String title=ruleValue(item,primary,fallback,"name",false);
+            String link=ruleValue(item,primary,fallback,"bookUrl",false);
+            if(title.isEmpty()||link.isEmpty())continue;
+            String url=resolve(address,link);
+            String author=ruleValue(item,primary,fallback,"author",false);
+            String cover=optionalUrl(address,ruleValue(item,primary,fallback,"coverUrl",false));
+            String intro=ruleValue(item,primary,fallback,"intro",true);
+            books.add(new Book(title,author,url,cover,intro,url));
+        }
         return books;
+    }
+    private static String ruleValue(Object item,JSONObject primary,JSONObject fallback,String key,boolean multiline)throws Exception {
+        if(primary!=null&&!primary.optString(key,"").trim().isEmpty())return value(item,primary,key,multiline);
+        if(fallback!=null&&!fallback.optString(key,"").trim().isEmpty())return value(item,fallback,key,multiline);
+        return "";
+    }
+    /** 解析 Legado exploreUrl（支持 JSON 数组与 `标题::URL` 换行/&& 文本格式），最多保留 64 个有效分类。 */
+    static List<ExploreTab> parseExploreTabs(Source source,String raw)throws Exception {
+        if(raw==null||raw.trim().isEmpty())return Collections.emptyList();
+        String trimmed=raw.trim();
+        rejectDynamic(trimmed);
+        ArrayList<ExploreTab> tabs=new ArrayList<>();
+        if(trimmed.startsWith("[")){
+            JSONArray array=new JSONArray(trimmed);
+            for(int i=0;i<array.length()&&tabs.size()<64;i++){
+                JSONObject obj=array.optJSONObject(i);if(obj==null)continue;
+                String title=obj.optString("title","").trim();
+                String url=obj.optString("url","").trim();
+                if(title.isEmpty()||url.isEmpty())continue;
+                requestUrl(source,url,"",1);
+                tabs.add(new ExploreTab(title,url));
+            }
+            return Collections.unmodifiableList(tabs);
+        }
+        for(String chunk:trimmed.split("(\\r?\\n|&&)+")){
+            if(tabs.size()>=64)break;
+            String line=chunk.trim();if(line.isEmpty())continue;
+            int sep=line.indexOf("::");if(sep<=0)continue;
+            String title=line.substring(0,sep).trim();
+            String url=line.substring(sep+2).trim();
+            if(title.isEmpty()||url.isEmpty())continue;
+            requestUrl(source,url,"",1);
+            tabs.add(new ExploreTab(title,url));
+        }
+        return Collections.unmodifiableList(tabs);
     }
     Book detail(Source source,Book book,CancellationSignal signal)throws Exception {
         Object root=page(book.url,signal);String init=source.info.optString("init","");if(!init.isEmpty()){List<Object> list=select(root,init);if(list.isEmpty())throw new IOException("详情 init 规则未匹配");root=list.get(0);}

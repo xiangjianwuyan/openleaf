@@ -331,11 +331,11 @@ public final class EpubChapterIndexerTest {
         }
     }
 
-    /** S4-over：24MiB+ 单条目必须被 Archive 拒绝且不留缓存。 */
+    /** S4-over：超过独立资源读取预算时拒绝，且不留缓存。 */
     private static void largeSampleS4Over() throws Exception {
         File epub = dir.resolve("s4over.epub").toFile();
         EpubStreamingOomProbe.generate("s4over", epub);
-        expectIndexFailure(epub, "24MB");
+        expectIndexFailure(epub, "资源读取超过 " + (BookParser.MAX_EPUB_READ_BYTES / (1024 * 1024)) + "MB");
         passed++;
     }
 

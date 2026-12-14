@@ -48,9 +48,9 @@ final class SystemBars {
             try {
                 View decor = window.getDecorView();
                 if (decor == null) return;
-                int flags = darkIcons
-                        ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-                        : 0;
+                int appearanceMask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                int flags = decor.getSystemUiVisibility() & ~appearanceMask;
+                if (darkIcons) flags |= appearanceMask;
                 decor.setSystemUiVisibility(flags);
             } catch (RuntimeException ignored) { /* 同上，不阻断启动 */ }
         }

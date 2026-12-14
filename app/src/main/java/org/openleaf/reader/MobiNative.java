@@ -52,6 +52,20 @@ public final class MobiNative {
     private static native String nativeTitle(long handle);
     private static native int nativeChapterCount(long handle);
     private static native String nativeChapterText(long handle, int index);
+    private static native TocEntry[] nativeToc(long handle);
+
+    /** A publication entry positioned in native segment zero, before Java chapter splitting. */
+    static final class TocEntry {
+        final String label;
+        final int utf16Offset;
+        final long depth;
+
+        private TocEntry(String label, int utf16Offset, long depth) {
+            this.label = label;
+            this.utf16Offset = utf16Offset;
+            this.depth = depth;
+        }
+    }
     private static native boolean nativeIsEncrypted(long handle);
     private static native void nativeClose(long handle);
 
@@ -157,6 +171,11 @@ public final class MobiNative {
          * 正常结束、空段、split 异常、sink 异常都在 finally 里 nativeClose。
          */
         @Override public void stream(File file, BookParser.ChapterSink sink) throws Exception {
+            stream(file, sink, null);
+        }
+
+        @Override public void stream(File file, BookParser.ChapterSink sink,
+                                     List<MobiChapters.TocEntry> tocOut) throws Exception {
             if (file == null || !file.isFile() || !file.canRead()) throw new IOException("电子书文件不存在或不可读取");
             if (!sLoaded) throw new IOException(NO_SO, sLoadError);
             long handle;
@@ -175,8 +194,25 @@ public final class MobiNative {
                 for (int i = 0; i < segments && remaining > 0; i++) {
                     String text = nativeChapterText(handle, i);
                     if (text == null || text.isEmpty()) continue;
-                    List<MobiChapters.Chapter> part =
-                            MobiChapters.split(text, remaining, BookParser.MAX_CHAPTER_CHARS);
+                    List<MobiChapters.Chapter> part;
+                    if (i == 0 && tocOut != null) {
+                        TocEntry[] nativeEntries = nativeToc(handle);
+                        List<MobiChapters.RawTocEntry> rawToc = null;
+                        if (nativeEntries != null && nativeEntries.length > 0) {
+                            rawToc = new ArrayList<>(nativeEntries.length);
+                            for (TocEntry entry : nativeEntries) {
+                                if (entry == null || entry.label == null) continue;
+                                int depth = entry.depth < 0 ? 0 : (int) Math.min(entry.depth, 16L);
+                                rawToc.add(new MobiChapters.RawTocEntry(entry.label, depth, entry.utf16Offset));
+                            }
+                        }
+                        MobiChapters.SplitResult split = MobiChapters.splitWithToc(
+                                text, remaining, BookParser.MAX_CHAPTER_CHARS, rawToc, produced);
+                        part = split.chapters;
+                        tocOut.addAll(split.toc);
+                    } else {
+                        part = MobiChapters.split(text, remaining, BookParser.MAX_CHAPTER_CHARS);
+                    }
                     for (MobiChapters.Chapter chapter : part) {
                         // 切分完全交给 MobiChapters.split，保留 (i/n) 后缀；MOBI 无 spine / 源偏移，
                         // 按契约 spineIndex 恒 -1，chapterKey 由索引器生成 "chapter:<globalOrdinal>"。

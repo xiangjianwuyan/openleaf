@@ -9,12 +9,12 @@ import org.openleaf.reader.core.Direction;
  * v4 方向偏好持久化（Android 边界）。
  *
  * <p>SP/key 为 {@code openleaf_ui/direction}（int 0/1/2，默认 A/STUDY），与阅读主题
- * {@code reader/theme} + {@code themeFollowSystem} 以及 {@code shelf}、{@code openleaf_plugins}
+ * {@code reader/theme} + {@code themeFollowSystem} 以及 {@code shelf}、{@code openleaf_extension_packs}
  * 完全独立，互不读写。clamp 统一走 {@link Direction#fromInt(int)}。
  *
  * <p>{@code sCachedDirection} 记录本进程最近一次 {@link #direction(Context)} 观测到的方向，
  * 供 {@link #directionChanged(Context)} 在 onResume 判定是否需要重绘 chrome；阅读位置、
- * 书库搜索/筛选/选中、插件启停均不由此类触碰。
+ * 书库搜索/筛选/选中、扩展包启停均不由此类触碰。
  */
 final class UiPrefs {
     static final String SP = "openleaf_ui";

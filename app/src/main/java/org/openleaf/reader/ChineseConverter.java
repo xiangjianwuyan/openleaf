@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 简繁单字转换。算法借鉴 foliate-js (MIT) 的查表替换思路，由 OpenLeaf 自行实现。
+ * 简繁单字转换。算法借鉴 foliate-js 的查表替换思路，由 OpenLeaf 自行实现。
  * 只转换 CJK 基本区字符，未收录字原样保留；映射表见 ChineseTable。
  */
 final class ChineseConverter {

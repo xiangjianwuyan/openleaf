@@ -14,7 +14,8 @@ import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 
 /**
@@ -27,75 +28,172 @@ import java.util.Properties;
 final class AssetDownloader implements DownloadUseCase.Fetcher {
     private static final long DEFAULT_MAX = org.openleaf.reader.core.BookParser.MAX_IMPORT_BYTES;
     private static final int MAX_REDIRECTS = 5;
-    private final Context app;
+    private static final java.util.Set<String> ACTIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.regex.Pattern STRONG_ETAG = java.util.regex.Pattern.compile("\"[!#-~\\u0080-\\u00ff]*\"");
+    private static final java.util.logging.Logger LOG = java.util.logging.Logger.getLogger(AssetDownloader.class.getName());
+    private final File dir;
+    private final UrlPolicy urlPolicy;
     private final long budget;
+    private final TransferControl control;
+
+    interface UrlPolicy { String check(String url) throws IOException; }
+    interface ConnectionFactory { HttpURLConnection open(URL url) throws IOException; }
+    private final ConnectionFactory connections;
 
     AssetDownloader(Context context) {
-        this.app = context.getApplicationContext();
-        this.budget = DEFAULT_MAX;
+        this(context, new TransferControl());
+    }
+
+    AssetDownloader(Context context, TransferControl control) {
+        this(new File(context.getApplicationContext().getFilesDir(), "downloads"), DEFAULT_MAX, CatalogClient::checkedUrl, control);
+    }
+
+    AssetDownloader(File dir, long budget, UrlPolicy urlPolicy) {
+        this(dir, budget, urlPolicy, new TransferControl());
+    }
+
+    AssetDownloader(File dir, long budget, UrlPolicy urlPolicy, TransferControl control) {
+        this(dir, budget, urlPolicy, control, url -> (HttpURLConnection) url.openConnection());
+    }
+
+    AssetDownloader(File dir, long budget, UrlPolicy urlPolicy, TransferControl control, ConnectionFactory connections) {
+        this.control = control;
+        this.connections = connections;
+        this.dir = dir;
+        this.budget = budget;
+        this.urlPolicy = urlPolicy;
+    }
+
+    static final class TransferControl {
+        private HttpURLConnection current;
+        private volatile boolean cancelled;
+
+        void cancel() {
+            HttpURLConnection connection;
+            synchronized (this) {
+                if (cancelled) return;
+                cancelled = true;
+                connection = current;
+            }
+            if (connection != null) {
+                // Closing a response may block; never disconnect on the UI thread.
+                Thread disconnect = new Thread(() -> disconnectSafely(connection), "openleaf-download-stop");
+                disconnect.setDaemon(true);
+                disconnect.start();
+            }
+        }
+
+        boolean cancelled() { return cancelled; }
+        void check() throws IOException {
+            if (cancelled) throw new IOException("下载已取消");
+        }
+
+        synchronized void attach(HttpURLConnection connection) throws IOException {
+            check();
+            current = connection;
+        }
+
+        synchronized void detach(HttpURLConnection connection) {
+            if (current == connection) current = null;
+        }
+
+        synchronized void publish(File staged, File target) throws IOException {
+            check();
+            Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        }
     }
 
     @Override public DownloadUseCase.Result fetch(DownloadUseCase.Request request) throws IOException {
+        String key = request.stagingKey.isEmpty() ? java.util.UUID.randomUUID().toString() : request.stagingKey;
+        if (!ACTIVE.add(key)) return DownloadUseCase.Result.fail("该下载条目正在执行");
+        try { return fetchLocked(request, key); }
+        finally { ACTIVE.remove(key); }
+    }
+
+    private DownloadUseCase.Result fetchLocked(DownloadUseCase.Request request, String key) throws IOException {
         String name = DownloadPolicy.safeFileName(request.fileName, 80);
-        File dir = new File(app.getFilesDir(), "downloads");
-        if (!dir.isDirectory() && !dir.mkdirs()) return DownloadUseCase.Result.fail("无法创建下载目录");
+        // Keep unpublished data out of the directory scanned by the catalog importer.
+        File staging = new File(dir, ".staging");
+        if (!staging.isDirectory() && !staging.mkdirs() && !staging.isDirectory())
+            return DownloadUseCase.Result.fail("无法创建下载暂存目录");
         File target = new File(dir, java.util.UUID.randomUUID() + "-" + name);
-        File staged = new File(dir, target.getName() + ".part");
-        File meta = new File(dir, target.getName() + ".part.meta");
-        String url = request.url;
-        String lastEtag = "", lastModified = "";
+        File staged = new File(staging, key + ".part");
+        File meta = new File(staging, key + ".part.meta");
+        File receipt = request.stagingKey.isEmpty() ? null : new File(staging, key + ".published");
+        long limit = request.expectedBytes > 0 ? request.expectedBytes : budget;
         try {
-            if (!DownloadPolicy.quotaAllows(0, request.expectedBytes > 0 ? request.expectedBytes : budget,
-                    budget, usableSpace(dir)))
-                return DownloadUseCase.Result.fail("下载超出本地配额或空间不足");
-            url = CatalogClient.checkedUrl(request.url);
+            control.check();
+            if (limit > budget) return DownloadUseCase.Result.fail("下载超出本地配额");
+            String url = urlPolicy.check(request.url);
+            String identity = receipt == null ? "" : ContentContracts.hashHex((url + "\n" + name + "\n"
+                    + request.expectedBytes + "\n" + request.expectedSha256).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (receipt != null && receipt.isFile()) {
+                DownloadUseCase.Result recovered = recoverPublished(receipt, identity, name, limit);
+                if (recovered != null) return recovered;
+            }
 
             // 读取本地断点元数据；仅当 URL 一致且标识可验证时才考虑续传
             Breakpoint bp = readBreakpoint(meta);
             long localBytes = staged.isFile() ? staged.length() : 0;
             boolean canTryResume = bp != null && url.equals(bp.url)
-                    && DownloadPolicy.resumeEligible(localBytes, budget, bp.etag, bp.lastModified);
-            if (!canTryResume && staged.exists()) { staged.delete(); localBytes = 0; deleteBreakpoint(meta); }
+                    && localBytes > 0 && localBytes < bp.total && bp.total <= limit
+                    && (request.expectedBytes <= 0 || request.expectedBytes == bp.total)
+                    && STRONG_ETAG.matcher(bp.etag).matches();
+            if (!canTryResume) {
+                if (staged.exists() && !staged.delete()) return DownloadUseCase.Result.fail("无法清理旧下载断点");
+                localBytes = 0;
+                deleteBreakpoint(meta);
+            }
 
             HttpURLConnection connection = null;
-            if (bp != null) { lastEtag = bp.etag == null ? "" : bp.etag; lastModified = bp.lastModified == null ? "" : bp.lastModified; }
             try {
-                connection = openConnection(url, canTryResume ? localBytes : 0);
+                connection = openConnection(url, localBytes, canTryResume ? bp : null);
                 long declared = connection.getContentLengthLong();
-                long limit = request.expectedBytes > 0 ? request.expectedBytes : budget;
 
                 // Range 判定：206 且起点匹配 + 资源标识一致才续；否则丢弃 part 从头下
                 DownloadPolicy.RangeDecision decision = canTryResume
                         ? DownloadPolicy.rangeDecision(connection.getResponseCode(),
                                 connection.getHeaderField("Content-Range"), localBytes, declared)
                         : DownloadPolicy.noRange("无本地断点");
-                boolean resume = decision.resume && DownloadPolicy.identityMatches(
-                        bp.etag, connection.getHeaderField("ETag"),
-                        bp.lastModified, connection.getHeaderField("Last-Modified"));
+                boolean resume = decision.resume && identityEncoding(connection) && decision.total == bp.total
+                        && bp.effectiveUrl.equals(connection.getURL().toExternalForm())
+                        && bp.etag.equals(connection.getHeaderField("ETag"));
                 if (!resume && canTryResume) {
-                    connection.disconnect(); connection = null;
-                    staged.delete(); localBytes = 0; deleteBreakpoint(meta);
-                    connection = openConnection(url, 0);
+                    int resumeStatus = connection.getResponseCode();
+                    if (resumeStatus != 200 && resumeStatus != 206 && resumeStatus != 416)
+                        return DownloadUseCase.Result.fail("HTTP " + resumeStatus + "，已保留下载断点");
+                    closeConnection(connection); connection = null;
+                    if (staged.exists() && !staged.delete()) return DownloadUseCase.Result.fail("无法清理旧下载断点");
+                    localBytes = 0;
+                    deleteBreakpoint(meta);
+                    connection = openConnection(url, 0, null);
                     declared = connection.getContentLengthLong();
                 }
-                if (connection.getResponseCode() < 200 || connection.getResponseCode() >= 300)
-                    return DownloadUseCase.Result.fail("HTTP " + connection.getResponseCode());
-                if (declared > limit && !resume) return DownloadUseCase.Result.fail("资源超过大小上限");
-
+                int status = connection.getResponseCode();
+                if (!resume && status != HttpURLConnection.HTTP_OK)
+                    return DownloadUseCase.Result.fail("全量下载要求 HTTP 200，实际 HTTP " + status);
+                if (!identityEncoding(connection)) return DownloadUseCase.Result.fail("下载响应未使用原始字节编码");
                 long startAt = resume ? localBytes : 0;
-                // 校验预算：续传时本地+本次不能超过上限
-                if (resume && declared != DownloadPolicy.UNKNOWN_LENGTH && startAt + declared > limit)
-                    return DownloadUseCase.Result.fail("续传后总长度超过上限");
+                long responseTotal = resume ? decision.total : declared;
+                if (responseTotal > limit) return DownloadUseCase.Result.fail("资源超过大小上限");
+                long expectedBody = responseTotal == DownloadPolicy.UNKNOWN_LENGTH
+                        ? DownloadPolicy.UNKNOWN_LENGTH : responseTotal - startAt;
 
+                long incoming = expectedBody == DownloadPolicy.UNKNOWN_LENGTH ? limit - startAt : expectedBody;
+                if (!DownloadPolicy.quotaAllows(startAt, incoming, limit, usableSpace(dir)))
+                    return DownloadUseCase.Result.fail("下载超出本地配额或空间不足");
                 String responseEtag = connection.getHeaderField("ETag");
-                String responseLast = connection.getHeaderField("Last-Modified");
-                if (responseEtag != null && !responseEtag.trim().isEmpty()) lastEtag = responseEtag;
-                if (responseLast != null && !responseLast.trim().isEmpty()) lastModified = responseLast;
-                long written = writeBody(connection, staged, startAt, limit - startAt);
-                // 本次响应体写入完整：清掉断点元数据，避免完整 part 被误判为续传起点
-                deleteBreakpoint(meta);
+                // Persist the response identity before the first byte; process death never reaches catch.
+                if (!resume && !request.stagingKey.isEmpty() && responseTotal > 0 && responseEtag != null
+                        && STRONG_ETAG.matcher(responseEtag).matches()) {
+                    saveBreakpoint(meta, new Breakpoint(url, connection.getURL().toExternalForm(), responseEtag, responseTotal));
+                }
+                long written = writeBody(connection, staged, startAt, incoming);
+                if (expectedBody != DownloadPolicy.UNKNOWN_LENGTH && written != expectedBody)
+                    throw new IOException("下载响应体长度与声明不符");
 
                 // 完整文件重新计算哈希（续传时对全部字节摘要，不信任分段的旧摘要）
+                control.check();
                 String sha = hashFile(staged);
                 if (written == 0 && startAt == 0) return DownloadUseCase.Result.fail("下载内容为空");
                 long total = startAt + written;
@@ -104,39 +202,56 @@ final class AssetDownloader implements DownloadUseCase.Fetcher {
                 if (request.expectedSha256 != null && !request.expectedSha256.isEmpty()
                         && !request.expectedSha256.equalsIgnoreCase(sha))
                     return DownloadUseCase.Result.fail("下载内容校验失败");
-                if (!staged.renameTo(target)) return DownloadUseCase.Result.fail("提交下载文件失败");
-                deleteBreakpoint(meta);
+                // Persist proof before rename. The target itself distinguishes prepared from published.
+                if (receipt != null) {
+                    Properties proof = new Properties();
+                    proof.setProperty("identity", identity);
+                    proof.setProperty("file", target.getName());
+                    proof.setProperty("bytes", Long.toString(total));
+                    proof.setProperty("sha256", sha);
+                    saveProperties(receipt, proof);
+                }
+                control.publish(staged, target);
+                try { deleteBreakpoint(meta); }
+                catch (IOException cleanup) { LOG.warning("Committed download checkpoint cleanup failed"); }
                 return DownloadUseCase.Result.ok(target.getAbsolutePath(), sha);
             } finally {
-                if (connection != null) connection.disconnect();
+                if (connection != null) closeConnection(connection);
             }
         } catch (Exception error) {
-            // 网络中断时保留 .part + 元数据供下次续传；无响应标识则删除 part（不可验证，明确重下）
-            if (staged.isFile() && staged.length() > 0
-                    && (!lastEtag.trim().isEmpty() || !lastModified.trim().isEmpty()))
-                saveBreakpoint(meta, url, lastEtag, lastModified);
-            else { staged.delete(); deleteBreakpoint(meta); }
+            // Keep only bytes paired with a persisted checkpoint. No metadata is created on failure.
+            if (!meta.isFile() && staged.exists() && !staged.delete())
+                LOG.warning("Unverified partial download could not be removed");
             return DownloadUseCase.Result.fail(error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
         }
     }
 
     /** 打开连接（含重定向），可选 Range 头。 */
-    private HttpURLConnection openConnection(String startUrl, long from) throws Exception {
+    private HttpURLConnection openConnection(String startUrl, long from, Breakpoint checkpoint) throws Exception {
         String url = startUrl;
         HttpURLConnection connection = null;
         for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection = connections.open(new URL(url));
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(20000);
             connection.setRequestProperty("User-Agent", "OpenLeaf/1.0 DownloadAdapter");
-            if (from > 0) connection.setRequestProperty("Range", "bytes=" + from + "-");
-            int code = connection.getResponseCode();
+            connection.setRequestProperty("Accept-Encoding", "identity");
+            if (checkpoint != null && checkpoint.effectiveUrl.equals(connection.getURL().toExternalForm())) {
+                connection.setRequestProperty("Range", "bytes=" + from + "-");
+                connection.setRequestProperty("If-Range", checkpoint.etag);
+            }
+            int code;
+            try {
+                control.attach(connection);
+                code = connection.getResponseCode();
+                control.check();
+            } catch (IOException | RuntimeException failure) { closeConnection(connection); throw failure; }
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                 String next = connection.getHeaderField("Location");
-                connection.disconnect(); connection = null;
+                closeConnection(connection); connection = null;
                 if (next == null) throw new IOException("重定向缺少地址");
-                url = CatalogClient.checkedUrl(new URI(url).resolve(next).toString());
+                url = urlPolicy.check(new URI(url).resolve(next).toString());
                 continue;
             }
             break;
@@ -145,9 +260,28 @@ final class AssetDownloader implements DownloadUseCase.Fetcher {
         return connection;
     }
 
+    private void closeConnection(HttpURLConnection connection) {
+        control.detach(connection);
+        disconnectSafely(connection);
+    }
+
+    private static void disconnectSafely(HttpURLConnection connection) {
+        try { connection.disconnect(); }
+        catch (RuntimeException cleanup) {
+            // Cleanup must not replace a transfer outcome. Do not log URLs or exception messages.
+            LOG.warning("Download connection cleanup failed: " + cleanup.getClass().getSimpleName());
+        }
+    }
+
+    private static boolean identityEncoding(HttpURLConnection connection) {
+        String encoding = connection.getHeaderField("Content-Encoding");
+        return encoding == null || "identity".equalsIgnoreCase(encoding.trim());
+    }
+
     /** 写入响应体；startAt>0 时以 raf 追加模式续写。返回本次写入字节数。 */
     private long writeBody(HttpURLConnection connection, File staged, long startAt, long budget) throws IOException {
         long written = 0;
+        control.check();
         try (InputStream in = connection.getInputStream()) {
             if (startAt > 0) {
                 try (RandomAccessFile raf = new RandomAccessFile(staged, "rw")) {
@@ -157,8 +291,10 @@ final class AssetDownloader implements DownloadUseCase.Fetcher {
                     while ((n = in.read(buffer)) != -1) {
                         written += n;
                         if (written > budget) throw new IOException("下载超过大小上限");
+                        control.check();
                         raf.write(buffer, 0, n);
                     }
+                    raf.getFD().sync();
                 }
             } else {
                 try (FileOutputStream out = new FileOutputStream(staged)) {
@@ -167,9 +303,10 @@ final class AssetDownloader implements DownloadUseCase.Fetcher {
                     while ((n = in.read(buffer)) != -1) {
                         written += n;
                         if (written > budget) throw new IOException("下载超过大小上限");
+                        control.check();
                         out.write(buffer, 0, n);
                     }
-                    out.flush();
+                    out.getFD().sync();
                 }
             }
         }
@@ -185,9 +322,10 @@ final class AssetDownloader implements DownloadUseCase.Fetcher {
 
     // ---------- 断点元数据 sidecar（纯文本 Properties，避免引入依赖） ----------
     private static final class Breakpoint {
-        final String url, etag, lastModified;
-        Breakpoint(String url, String etag, String lastModified) {
-            this.url = url; this.etag = etag; this.lastModified = lastModified;
+        final String url, effectiveUrl, etag;
+        final long total;
+        Breakpoint(String url, String effectiveUrl, String etag, long total) {
+            this.url = url; this.effectiveUrl = effectiveUrl; this.etag = etag; this.total = total;
         }
     }
 
@@ -196,22 +334,58 @@ final class AssetDownloader implements DownloadUseCase.Fetcher {
         try (InputStream in = new java.io.FileInputStream(meta)) {
             Properties p = new Properties();
             p.load(in);
-            return new Breakpoint(p.getProperty("url", ""), p.getProperty("etag", ""), p.getProperty("lastModified", ""));
-        } catch (Exception ignored) { return null; }
+            return new Breakpoint(p.getProperty("url", ""), p.getProperty("effectiveUrl", ""),
+                    p.getProperty("etag", ""), Long.parseLong(p.getProperty("total", "0")));
+        } catch (IOException | IllegalArgumentException invalid) {
+            LOG.warning("Invalid download checkpoint; restarting download");
+            return null;
+        }
     }
 
-    /** 在失败前保存断点元数据（由 writeBody 之后的成功路径之外调用；此处在 fetch 末尾钩子中处理）。 */
-    private void saveBreakpoint(File meta, String url, String etag, String lastModified) {
-        try (FileOutputStream out = new FileOutputStream(meta)) {
-            Properties p = new Properties();
-            p.setProperty("url", url == null ? "" : url);
-            p.setProperty("etag", etag == null ? "" : etag);
-            p.setProperty("lastModified", lastModified == null ? "" : lastModified);
-            p.store(out, "OpenLeaf download breakpoint");
-        } catch (Exception ignored) { }
+    private DownloadUseCase.Result recoverPublished(File receipt, String identity, String name, long limit) throws IOException {
+        Properties proof = new Properties();
+        try (InputStream in = new java.io.FileInputStream(receipt)) { proof.load(in); }
+        if (!identity.equals(proof.getProperty("identity")))
+            throw new IOException("已提交记录与下载请求不一致");
+        String fileName = proof.getProperty("file", "");
+        if (!fileName.matches("[0-9a-f-]{36}-" + java.util.regex.Pattern.quote(name)))
+            throw new IOException("已提交记录的文件名无效");
+        File published = new File(dir, fileName);
+        if (Files.isSymbolicLink(published.toPath())) throw new IOException("已提交文件路径无效");
+        if (!published.exists()) return null; // e.g. the process stopped before the atomic rename.
+        long bytes = Long.parseLong(proof.getProperty("bytes", "0"));
+        String sha = proof.getProperty("sha256", "");
+        if (!published.isFile() || bytes <= 0 || bytes > limit || published.length() != bytes
+                || !sha.matches("[0-9a-f]{64}") || !sha.equals(hashFile(published)))
+            throw new IOException("已提交文件与校验记录不一致");
+        control.check();
+        return DownloadUseCase.Result.ok(published.getAbsolutePath(), sha);
     }
 
-    private void deleteBreakpoint(File meta) { if (meta.exists()) meta.delete(); }
+    private void saveBreakpoint(File meta, Breakpoint checkpoint) throws IOException {
+        Properties p = new Properties();
+        p.setProperty("url", checkpoint.url);
+        p.setProperty("effectiveUrl", checkpoint.effectiveUrl);
+        p.setProperty("etag", checkpoint.etag);
+        p.setProperty("total", Long.toString(checkpoint.total));
+        saveProperties(meta, p);
+    }
+
+    private void saveProperties(File meta, Properties p) throws IOException {
+        File pending = new File(meta.getPath() + ".new");
+        try {
+            try (FileOutputStream out = new FileOutputStream(pending)) {
+                p.store(out, "OpenLeaf download metadata");
+                out.getFD().sync();
+            }
+            Files.move(pending.toPath(), meta.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            if (pending.exists() && !pending.delete())
+                LOG.warning("Temporary checkpoint could not be removed");
+        }
+    }
+
+    private void deleteBreakpoint(File meta) throws IOException { Files.deleteIfExists(meta.toPath()); }
 
     private static long usableSpace(File dir) {
         try { return dir.getUsableSpace(); }

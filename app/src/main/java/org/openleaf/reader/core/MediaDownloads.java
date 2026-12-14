@@ -33,6 +33,33 @@ public final class MediaDownloads {
         }
     }
 
+    private static final String JOB_PREFIX = "media-video-v1:";
+
+    /** Store the existing stable media key, not a signed URL or source credentials. */
+    public static String jobSource(String mediaKey) {
+        if (!validKey(mediaKey)) throw new IllegalArgumentException("invalid media key");
+        return JOB_PREFIX + mediaKey;
+    }
+
+    public static String keyFromJobSource(String source) {
+        if (source == null || !source.startsWith(JOB_PREFIX)) return null;
+        String key = source.substring(JOB_PREFIX.length());
+        return validKey(key) ? key : null;
+    }
+
+    private static boolean validKey(String key) { return key != null && key.matches("[0-9a-f]{64}"); }
+
+    /** Only a nonempty final file directly in the private download directory can be indexed. */
+    public static Entry publishedEntry(File filesDir, String output, String title) throws IOException {
+        if (output == null || output.isEmpty()) return null;
+        File downloads = new File(filesDir.getCanonicalFile(), "downloads");
+        File file = new File(output).getCanonicalFile();
+        if (!downloads.equals(file.getParentFile()) || !file.isFile()) return null;
+        long bytes = file.length();
+        String relative = "downloads/" + file.getName();
+        return bytes > 0 && safeRelative(relative) ? new Entry(relative, title, bytes) : null;
+    }
+
     /**
      * 稳定键：SHA-256(sourceId + "|" + itemId) 的 64 位小写十六进制。
      * 同一个源条目在任意时刻拿到的 stream URL 可以不同，键始终不变。

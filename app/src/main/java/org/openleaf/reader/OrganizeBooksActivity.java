@@ -162,7 +162,7 @@ public final class OrganizeBooksActivity extends Activity {
         if (action.equals("unfile")) return "已选 " + bookIds.size() + " 本。" + scopeText(false);
         if (action.equals("delete")) return "将删除该文件夹及全部子文件夹的归档关系；书籍和原文件保留。来源目录重扫后可能重建归档。";
         if (action.equals("rename")) return "修改书架显示名称，手机原目录不变；重新扫描仍保留此显示名称。";
-        return "在当前归档位置创建子文件夹；手机文件不移动。";
+        return "在当前归档位置创建子文件夹（可继续嵌套）；手机文件不移动。";
     }
     private String scopeText(boolean moving) {
         String from = getIntent().getStringExtra("fromFolderId");

@@ -49,7 +49,7 @@ adb shell app_process -Djava.class.path=/data/local/tmp/videofixture/classes.dex
 # 5. 校验：cd validation/fixtures && sha256sum -c MANIFEST.sha256
 ```
 
-## 设备编码器诊断（真机 74e7d510 / Android 17）
+## 设备编码器诊断（真机 <device-id> / Android 17）
 
 生成器会先枚举 `MediaCodecList(ALL_CODECS)` 的全部编码器并以 `VIDEOFIX ENCODERS_*` 打印。本机可用的 H.264 编码器含：
 

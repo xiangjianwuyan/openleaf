@@ -58,7 +58,7 @@ public final class ArchitectureFollowupTest {
         test("下载 Range：200 从头、206 校验起点与总数", () -> {
             DownloadPolicy.RangeDecision d200 = DownloadPolicy.rangeDecision(200, null, 100, 1000);
             require(d200.from == 0 && !d200.resume, "200 应从头");
-            DownloadPolicy.RangeDecision ok = DownloadPolicy.rangeDecision(206, "bytes 100-999/1000", 100, 1000);
+            DownloadPolicy.RangeDecision ok = DownloadPolicy.rangeDecision(206, "bytes 100-999/1000", 100, 900);
             require(ok.from == 100 && ok.resume, "206 起点一致应续传");
             DownloadPolicy.RangeDecision mismatch = DownloadPolicy.rangeDecision(206, "bytes 50-999/1000", 100, 1000);
             require(!mismatch.resume, "起点不一致应从头");
@@ -88,7 +88,18 @@ public final class ArchitectureFollowupTest {
                 fetched[0]++;
                 if (request.url.endsWith("2.txt")) return DownloadUseCase.Result.fail("校验失败");
                 return DownloadUseCase.Result.ok("/cache/1.txt", "sha1");
-            }, null);
+            }, new DownloadUseCase.Progress() {
+                public boolean cancelled() { return false; }
+                public void onItemDone(int processed, int total, DownloadUseCase.Result item) {
+                    ContentContracts.JobRepository.JobSnapshot saved = jobs.snapshot("dl-1");
+                    require(saved.state == ContentContracts.JobState.RUNNING && saved.processed == processed,
+                            "通知前须落盘运行状态与处理计数");
+                    require(saved.added == 1 && saved.failed == processed - 1, "成功和失败计数须与条目一致");
+                    require(jobs.items("dl-1").get(processed - 1).state == (item.success
+                            ? ContentContracts.ItemState.DONE : ContentContracts.ItemState.FAILED),
+                            "通知前须落盘条目结果");
+                }
+            });
             require(first.succeeded == 1 && first.failed == 1, "应一成一败");
             require(jobs.items("dl-1").get(1).state == ContentContracts.ItemState.FAILED, "失败应持久化");
 
@@ -101,6 +112,69 @@ public final class ArchitectureFollowupTest {
             require(resumed.size() == 1 && resumed.get(0).endsWith("2.txt"), "只应重试失败项");
             require(second.succeeded == 2 && second.failed == 0, "续跑应全部成功");
             require(jobs.snapshot("dl-1").state == ContentContracts.JobState.DONE, "任务应完成");
+        });
+
+        test("下载过程退出后按已提交条目恢复", () -> {
+            List<DownloadUseCase.Request> requests = List.of(
+                    new DownloadUseCase.Request("https://example.invalid/a", "a.txt", "", -1),
+                    new DownloadUseCase.Request("https://example.invalid/b", "b.txt", "", -1));
+            ContentContracts.JobRepository jobs = new ContentContracts.InMemoryJobRepository();
+            String id = "interrupted-checkpoint";
+            jobs.create(id, "download", "fixture", DownloadUseCase.toJobItems(requests));
+            RuntimeException exit = new RuntimeException("fixture interruption after checkpoint");
+            try {
+                DownloadUseCase.run(requests, jobs, id, request -> {
+                    require(request.fileName.equals("a.txt"), "退出前只处理第一项");
+                    return DownloadUseCase.Result.ok("/fixture/a.txt", "sha");
+                }, new DownloadUseCase.Progress() {
+                    public boolean cancelled() { return false; }
+                    public void onItemDone(int processed, int total, DownloadUseCase.Result result) { throw exit; }
+                });
+                throw new AssertionError("未触发中断");
+            } catch (RuntimeException e) { require(e == exit, "只能由测试注入中断"); }
+            require(jobs.snapshot(id).state == ContentContracts.JobState.RUNNING && jobs.snapshot(id).processed == 1,
+                    "中断后保留已提交进度");
+            DownloadUseCase.Summary resumed = DownloadUseCase.run(DownloadUseCase.restorePlan(jobs.items(id)), jobs, id,
+                    request -> {
+                        require(request.fileName.equals("b.txt"), "恢复不重传已提交项");
+                        return DownloadUseCase.Result.ok("/fixture/b.txt", "sha");
+                    }, null);
+            require(resumed.succeeded == 2 && jobs.snapshot(id).state == ContentContracts.JobState.DONE,
+                    "恢复后两项对账完成");
+        });
+
+        test("同一 URL 的两个下载条目分别恢复", () -> {
+            String url = "https://example.invalid/book";
+            List<DownloadUseCase.Request> requests = List.of(
+                    new DownloadUseCase.Request(url, "a.txt", "", -1),
+                    new DownloadUseCase.Request(url, "b.txt", "", -1));
+            ContentContracts.JobRepository jobs = new ContentContracts.InMemoryJobRepository();
+            jobs.create("duplicate-url", "download", "fixture", DownloadUseCase.toJobItems(requests));
+            jobs.updateItem("duplicate-url", 0, ContentContracts.ItemState.DONE, "/fixture/a.txt", null);
+            List<String> fetched = new ArrayList<>();
+            DownloadUseCase.Summary result = DownloadUseCase.run(requests, jobs, "duplicate-url", request -> {
+                fetched.add(request.fileName);
+                return DownloadUseCase.Result.ok("/fixture/b.txt", "sha");
+            }, null);
+            require(fetched.equals(List.of("b.txt")) && result.succeeded == 2, "同 URL 的另一条目不能被跳过");
+        });
+
+        test("在途取消不是完成或失败", () -> {
+            List<DownloadUseCase.Request> requests = List.of(new DownloadUseCase.Request("https://example.invalid/book", "a.txt", "", -1));
+            ContentContracts.JobRepository jobs = new ContentContracts.InMemoryJobRepository();
+            jobs.create("cancel", "download", "fixture", DownloadUseCase.toJobItems(requests));
+            boolean[] cancelled = {false};
+            DownloadUseCase.Summary result = DownloadUseCase.run(requests, jobs, "cancel", request -> {
+                cancelled[0] = true;
+                throw new java.io.IOException("connection cancelled");
+            }, new DownloadUseCase.Progress() {
+                public void onItemDone(int processed, int total, DownloadUseCase.Result item) {
+                    throw new AssertionError("不能发布已取消条目的完成通知");
+                }
+                public boolean cancelled() { return cancelled[0]; }
+            });
+            require(result.paused && result.processed == 0 && result.succeeded == 0 && result.failed == 0, "取消后只暂停");
+            require(jobs.items("cancel").get(0).state == ContentContracts.ItemState.PENDING, "保留条目供后续续跑");
         });
 
         System.out.println("PASS: " + passed + " architecture followup checks");

@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * 阅读习惯与目标：以「yyyy-MM-dd → 有效页数」为单一事实源，派生每日目标、连续天数、
- * 周/月视图。借鉴 Shelf（MIT）的 habit/streak/recap 设计，由 OpenLeaf 自行实现，
+ * 周/月视图。借鉴 Shelf的 habit/streak/recap 设计，由 OpenLeaf 自行实现，
  * 纯 JVM 可测，不含 Android / SQLite 依赖。
  *
  * 计量口径：以「页」为阅读与听书的统一货币（默认 40 页/小时 = 90 秒/页）。

@@ -58,13 +58,19 @@ final class CoverFiles {
         while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>1280)options.inSampleSize*=2;
         Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
         if(bitmap==null)throw new IOException("不支持该封面图片");
-        String name=UUID.randomUUID()+".jpg";File target=file(context,name);boolean saved=false;
+        return saveJpeg(context, bitmap);
+    }
+
+    /** Takes ownership of the decoded bitmap, including on failure. */
+    static String saveJpeg(Context context, Bitmap bitmap) throws IOException {
+        String name=UUID.randomUUID()+".jpg";File target=null;boolean saved=false;
         try{
+            target=file(context,name);
             File directory=target.getParentFile();
             if(!directory.isDirectory()&&!directory.mkdirs()&&!directory.isDirectory())throw new IOException("无法创建封面目录");
             try(FileOutputStream out=new FileOutputStream(target)){if(!bitmap.compress(Bitmap.CompressFormat.JPEG,88,out))throw new IOException("封面转换失败");}
             saved=true;return name;
-        }finally{bitmap.recycle();if(!saved)target.delete();}
+        }finally{bitmap.recycle();if(!saved&&target!=null)target.delete();}
     }
 
     static Bitmap preview(Context context,String name,int maxSide)throws IOException{

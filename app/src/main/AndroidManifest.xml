@@ -19,11 +19,37 @@
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
-    <application android:theme="@style/AppTheme" android:label="青简" android:icon="@drawable/ic_leaf" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true" android:usesCleartextTraffic="false">
-        <activity android:name=".MainActivity" android:exported="true">
+    <application android:name=".OpenLeafApplication" android:theme="@style/AppTheme" android:label="青简" android:icon="@drawable/ic_leaf" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true" android:usesCleartextTraffic="false">
+        <!-- RN 外壳：只是外围 UI 与入口；全屏阅读仍走原生 Activity。 -->
+        <activity android:name=".RnShellActivity" android:exported="true" android:theme="@style/RnShellTheme" android:label="青简" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode|screenLayout|fontScale" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".MainActivity" android:exported="true">
+            <!-- Open With：从文件管理器/其它 App 打开书籍。导入为本地副本，不存 content 引用。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- 分享到青简：单个文件（EXTRA_STREAM），与 Open With 同一条入库链路。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
         <activity android:name=".ReaderActivity" android:exported="false" />
@@ -42,14 +68,27 @@
         <activity android:name=".CatalogActivity" android:exported="false" />
         <activity android:name=".IdeasActivity" android:exported="false" />
         <activity android:name=".StatsActivity" android:exported="false" />
-        <activity android:name=".AudioPlayerActivity" android:exported="false" />
+        <activity android:name=".AudioPlayerActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".LocalMusicLibraryActivity" android:exported="false" />
         <activity android:name=".TtsActivity" android:exported="false" />
         <activity android:name=".JobsActivity" android:exported="false" />
-        <activity android:name=".PluginActivity" android:exported="false" />
+        <activity android:name=".ExtensionPackActivity" android:exported="false" />
         <activity android:name=".BackupActivity" android:exported="false" />
         <activity android:name=".ComicActivity" android:exported="false" />
+        <activity android:name=".VideoPlayerActivity" android:exported="false" android:launchMode="singleTop" android:supportsPictureInPicture="true" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode" />
+        <!-- EPUB 内嵌视频：只暴露私有缓存中解出的视频文件，不依赖 file:// URI -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.epubvideo.fileprovider" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/epub_video_provider_paths" />
+        </provider>
         <!-- 听书前台服务：离开界面与锁屏后继续朗读，通知栏可控制 -->
         <service android:name=".TtsPlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- 本地音频后台播放服务（Media3 MediaSessionService）：后台播控、通知栏控制、无缝切歌与 ReplayGain -->
+        <service android:name=".OpenLeafMediaService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

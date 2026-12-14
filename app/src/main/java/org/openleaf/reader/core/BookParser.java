@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.io.RandomAccessFile;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
@@ -47,9 +48,13 @@ public final class BookParser {
     /** EPUB 全 ZIP 展开预算与重复引用预算分开，均 512 MiB。 */
     public static final long MAX_EPUB_EXPANDED_BYTES = 512L * 1024 * 1024;
     public static final long MAX_EPUB_REFERENCED_BYTES = 512L * 1024 * 1024;
-    /** 单项上限 24 MiB：兼顾大幅扫描图，同时避免单章 XML 解析的堆放大。 */
-    public static final long MAX_EPUB_ENTRY_BYTES = 24L * 1024 * 1024;
-    public static final int MAX_CHAPTERS = 5000;
+    /** ZIP verification is streaming; large fonts/images do not allocate their expanded size. */
+    public static final long MAX_EPUB_ENTRY_BYTES = 128L * 1024 * 1024;
+    /** XML/display reads have a separate heap budget. */
+    public static final long MAX_EPUB_READ_BYTES = 32L * 1024 * 1024;
+    /** Preserve the original HTML recovery amplification guard independently of ZIP budgets. */
+    private static final long MAX_EPUB_RECOVERED_CHARS = 48L * 1024 * 1024;
+    public static final int MAX_CHAPTERS = 10000;
     public static final int MAX_CHAPTER_CHARS = 20000;
     public static final int MAX_ZIP_ENTRIES = 30000;
 
@@ -104,6 +109,11 @@ public final class BookParser {
             for (Chapter chapter : content.chapters) {
                 sink.accept(chapter.title, chapter.text, chapter.spineIndex);
             }
+        }
+
+        /** 可选同时回传原书目录映射；默认回退到 {@link #stream(File, ChapterSink)}，不破坏既有实现。 */
+        default void stream(File file, ChapterSink sink, List<MobiChapters.TocEntry> tocOut) throws Exception {
+            stream(file, sink);
         }
     }
 
@@ -244,24 +254,14 @@ public final class BookParser {
     /** 只检查 EPUB 容器安全与 OPF 元数据，返回标题；不解析正文，适合大文件导入校验。 */
     private static String validateEpubMeta(File file, Runnable check) throws Exception {
         try (Archive archive = new Archive(file, check)) {
-            for (String path : archive.entries.keySet()) {
-                checkpoint(check);
-                String lower = path.toLowerCase(Locale.ROOT);
-                if (lower.equals("meta-inf/rights.xml") || lower.equals("meta-inf/license.lcpl"))
-                    throw new IOException("此 EPUB 含 DRM 版权保护，暂不支持解密");
-                if (lower.equals("meta-inf/encryption.xml")) {
-                    EncryptionHandler encryption = new EncryptionHandler();
-                    parseXml(archive.read(path), encryption, path);
-                    if (encryption.unsupported || encryption.methods == 0)
-                        throw new IOException("此 EPUB 含 DRM 或不支持的加密内容，暂不支持解密");
-                }
-            }
+            checkEncryption(archive);
             ContainerHandler container = new ContainerHandler();
             parseXml(archive.read("META-INF/container.xml"), container, "META-INF/container.xml");
             if (container.rootfile == null) throw new IOException("EPUB container.xml 缺少 OPF 路径");
             String opfPath = resolvePath("", container.rootfile);
             PackageHandler opf = new PackageHandler();
             parseXml(archive.read(opfPath), opf, opfPath);
+            recoverSpine(archive, opf, opfPath);
             if (opf.spine.isEmpty()) throw new IOException("EPUB 缺少阅读顺序 spine");
             for (String id : opf.spine) {
                 checkpoint(check);
@@ -287,26 +287,8 @@ public final class BookParser {
             validateTextStream(file, check);
             return;
         }
-        byte[] prefix = new byte[3];
-        int length = 0;
-        try (InputStream in = new FileInputStream(file)) {
-            int n;
-            while (length < prefix.length && (n = in.read(prefix, length, prefix.length - length)) > 0) length += n;
-        }
-        Charset charset = StandardCharsets.UTF_8;
-        int skip = 0;
-        if (length >= 2 && hasPrefix(prefix, 0xFF, 0xFE)) { charset = StandardCharsets.UTF_16LE; skip = 2; }
-        else if (length >= 2 && hasPrefix(prefix, 0xFE, 0xFF)) { charset = StandardCharsets.UTF_16BE; skip = 2; }
-        else if (length >= 3 && hasPrefix(prefix, 0xEF, 0xBB, 0xBF)) skip = 3;
-        StringBuilder text;
-        try {
-            text = decodeTextForValidation(file, charset, skip, check);
-        } catch (CharacterCodingException invalid) {
-            if (skip == 3) throw new IOException("TXT 的 UTF-8 BOM 与内容编码不一致", invalid);
-            if (skip != 0) throw invalid;
-            try { text = decodeTextForValidation(file, Charset.forName("GB18030"), 0, check); }
-            catch (CharacterCodingException legacy) { throw new IOException("TXT 无法按 UTF-8 或 GB18030 解码", legacy); }
-        }
+        TextEncoding.Detection encoding = TextEncoding.detect(file, check);
+        StringBuilder text = decodeTextForValidation(file, encoding, check);
         // Work on source ranges, not substring copies or Chapter objects. This deliberately
         // retains one decoded buffer: reader offsets and chapter-count limits remain identical.
         int position = 0, chapterStart = 0, count = 0;
@@ -350,10 +332,24 @@ public final class BookParser {
         if (count == 0) throw new IOException("电子书内容为空");
     }
 
-    private static StringBuilder decodeTextForValidation(File file, Charset charset, int skip, Runnable check)
+    private static StringBuilder decodeTextForValidation(File file, TextEncoding.Detection encoding, Runnable check)
             throws IOException {
+        final int skip = encoding.skip;
+        final TextTolerancePolicy policy = SparseByteTolerance.DEFAULT;
+        // 无 BOM 的大文件（>512 KiB）在 TextEncoding.detect 中仅采样前 256 KiB；
+        // 若采样区干净但后半段夹杂极少数损坏字节，使用 REPLACE 解码并按 SparseByteTolerance 校验稀疏上限。
+        // 带 BOM 文件（skip > 0）继续保持严格 REPORT，确保 BOM 不一致仍被拒绝。
+        final boolean fullTolerant = skip == 0;
+        final java.nio.charset.CharsetDecoder decoder = fullTolerant
+                ? encoding.charset.newDecoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE)
+                : encoding.decoder();
         int capacity = (int) Math.min(MAX_TXT_BYTES, Math.max(16, file.length()));
         StringBuilder text = new StringBuilder(capacity);
+        long totalChars = 0L;
+        long replacements = 0L;
+        long unexpectedControls = 0L;
         try (InputStream raw = new FileInputStream(file)) {
             for (int i = 0; i < skip; i++) if (raw.read() < 0) throw new IOException("TXT 编码标记不完整");
             // Bound actual bytes as well as reported length, including files changed during validation.
@@ -368,8 +364,7 @@ public final class BookParser {
                     int n = in.read(b, off, len); used(n); return n;
                 }
             };
-            try (Reader reader = new InputStreamReader(limited, charset.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT))) {
+            try (Reader reader = new InputStreamReader(limited, decoder)) {
                 char[] buffer = new char[16384];
                 int n;
                 boolean cr = false;
@@ -377,12 +372,29 @@ public final class BookParser {
                     checkpoint(check);
                     for (int i = 0; i < n; i++) {
                         char c = buffer[i];
+                        if (fullTolerant) {
+                            totalChars++;
+                            if (c == '\uFFFD') {
+                                replacements++;
+                                if (replacements > policy.maxReplacements()) {
+                                    throw new IOException("TXT 无法按 " + encoding.charset.name() + " 解码：损坏字符超过容错上限");
+                                }
+                            } else if (c < 0x20 && c != '\n' && c != '\r' && c != '\t' && c != '\f') {
+                                unexpectedControls++;
+                            }
+                        }
                         if (cr && c == '\n') { cr = false; continue; }
                         cr = c == '\r';
                         text.append(cr ? '\n' : c);
                     }
                 }
             }
+        }
+        if (fullTolerant && replacements > 0L) {
+            if (!policy.tolerate(totalChars, replacements, unexpectedControls)) {
+                throw new IOException("TXT 无法按 " + encoding.charset.name() + " 解码：损坏字符比例过高");
+            }
+            System.err.println("OpenLeaf: TXT 校验使用 " + encoding.charset.name() + " 容错解码，替换 " + replacements + " 处损坏字符");
         }
         return text;
     }
@@ -392,33 +404,26 @@ public final class BookParser {
      * 章节切分与上限判断复用 countTextChunks 的同一套逻辑，保持与小文件精确校验一致的语义。
      */
     private static void validateTextStream(File file, Runnable check) throws IOException {
-        byte[] prefix = new byte[3];
-        int prefixLength = 0;
-        try (InputStream in = new FileInputStream(file)) {
-            int n;
-            while (prefixLength < prefix.length
-                    && (n = in.read(prefix, prefixLength, prefix.length - prefixLength)) > 0) prefixLength += n;
-        }
-        Charset charset = StandardCharsets.UTF_8;
-        int skip = 0;
-        if (prefixLength >= 2 && hasPrefix(prefix, 0xFF, 0xFE)) { charset = StandardCharsets.UTF_16LE; skip = 2; }
-        else if (prefixLength >= 2 && hasPrefix(prefix, 0xFE, 0xFF)) { charset = StandardCharsets.UTF_16BE; skip = 2; }
-        else if (prefixLength >= 3 && hasPrefix(prefix, 0xEF, 0xBB, 0xBF)) skip = 3;
-        try {
-            streamTextChapters(file, charset, skip, check);
-        } catch (CharacterCodingException invalid) {
-            if (skip == 3) throw new IOException("TXT 的 UTF-8 BOM 与内容编码不一致", invalid);
-            if (skip != 0) throw invalid;
-            try {
-                streamTextChapters(file, Charset.forName("GB18030"), 0, check);
-            } catch (CharacterCodingException legacy) {
-                throw new IOException("TXT 无法按 UTF-8 或 GB18030 解码", legacy);
-            }
-        }
+        streamTextChapters(file, TextEncoding.detect(file, check), SparseByteTolerance.DEFAULT, check);
     }
 
     /** 流式解码并逐行累计章节数；fence 状态与 parseTxt / validateText 保持一致。 */
-    private static void streamTextChapters(File file, Charset charset, int skip, Runnable check) throws IOException {
+    static void streamTextChapters(File file, TextEncoding.Detection encoding,
+                                   TextTolerancePolicy tolerance, Runnable check) throws IOException {
+        final int skip = encoding.skip;
+        final TextTolerancePolicy policy = tolerance == null ? SparseByteTolerance.DEFAULT : tolerance;
+        // 无 BOM 的大文件在 TextEncoding.detect 中仅采样前 256 KiB；若采样区干净但文件后半段
+        // 存在极少数损坏字节，流式路径改用 REPLACE 解码并通过 TextTolerancePolicy 校验稀疏比例。
+        // 带 BOM 文件（skip > 0）保持严格 REPORT，确保 BOM 不一致仍被拒绝。
+        final boolean streamTolerant = skip == 0;
+        final java.nio.charset.CharsetDecoder decoder = streamTolerant
+                ? encoding.charset.newDecoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE)
+                : encoding.decoder();
+        long totalChars = 0L;
+        long replacements = 0L;
+        long unexpectedControls = 0L;
         ChunkCounter counter = new ChunkCounter();
         int[] fence = new int[2]; // [0]=fence marker, [1]=fence width
         try (InputStream raw = new FileInputStream(file)) {
@@ -435,8 +440,7 @@ public final class BookParser {
                     int n = in.read(b, off, len); used(n); return n;
                 }
             };
-            try (Reader reader = new InputStreamReader(limited, charset.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT))) {
+            try (Reader reader = new InputStreamReader(limited, decoder)) {
                 char[] buffer = new char[16384];
                 // 行缓冲必须有界：超长单行（损坏/无换行文本）不可能是标题（标题上限 512 字符），
                 // 达到上限后直接流式喂入章节窗口，避免把整行堆进内存。
@@ -450,8 +454,18 @@ public final class BookParser {
                 int n;
                 while ((n = reader.read(buffer)) != -1) {
                     checkpoint(check);
+                    totalChars += n;
                     for (int i = 0; i < n; i++) {
                         char c = buffer[i];
+                        if (streamTolerant) {
+                            if (c == '\uFFFD') {
+                                if (++replacements > policy.maxReplacements()) {
+                                    throw new IOException("TXT 流式校验发现过多损坏字符，无法按 " + encoding.charset.name() + " 解码");
+                                }
+                            } else if (c < 32 && c != '\n' && c != '\r' && c != '\t' && c != '\f') {
+                                unexpectedControls++;
+                            }
+                        }
                         if (cr && c == '\n') { cr = false; continue; } // CRLF 只保留一个换行
                         cr = c == '\r';
                         if (cr) c = '\n';
@@ -496,6 +510,14 @@ public final class BookParser {
                     if (pendingLine != null) processValidationLine(pendingLine, previousBlank, counter, fence, check);
                     if (line.length() > 0) processValidationLine(line.toString(), pendingBlank, counter, fence, check);
                 }
+            }
+        }
+        if (streamTolerant && replacements > 0L) {
+            if (!policy.tolerate(totalChars, replacements, unexpectedControls)) {
+                throw new IOException("TXT 流式校验损坏字符比例超限，无法按 " + encoding.charset.name() + " 解码");
+            }
+            if (!encoding.tolerant) {
+                System.err.println("OpenLeaf: TXT 流式校验使用 " + encoding.charset.name() + " 容错解码，替换 " + replacements + " 处损坏字符");
             }
         }
         counter.finish(check);
@@ -592,6 +614,40 @@ public final class BookParser {
         return end;
     }
 
+    /** 解码已读入内存的 TXT 字节：无 BOM 大文件按稀疏容错策略校验，带 BOM 文件保持严格解码。 */
+    private static String decodeTextBytes(byte[] bytes, TextEncoding.Detection encoding,
+                                          TextTolerancePolicy tolerance) throws IOException {
+        if (encoding.skip > 0 || encoding.tolerant) {
+            return encoding.decode(bytes);
+        }
+        TextTolerancePolicy policy = tolerance == null ? SparseByteTolerance.DEFAULT : tolerance;
+        java.nio.charset.CharsetDecoder decoder = encoding.charset.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE);
+        String text = decoder.decode(java.nio.ByteBuffer.wrap(bytes, encoding.skip, bytes.length - encoding.skip)).toString();
+        long totalChars = text.length();
+        long replacements = 0L;
+        long unexpectedControls = 0L;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\uFFFD') {
+                replacements++;
+                if (replacements > policy.maxReplacements()) {
+                    throw new IOException("TXT 无法按 " + encoding.charset.name() + " 解码：损坏字符超过容错上限");
+                }
+            } else if (c < 0x20 && c != '\n' && c != '\r' && c != '\t' && c != '\f') {
+                unexpectedControls++;
+            }
+        }
+        if (replacements > 0L) {
+            if (!policy.tolerate(totalChars, replacements, unexpectedControls)) {
+                throw new IOException("TXT 无法按 " + encoding.charset.name() + " 解码：损坏字符比例过高");
+            }
+            System.err.println("OpenLeaf: TXT 解析使用 " + encoding.charset.name() + " 容错解码，替换 " + replacements + " 处损坏字符");
+        }
+        return text;
+    }
+
     /** Reconstruct the old text partition for migration of pre-1.0 reading positions. */
     public static BookContent parseLegacyText(File file) throws IOException {
         return parseTxt(file, true);
@@ -603,25 +659,8 @@ public final class BookParser {
         try (InputStream in = new FileInputStream(file)) {
             bytes = readLimited(in, MAX_TXT_BYTES, "TXT 文件超过 " + mib(MAX_TXT_BYTES) + " 上限", null);
         }
-        String text;
-        if (hasPrefix(bytes, 0xFF, 0xFE)) {
-            text = decode(bytes, 2, StandardCharsets.UTF_16LE);
-        } else if (hasPrefix(bytes, 0xFE, 0xFF)) {
-            text = decode(bytes, 2, StandardCharsets.UTF_16BE);
-        } else {
-            int offset = hasPrefix(bytes, 0xEF, 0xBB, 0xBF) ? 3 : 0;
-            try {
-                text = decode(bytes, offset, StandardCharsets.UTF_8);
-            } catch (CharacterCodingException invalidUtf8) {
-                // A UTF-8 BOM is authoritative; without one, legacy Chinese text may be GB18030.
-                if (offset != 0) throw new IOException("TXT 的 UTF-8 BOM 与内容编码不一致", invalidUtf8);
-                try {
-                    text = decode(bytes, 0, Charset.forName("GB18030"));
-                } catch (CharacterCodingException invalidLegacy) {
-                    throw new IOException("TXT 无法按 UTF-8 或 GB18030 解码", invalidLegacy);
-                }
-            }
-        }
+        TextEncoding.Detection encoding = TextEncoding.detect(file, null);
+        String text = decodeTextBytes(bytes, encoding, SparseByteTolerance.DEFAULT);
         text = normalizeLines(text);
         String bookTitle = fileTitle(file);
         List<Chapter> chapters = new ArrayList<Chapter>();
@@ -674,26 +713,14 @@ public final class BookParser {
 
     private static BookContent parseEpub(File file, Runnable check) throws Exception {
         try (Archive archive = new Archive(file, check)) {
-            for (String path : archive.entries.keySet()) {
-                checkpoint(check);
-                String lower = path.toLowerCase(Locale.ROOT);
-                if (lower.equals("meta-inf/rights.xml") || lower.equals("meta-inf/license.lcpl")) {
-                    throw new IOException("此 EPUB 含 DRM 版权保护，暂不支持解密");
-                }
-                if (lower.equals("meta-inf/encryption.xml")) {
-                    EncryptionHandler encryption = new EncryptionHandler();
-                    parseXml(archive.read(path), encryption, path);
-                    if (encryption.unsupported || encryption.methods == 0) {
-                        throw new IOException("此 EPUB 含 DRM 或不支持的加密内容，暂不支持解密");
-                    }
-                }
-            }
+            checkEncryption(archive);
             ContainerHandler container = new ContainerHandler();
             parseXml(archive.read("META-INF/container.xml"), container, "META-INF/container.xml");
             if (container.rootfile == null) throw new IOException("EPUB container.xml 缺少 OPF 路径");
             String opfPath = resolvePath("", container.rootfile);
             PackageHandler opf = new PackageHandler();
             parseXml(archive.read(opfPath), opf, opfPath);
+            recoverSpine(archive, opf, opfPath);
             if (opf.spine.isEmpty()) throw new IOException("EPUB 缺少阅读顺序 spine");
             String base = directoryOf(opfPath);
             Map<String, String> labels = tocLabels(archive, opf, base);
@@ -734,25 +761,14 @@ public final class BookParser {
         if (file.length() > MAX_IMPORT_BYTES) throw new IOException("导入文件超过 " + mib(MAX_IMPORT_BYTES) + " 上限");
         if (sink == null) throw new NullPointerException("sink");
         try (Archive archive = new Archive(file)) {
-            for (String path : archive.entries.keySet()) {
-                String lower = path.toLowerCase(Locale.ROOT);
-                if (lower.equals("meta-inf/rights.xml") || lower.equals("meta-inf/license.lcpl")) {
-                    throw new IOException("此 EPUB 含 DRM 版权保护，暂不支持解密");
-                }
-                if (lower.equals("meta-inf/encryption.xml")) {
-                    EncryptionHandler encryption = new EncryptionHandler();
-                    parseXml(archive.read(path), encryption, path);
-                    if (encryption.unsupported || encryption.methods == 0) {
-                        throw new IOException("此 EPUB 含 DRM 或不支持的加密内容，暂不支持解密");
-                    }
-                }
-            }
+            checkEncryption(archive);
             ContainerHandler container = new ContainerHandler();
             parseXml(archive.read("META-INF/container.xml"), container, "META-INF/container.xml");
             if (container.rootfile == null) throw new IOException("EPUB container.xml 缺少 OPF 路径");
             String opfPath = resolvePath("", container.rootfile);
             PackageHandler opf = new PackageHandler();
             parseXml(archive.read(opfPath), opf, opfPath);
+            recoverSpine(archive, opf, opfPath);
             if (opf.spine.isEmpty()) throw new IOException("EPUB 缺少阅读顺序 spine");
             String base = directoryOf(opfPath);
             Map<String, String> labels = tocLabels(archive, opf, base);
@@ -796,11 +812,15 @@ public final class BookParser {
      * @return 书名
      */
     public static String indexMobi(File file, ChapterSink sink) throws Exception {
+        return indexMobi(file, sink, null);
+    }
+
+    public static String indexMobi(File file, ChapterSink sink, List<MobiChapters.TocEntry> tocOut) throws Exception {
         if (file == null || !file.isFile() || !file.canRead()) throw new IOException("电子书文件不存在或不可读取");
         if (file.length() > MAX_IMPORT_BYTES) throw new IOException("导入文件超过 " + mib(MAX_IMPORT_BYTES) + " 上限");
         if (sink == null) throw new NullPointerException("sink");
         String title = validateForImport(file, "mobi", null);
-        requireMobiDecoder().stream(file, sink);
+        requireMobiDecoder().stream(file, sink, tocOut);
         return title;
     }
 
@@ -954,7 +974,17 @@ public final class BookParser {
 
     /** Offline illustrated EPUB. HTML is a sanitized body fragment; image keys are opaque tokens. */
     public static IllustratedBook openIllustrated(File file) throws Exception {
-        return new IllustratedBook(file);
+        return new IllustratedBook(file, false);
+    }
+
+    /** Reading entry: validates the archive/package eagerly, sanitizes chapter XML on demand.
+     * Uncatalogued titles are placeholders until that chapter or the contents list is requested. */
+    public static IllustratedBook openIllustratedForReading(File file) throws Exception {
+        return openIllustratedForReading(file, null);
+    }
+
+    public static IllustratedBook openIllustratedForReading(File file, java.util.function.Consumer<String> trace) throws Exception {
+        return new IllustratedBook(file, true, trace);
     }
 
     public static final class EpubImage {
@@ -963,23 +993,53 @@ public final class BookParser {
         EpubImage(String mime, byte[] bytes) { this.mime = mime; this.bytes = bytes; }
     }
 
+    public static final class EpubFont {
+        public final String mime;
+        public final byte[] bytes;
+        EpubFont(String mime, byte[] bytes) { this.mime = mime; this.bytes = bytes; }
+    }
+
+    /** Embedded media track extracted from an EPUB ZIP; bytes are caller-owned and bounded. */
+    public static final class EpubVideo {
+        public final String mime;
+        public final byte[] bytes;
+        EpubVideo(String mime, byte[] bytes) { this.mime = mime; this.bytes = bytes; }
+    }
+
     public static final class IllustratedBook implements AutoCloseable {
         private final Archive archive;
         private final List<String> paths = new ArrayList<String>();
         private final List<String> titles = new ArrayList<String>();
+        private final Set<Integer> unresolvedTitles = new HashSet<Integer>();
         private final Map<String, String> imagePaths = new LinkedHashMap<String, String>();
         private final Map<String, String> pathTokens = new HashMap<String, String>();
         private final Map<String, String> imageTypes = new HashMap<String, String>();
-        private final Map<String, String> css = new LinkedHashMap<String, String>();
+        private final Set<String> stylesheetPaths = new HashSet<String>();
+        private final Set<String> fontResources = new HashSet<String>();
+        private final Map<String, String> fontPaths = new LinkedHashMap<String, String>();
+        private final Map<String, String> fontTokens = new HashMap<String, String>();
+        private final Map<String, String> videoPaths = new LinkedHashMap<String, String>();
+        private final Map<String, String> videoTypes = new HashMap<String, String>();
+        private final Map<String, String> videoTokens = new HashMap<String, String>();
+        // Shared image/font payload budget per open book; synchronized public methods own access.
+        private static final int RESOURCE_CACHE_BYTES = 4 * 1024 * 1024;
+        private static final int RESOURCE_CACHE_ENTRY_BYTES = 1024 * 1024;
+        private final LinkedHashMap<String, byte[]> resourceCache = new LinkedHashMap<String, byte[]>(16, 0.75f, true);
+        private int resourceCacheBytes;
         private boolean closed;
         public final String bookTitle;
 
-        private IllustratedBook(File file) throws Exception {
+        private IllustratedBook(File file, boolean lazyChapters) throws Exception {
+            this(file, lazyChapters, null);
+        }
+
+        private IllustratedBook(File file, boolean lazyChapters, java.util.function.Consumer<String> trace) throws Exception {
             if (file == null || !file.isFile() || file.length() > MAX_IMPORT_BYTES)
                 throw new IOException("EPUB 文件不可读取或超过 " + mib(MAX_IMPORT_BYTES));
             archive = new Archive(file);
             boolean success = false;
             try {
+                if (trace != null) trace.accept("zip-validated");
                 checkEncryption(archive);
                 ContainerHandler container = new ContainerHandler();
                 parseXml(archive.read("META-INF/container.xml"), container, "META-INF/container.xml");
@@ -987,6 +1047,8 @@ public final class BookParser {
                 String opfPath = resolvePath("", container.rootfile);
                 PackageHandler opf = new PackageHandler();
                 parseXml(archive.read(opfPath), opf, opfPath);
+                recoverSpine(archive, opf, opfPath);
+                if (trace != null) trace.accept("opf-ready");
                 if (opf.spine.isEmpty()) throw new IOException("EPUB 缺少阅读顺序");
                 bookTitle = trimWhitespace(opf.title.toString()).isEmpty() ? fileTitle(file) : boundedTitle(opf.title.toString());
                 String base = directoryOf(opfPath);
@@ -995,24 +1057,35 @@ public final class BookParser {
                     if (type != null) {
                         try { String path = resolvePath(base, item.href); imageTypes.put(path, type); }
                         catch (IOException unavailable) { /* Optional external images remain unavailable offline. */ }
-                    } else if ("text/css".equals(item.mediaType)) {
+                    } else if ("text/css".equals(item.mediaType) || isFontType(item.mediaType)) {
                         try {
                             String path = resolvePath(base, item.href);
-                            byte[] bytes = archive.readDisplay(path);
-                            if (bytes.length <= 512 * 1024) addCss(css, new String(bytes, StandardCharsets.UTF_8));
-                        } catch (IOException unavailable) { /* A missing/remote optional stylesheet must not hide readable text. */ }
+                            if ("text/css".equals(item.mediaType)) stylesheetPaths.add(path);
+                            else fontResources.add(path);
+                        } catch (IOException unavailable) { /* Remote optional resources remain unavailable offline. */ }
+                    } else if (isVideoType(item.mediaType)) {
+                        try { videoTypes.put(resolvePath(base, item.href), item.mediaType); }
+                        catch (IOException unavailable) { /* Remote video remains unavailable offline. */ }
                     }
                 }
                 Map<String, String> labels = tocLabels(archive, opf, base);
+                if (trace != null) trace.accept("toc-ready");
                 for (String id : opf.spine) {
                     Item item = opf.manifest.get(id);
                     if (item == null || !("application/xhtml+xml".equals(item.mediaType) || "text/html".equals(item.mediaType)))
                         throw new IOException("EPUB 含不支持的正文类型");
                     String path = resolvePath(base, item.href);
                     paths.add(path);
-                    HtmlHandler text = new HtmlHandler();
-                    parseContentXml(archive.readDisplay(path), text, path);
-                    titles.add(chapterTitle(labels, path, text, paths.size() - 1));
+                    int index = paths.size() - 1;
+                    String label = labels.get(path);
+                    if (lazyChapters) {
+                        titles.add(label == null || label.isEmpty() ? "第" + (index + 1) + "章" : boundedTitle(label));
+                        if (label == null || label.isEmpty()) unresolvedTitles.add(index);
+                    } else {
+                        HtmlHandler text = new HtmlHandler();
+                        parseContentXml(archive.readDisplay(path), text, path);
+                        titles.add(chapterTitle(labels, path, text, index));
+                    }
                 }
                 success = true;
             } finally {
@@ -1022,6 +1095,22 @@ public final class BookParser {
 
         public synchronized int size() { return paths.size(); }
         public synchronized String title(int index) { return titles.get(index); }
+        /** Constant-time title, which may be a placeholder in the reading entry. */
+        public synchronized String titleHint(int index) { return titles.get(index); }
+        public synchronized String resolveTitle(int index) throws IOException {
+            requireOpen();
+            if (unresolvedTitles.contains(index)) {
+                String path = paths.get(index);
+                HtmlHandler metadata = new HtmlHandler(false);
+                parseContentXml(archive.readDisplay(path), metadata, path);
+                rememberTitle(index, metadata);
+            }
+            return titles.get(index);
+        }
+        private void rememberTitle(int index, HtmlHandler metadata) {
+            if (!unresolvedTitles.remove(index)) return;
+            titles.set(index, chapterTitle(Collections.<String, String>emptyMap(), paths.get(index), metadata, index));
+        }
         /** 默认：套用原书 CSS（安全白名单内联），并输出 data-cfi 结构锚点。 */
         public synchronized String html(int index) throws IOException {
             return html(index, true);
@@ -1029,7 +1118,7 @@ public final class BookParser {
 
         /**
          * 渲染章节 HTML 片段。
-         * @param applyBookCss true=套用原书 CSS（白名单声明，内联）；false=不套原书样式，由应用统一样式接管。
+         * @param applyBookCss true=套用清洗后的原书样式；false=由应用统一样式接管。
          * 两种情况都会输出 data-cfi 结构锚点（基于渲染后 DOM 路径，稳定不依赖原书 id/class）。
          */
         public synchronized String html(int index, boolean applyBookCss) throws IOException {
@@ -1044,10 +1133,14 @@ public final class BookParser {
          *                   传入空 map 时与 html(index, applyBookCss) 逐字节等价。
          */
         public synchronized String html(int index, boolean applyBookCss, Map<String, String> extraRules) throws IOException {
+            return html(index, applyBookCss, extraRules, false);
+        }
+        /** Font fallback is immutable per render; different books never share a mode flag. */
+        public synchronized String html(int index, boolean applyBookCss, Map<String, String> extraRules,
+                boolean cjkSerifFallback) throws IOException {
             requireOpen();
             String path = paths.get(index);
-            Map<String, String> rules = applyBookCss
-                    ? new LinkedHashMap<String, String>(css) : new LinkedHashMap<String, String>();
+            Map<String, String> rules = new LinkedHashMap<String, String>();
             if (extraRules != null) for (Map.Entry<String, String> entry : extraRules.entrySet()) {
                 String selector = entry.getKey();
                 String addition = entry.getValue();
@@ -1056,18 +1149,27 @@ public final class BookParser {
                 String combined = (previous == null ? "" : previous) + addition;
                 if (combined.length() <= 4096) rules.put(selector, combined);
             }
-            RichHandler handler = new RichHandler(this, directoryOf(path), rules, applyBookCss);
-            parseContentXml(archive.readDisplay(path), handler, path);
-            return handler.result.toString();
+            byte[] chapterBytes = archive.readDisplay(path);
+            RichHandler handler = new RichHandler(this, directoryOf(path), rules, applyBookCss, cjkSerifFallback,
+                    unresolvedTitles.contains(index), preScanVideoSources(chapterBytes));
+            parseContentXml(chapterBytes, handler, path);
+            String style = handler.stylesheet.length() == 0 ? "" : "<style>" + handler.stylesheet + "</style>";
+            if (style.length() + handler.result.length() > 4 * 1024 * 1024)
+                throw new IOException("EPUB 图文章节过大，请改用纯文字模式：" + path);
+            if (handler.metadata != null) rememberTitle(index, handler.metadata);
+            return style + handler.result;
         }
         public synchronized EpubImage image(String token) throws IOException {
             requireOpen();
             String path = imagePaths.get(token);
             if (path == null) return null;
-            byte[] bytes = archive.readDisplay(path);
+            byte[] bytes = resourceCache.get(path);
+            if (bytes == null) bytes = archive.readDisplay(path);
+            else bytes = bytes.clone();
             String declared = imageTypes.get(path);
             String actual = imageSignature(bytes);
             if (actual == null || !actual.equals(declared)) return null;
+            cacheResource(path, bytes);
             return new EpubImage(actual, bytes);
         }
         private String imageToken(String base, String reference) {
@@ -1082,22 +1184,199 @@ public final class BookParser {
                 return token;
             } catch (IOException unsafe) { return null; }
         }
+        public synchronized String videoPath(String token) {
+            if (closed) return null;
+            return videoPaths.get(token);
+        }
+        public synchronized EpubVideo video(String token) throws IOException {
+            requireOpen();
+            String path = videoPaths.get(token);
+            if (path == null) return null;
+            String declared = videoTypes.get(path);
+            byte[] bytes = archive.readDisplay(path);
+            String mime = videoMime(bytes, declared);
+            if (!isVideoType(mime)) return null;
+            return new EpubVideo(mime, bytes);
+        }
+        private String videoToken(String base, String reference) {
+            try {
+                String path = resolvePath(base, reference);
+                if (!videoTypes.containsKey(path) || !archive.entries.containsKey(path)) return null;
+                String token = videoTokens.get(path);
+                if (token == null) {
+                    token = "v" + videoTokens.size();
+                    videoTokens.put(path, token); videoPaths.put(token, path);
+                }
+                return token;
+            } catch (IOException unsafe) { return null; }
+        }
+        private static String videoMime(byte[] bytes, String declared) {
+            if (bytes.length >= 12 && bytes[4] == 'f' && bytes[5] == 't' && bytes[6] == 'y' && bytes[7] == 'p')
+                return "video/mp4";
+            if (bytes.length >= 4 && bytes[0] == 0x1A && bytes[1] == 0x45 && bytes[2] == (byte) 0xDF && bytes[3] == (byte) 0xA3)
+                return "video/webm";
+            if (bytes.length >= 4 && "RIFF".equals(new String(bytes, 0, 4, StandardCharsets.US_ASCII))
+                    && bytes.length >= 12 && "WEBP".equals(new String(bytes, 8, 4, StandardCharsets.US_ASCII)))
+                return null; // Guard against images mislabeled as video in OPF.
+            return declared;
+        }
+        public synchronized EpubFont font(String token) throws IOException {
+            requireOpen();
+            String path = fontPaths.get(token);
+            if (path == null) return null;
+            Long size = archive.sizes.get(path);
+            if (size == null || size > 8L * 1024 * 1024) return null;
+            byte[] bytes = resourceCache.get(path);
+            if (bytes == null) bytes = archive.readDisplay(path);
+            else bytes = bytes.clone();
+            String mime = fontSignature(bytes);
+            if (mime == null) return null;
+            cacheResource(path, bytes);
+            return new EpubFont(mime, bytes);
+        }
+        private void cacheResource(String path, byte[] bytes) {
+            if (bytes.length > RESOURCE_CACHE_ENTRY_BYTES || resourceCache.containsKey(path)) return;
+            while (resourceCacheBytes + bytes.length > RESOURCE_CACHE_BYTES) {
+                String oldest = resourceCache.keySet().iterator().next();
+                resourceCacheBytes -= resourceCache.remove(oldest).length;
+            }
+            // Public resource arrays remain caller-owned, including the first (cold) result.
+            resourceCache.put(path, bytes.clone());
+            resourceCacheBytes += bytes.length;
+        }
+        private EpubStyles.Resources resources(final String base) {
+            return new EpubStyles.Resources() {
+                @Override public String resolve(String reference, boolean font) {
+                    String token = font ? fontToken(base, reference) : imageToken(base, reference);
+                    return token == null ? null : (font ? "font/" : "image/") + token;
+                }
+            };
+        }
+        private String fontToken(String base, String reference) {
+            try {
+                String path = resolvePath(base, reference);
+                ZipEntry entry = archive.entries.get(path);
+                Long size = archive.sizes.get(path);
+                if (!fontResources.contains(path) || entry == null || entry.isDirectory()
+                        || size == null || size > 8L * 1024 * 1024) return null;
+                String token = fontTokens.get(path);
+                if (token == null) {
+                    token = Integer.toString(fontPaths.size());
+                    fontTokens.put(path, token); fontPaths.put(token, path);
+                }
+                return token;
+            } catch (IOException unsafe) { return null; }
+        }
+        private String stylesheetPath(String base, String reference) {
+            try {
+                String path = resolvePath(base, reference);
+                ZipEntry entry = archive.entries.get(path);
+                Long size = archive.sizes.get(path);
+                return stylesheetPaths.contains(path) && entry != null && !entry.isDirectory()
+                        && size != null && size <= 512 * 1024 ? path : null;
+            } catch (IOException unsafe) { return null; }
+        }
         private void requireOpen() throws IOException { if (closed) throw new IOException("EPUB 已关闭"); }
-        @Override public synchronized void close() throws IOException { if (!closed) { closed = true; archive.close(); } }
+        @Override public synchronized void close() throws IOException {
+            if (!closed) {
+                closed = true;
+                resourceCache.clear();
+                resourceCacheBytes = 0;
+                archive.close();
+            }
+        }
     }
 
     private static void checkEncryption(Archive archive) throws IOException {
+        if (archive.encryptionChecked) return;
+        archive.encryptionChecked = true;
         for (String path : archive.entries.keySet()) {
             String lower = path.toLowerCase(Locale.ROOT);
             if (lower.equals("meta-inf/rights.xml") || lower.equals("meta-inf/license.lcpl"))
                 throw new IOException("此EPUB包含DRM版权保护，暂不支持解密");
-            if (lower.equals("meta-inf/encryption.xml")) {
-                EncryptionHandler encryption = new EncryptionHandler();
-                parseXml(archive.readDisplay(path), encryption, path);
-                if (encryption.unsupported || encryption.methods == 0)
-                    throw new IOException("此EPUB包含DRM或不支持的加密");
+        }
+        for (String path : archive.entries.keySet()) {
+            if (!path.equalsIgnoreCase("META-INF/encryption.xml")) continue;
+            EncryptionHandler encryption = new EncryptionHandler();
+            parseXml(archive.read(path), encryption, path);
+            if (encryption.records == 0 || encryption.invalid)
+                throw new IOException("此EPUB包含DRM或不完整的加密声明");
+            archive.orphanTargets.addAll(encryption.unsupportedTargets);
+        }
+        if (!archive.orphanTargets.isEmpty()) archive.requireUnencryptedHeaders();
+    }
+
+    /** An unsupported declaration may be stale only when no plausible local target exists. */
+    private static void checkOrphanTargets(Archive archive, String opfPath) throws IOException {
+        for (String target : archive.orphanTargets) {
+            checkpoint(archive.check);
+            String path;
+            try {
+                URI uri = new URI(target.replace(" ", "%20"));
+                if (uri.isAbsolute() || uri.getRawAuthority() != null || uri.getRawQuery() != null
+                        || uri.getRawFragment() != null) throw new IOException("非本地目标");
+                path = uri.getPath();
+                if (path == null || path.isEmpty() || path.startsWith("/") || path.endsWith("/")
+                        || path.indexOf('\\') >= 0 || hasUnsafeCharacters(path)) throw new IOException("无效目标");
+                for (String part : path.split("/", -1))
+                    if (part.isEmpty() || part.equals(".") || part.equals("..")) throw new IOException("不安全目标");
+            } catch (Exception unsafe) {
+                throw new IOException("此EPUB包含DRM或不安全的加密目标", unsafe);
+            }
+            String leaf = path.substring(path.lastIndexOf('/') + 1);
+            String opfRelative = directoryOf(opfPath) + path;
+            String metadataRelative = "META-INF/" + path;
+            for (String entry : archive.entries.keySet()) {
+                checkpoint(archive.check);
+                String alias = entry;
+                // ZIP names may contain URI escapes literally; uncertainty must fail closed.
+                try { alias = new URI(entry.replace(" ", "%20")).getPath(); }
+                catch (Exception malformedAlias) { /* Compare the literal name below as well. */ }
+                if (encryptionAlias(entry, path, opfRelative, metadataRelative, leaf)
+                        || (alias != null && encryptionAlias(alias, path, opfRelative, metadataRelative, leaf)))
+                    throw new IOException("此EPUB包含DRM或实际存在的加密资源");
             }
         }
+    }
+
+    private static boolean encryptionAlias(String entry, String root, String opf, String metadata, String leaf) {
+        String withoutSlash = entry.endsWith("/") ? entry.substring(0, entry.length() - 1) : entry;
+        return withoutSlash.equalsIgnoreCase(root) || withoutSlash.equalsIgnoreCase(opf)
+                || withoutSlash.equalsIgnoreCase(metadata)
+                || withoutSlash.substring(withoutSlash.lastIndexOf('/') + 1).equalsIgnoreCase(leaf);
+    }
+
+    /** Only the exceptional orphan path pays for a complete, non-accumulating content preflight. */
+    private static void preflightOrphanSpine(Archive archive, PackageHandler opf, String opfPath) throws IOException {
+        if (archive.orphanTargets.isEmpty()) return;
+        checkOrphanTargets(archive, opfPath);
+        long bytes = 0;
+        if (opf.spine.isEmpty()) throw new IOException("EPUB 缺少阅读顺序 spine");
+        for (String id : opf.spine) {
+            checkpoint(archive.check);
+            String path = resolvePath(directoryOf(opfPath), opf.manifest.get(id).href);
+            bytes += archive.sizes.get(path).longValue();
+            if (bytes > MAX_EPUB_REFERENCED_BYTES) throw new IOException("EPUB 正文预检读取超过上限");
+            BodyEnvelope envelope = new BodyEnvelope();
+            // readDisplay keeps this independent preflight budget separate from the normal read budget.
+            // decodeXml is strict; parseContentXml applies only the existing bounded HTML recovery.
+            parseContentXml(archive.readDisplay(path), envelope, path);
+            if (!envelope.html || !envelope.body || envelope.depth != 0)
+                throw new IOException("EPUB 孤立加密声明的正文缺少 HTML/body：" + path);
+        }
+    }
+
+    private static final class BodyEnvelope extends DefaultHandler {
+        int depth;
+        int htmlDepth;
+        boolean html, body;
+        @Override public void startElement(String uri, String local, String q, Attributes a) throws SAXException {
+            depth++;
+            String name = element(local, q);
+            if (depth == 1 && name.equals("html")) { html = true; htmlDepth = depth; }
+            if (name.equals("body") && htmlDepth > 0 && depth == htmlDepth + 1) body = true;
+        }
+        @Override public void endElement(String uri, String local, String q) { depth--; }
     }
 
     private static String rasterMime(String mime) {
@@ -1114,6 +1393,44 @@ public final class BookParser {
         return null;
     }
 
+    private static boolean isVideoType(String type) {
+        if (type == null) return false;
+        String mime = type.toLowerCase(Locale.ROOT).trim();
+        return mime.startsWith("video/") || "application/ogg".equals(mime);
+    }
+    private static boolean isFontType(String type) {
+        return "font/ttf".equals(type) || "font/otf".equals(type) || "font/woff".equals(type)
+                || "font/woff2".equals(type) || "application/font-sfnt".equals(type)
+                || "application/vnd.ms-opentype".equals(type) || "application/x-font-opentype".equals(type)
+                || "application/x-font-ttf".equals(type) || "application/x-font-truetype".equals(type)
+                || "application/font-woff".equals(type) || "application/x-font-woff".equals(type);
+    }
+    private static String fontSignature(byte[] bytes) {
+        if (bytes.length < 14) return null;
+        if (hasPrefix(bytes, 0, 1, 0, 0) || hasPrefix(bytes, 79, 84, 84, 79)) {
+            int tables = ((bytes[4] & 255) << 8) | (bytes[5] & 255);
+            if (tables == 0 || tables > 4096 || 12L + 16L * tables > bytes.length) return null;
+            for (int i = 0; i < tables; i++) {
+                int p = 12 + i * 16;
+                long offset = bigEndian32(bytes, p + 8), length = bigEndian32(bytes, p + 12);
+                if (offset > bytes.length || length > bytes.length - offset) return null;
+            }
+            return bytes[0] == 0 ? "font/ttf" : "font/otf";
+        }
+        if (hasPrefix(bytes, 119, 79, 70, 70) || hasPrefix(bytes, 119, 79, 70, 50)) {
+            boolean second = bytes[3] == 50;
+            int tables = ((bytes[12] & 255) << 8) | (bytes[13] & 255);
+            if (bytes.length < (second ? 48 : 44) || tables == 0 || tables > 4096
+                    || bigEndian32(bytes, 8) != bytes.length || (!second && 44L + 20L * tables > bytes.length)) return null;
+            return second ? "font/woff2" : "font/woff";
+        }
+        return null;
+    }
+    private static long bigEndian32(byte[] bytes, int offset) {
+        return ((long) (bytes[offset] & 255) << 24) | ((long) (bytes[offset + 1] & 255) << 16)
+                | ((long) (bytes[offset + 2] & 255) << 8) | (bytes[offset + 3] & 255);
+    }
+
     public static final class CoverData {
         public final String mime;
         public final byte[] bytes;
@@ -1124,12 +1441,14 @@ public final class BookParser {
     public static CoverData discoverCover(File file) throws Exception {
         if (file == null || !file.isFile() || !file.canRead()) return null;
         try (Archive archive = new Archive(file, null)) {
+            checkEncryption(archive);
             ContainerHandler container = new ContainerHandler();
             parseXml(archive.read("META-INF/container.xml"), container, "META-INF/container.xml");
             if (container.rootfile == null) return null;
             String opfPath = resolvePath("", container.rootfile);
             PackageHandler opf = new PackageHandler();
             parseXml(archive.read(opfPath), opf, opfPath);
+            recoverSpine(archive, opf, opfPath);
             String base = directoryOf(opfPath);
             Item cover = findCoverItem(opf, base);
             if (cover == null) return null;
@@ -1175,23 +1494,40 @@ public final class BookParser {
                 "ul", "ol", "li", "dl", "dt", "dd", "figure", "figcaption", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "ruby", "rt", "rp");
     }
     private static final Set<String> RICH_HIDDEN = new HashSet<String>();
-    static { Collections.addAll(RICH_HIDDEN, "script", "iframe", "object", "embed", "audio", "video", "form", "input", "button", "textarea", "select", "canvas", "math"); }
+    static { Collections.addAll(RICH_HIDDEN, "script", "iframe", "object", "embed", "audio", "form", "input", "button", "textarea", "select", "canvas", "math"); }
 
     private static final class RichHandler extends DefaultHandler {
         final IllustratedBook book;
         final String base;
         final Map<String, String> rules;
         final boolean applyBookCss;
+        final boolean cjkSerifFallback;
+        final HtmlHandler metadata;
         final StringBuilder result = new StringBuilder();
         final ArrayDeque<String> emitted = new ArrayDeque<String>();
         // CFI 结构路径：记录每个已输出元素的「兄弟序号」，用于生成 data-cfi
         final ArrayDeque<Integer> elementPath = new ArrayDeque<Integer>();
         final int[] siblingCounters = new int[64];
         final StringBuilder localCss = new StringBuilder();
+        final StringBuilder stylesheet = new StringBuilder();
+        final Set<String> loadedStyles = new HashSet<String>();
+        int stylesheetBytes;
+        boolean styleTooLarge;
+        boolean styleIsCss;
+        String styleMedia;
+        // SAX sees <video> before its nested <source>, so nested sources are pre-scanned.
+        final java.util.List<String> videoSources;
+        int videoOrdinal;
         int depth, body = -1, hidden = -1, style = -1;
-        RichHandler(IllustratedBook book, String base, Map<String, String> css, boolean applyBookCss) {
+        int pageSvgDepth = -1;
+        double pageSvgWidth, pageSvgHeight;
+        RichHandler(IllustratedBook book, String base, Map<String, String> css, boolean applyBookCss,
+                boolean cjkSerifFallback, boolean collectTitle, java.util.List<String> videoSources) {
             this.book = book; this.base = base; this.rules = new LinkedHashMap<String, String>(css);
             this.applyBookCss = applyBookCss;
+            this.cjkSerifFallback = cjkSerifFallback;
+            this.metadata = collectTitle ? new HtmlHandler(false) : null;
+            this.videoSources = videoSources == null ? java.util.Collections.<String>emptyList() : videoSources;
         }
 
         /** 当前元素的结构路径字符串（兄弟序号，0 起），空路径用 0。 */
@@ -1220,11 +1556,26 @@ public final class BookParser {
             if (!elementPath.isEmpty()) elementPath.removeLast();
         }
         @Override public void startElement(String uri, String local, String q, Attributes attributes) throws SAXException {
+            if (metadata != null) metadata.startElement(uri, local, q, attributes);
             depth++;
             String name = element(local, q);
             if (hidden > 0) return;
             if (RICH_HIDDEN.contains(name)) { hidden = depth; return; }
-            if ("style".equals(name)) { style = depth; localCss.setLength(0); return; }
+            if ("style".equals(name)) {
+                style = depth; localCss.setLength(0); styleTooLarge = false;
+                String type = attributes.getValue("type");
+                styleIsCss = type == null || "text/css".equalsIgnoreCase(type.trim());
+                styleMedia = attributes.getValue("media");
+                return;
+            }
+            if ("link".equals(name) && body < 0) {
+                String rel = attributes.getValue("rel"), href = attributes.getValue("href");
+                String type = attributes.getValue("type");
+                if (applyBookCss && href != null && rel != null
+                        && (" " + rel.toLowerCase(Locale.ROOT).trim() + " ").contains(" stylesheet ")
+                        && (type == null || "text/css".equalsIgnoreCase(type))) linkedStyle(href, attributes.getValue("media"));
+                return;
+            }
             if ("body".equals(name)) {
                 body = depth;
                 pushElement();
@@ -1233,6 +1584,42 @@ public final class BookParser {
                 return;
             }
             if (body < 0 || style > 0) return;
+            if ("svg".equals(name) && pageSvgDepth < 0) {
+                double[] viewBox = pageViewBox(attributes);
+                if (viewBox != null) {
+                    pageSvgDepth = depth; pageSvgWidth = viewBox[0]; pageSvgHeight = viewBox[1];
+                }
+            }
+            if ("video".equals(name)) {
+                String src = attributes.getValue("src");
+                if (src == null) src = attributes.getValue("href");
+                if (src == null && videoOrdinal < videoSources.size()) src = videoSources.get(videoOrdinal);
+                videoOrdinal++;
+                String token = src == null ? null : book.videoToken(base, src);
+                String posterToken = null;
+                String poster = attributes.getValue("poster");
+                if (poster != null && !poster.trim().isEmpty()) posterToken = book.imageToken(base, poster);
+                pushElement();
+                if (token != null) {
+                    append("<div class=\"epub-video-card\" data-cfi=\"" + cfiString() + "\" data-epub-video=\"" + token + "\"");
+                    if (posterToken != null) append(" data-poster=\"" + posterToken + "\"");
+                    append(" data-duration=\"");
+                    escape(attributes.getValue("duration") == null ? "视频" : attributes.getValue("duration"));
+                    append("\" role=\"button\" tabindex=\"0\">");
+                    if (posterToken != null) append("<img src=\"image/" + posterToken + "\" alt=\"视频封面\" loading=\"eager\" />");
+                    append("<span class=\"epub-video-play\">▶</span><span class=\"epub-video-label\">");
+                    String label = attributes.getValue("alt");
+                    escape(label == null || label.trim().isEmpty() ? "播放视频" : label);
+                    append("</span></div>");
+                    append("<style>.epub-video-card{margin:1em 0;padding:0.75em;border:1px solid currentColor;border-radius:0.5em;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:0.4em}.epub-video-card img{max-width:100%;max-height:60vh}.epub-video-play{font-size:1.6em;line-height:1}.epub-video-label{font-size:0.9em}.epub-video-unavailable{opacity:0.7}</style>");
+                } else {
+                    append("<span class=\"epub-video-unavailable\" data-cfi=\"" + cfiString() + "\">[视频资源不可用]</span>");
+                }
+                emitted.addLast("");
+                // Skip fallback text inside <source>/<video> (SAX sees these children after us).
+                hidden = depth;
+                return;
+            }
             if ("img".equals(name) || "image".equals(name)) {
                 String src = attributes.getValue("src");
                 if (src == null) src = attributes.getValue("href");
@@ -1240,8 +1627,12 @@ public final class BookParser {
                 String token = src == null ? null : book.imageToken(base, src);
                 pushElement();
                 if (token != null) {
-                    append("<a class=\"epub-illustration\" data-cfi=\"" + cfiString() + "\" href=\"preview/" + token + "\"><img src=\"image/" + token + "\" alt=\"");
-                    escape(attributes.getValue("alt") == null ? "书内插图" : attributes.getValue("alt")); append("\" loading=\"lazy\" /></a>");
+                    append("<img data-cfi=\"" + cfiString() + "\" data-epub-preview=\"" + token + "\"");
+                    if ("image".equals(name) && depth == pageSvgDepth + 1 && fillsPageSvg(attributes))
+                        append(" data-epub-page-image=\"true\"");
+                    attributes("img", attributes);
+                    append(" src=\"image/" + token + "\" alt=\"");
+                    escape(attributes.getValue("alt") == null ? "书内插图" : attributes.getValue("alt")); append("\" loading=\"eager\" />");
                 } else {
                     append("<span class=\"epub-image-unavailable\" data-cfi=\"" + cfiString() + "\">");
                     escape(attributes.getValue("alt") == null ? "[图片不支持或不可用]" : "[" + attributes.getValue("alt") + "]"); append("</span>");
@@ -1258,45 +1649,113 @@ public final class BookParser {
             }
         }
         private void attributes(String name, Attributes attrs) throws SAXException {
-            // 设计 §1.2：extraRules 与书内 CSS 走同一白名单，但原书样式开关只门控「书内」来源。
-            // applyBookCss=false 时 rules 只含 extraRules，必须独立生效；true 时含书内 css + extraRules。
-            StringBuilder all = new StringBuilder();
-            if (rules.containsKey(name)) all.append(rules.get(name));
             String id = attrs.getValue("id");
-            if (id != null && id.matches("[A-Za-z0-9_-]{1,100}") && rules.containsKey("#" + id)) all.append(rules.get("#" + id));
+            if (id != null && id.matches("[\\p{L}\\p{N}_-]{1,100}")) { append(" id=\""); escape(id); append("\""); }
             String classes = attrs.getValue("class");
+            StringBuilder keptClasses = new StringBuilder("body".equals(name) ? "epub-body" : "");
+            if (classes != null && classes.length() <= 1000) for (String cls : classes.split("\\s+")) {
+                if (!cls.matches("[\\p{L}\\p{N}_-]{1,100}")) continue;
+                if (keptClasses.length() > 0) keptClasses.append(' ');
+                keptClasses.append(cls);
+            }
+            if (keptClasses.length() > 0) { append(" class=\""); escape(keptClasses.toString()); append("\""); }
+            StringBuilder all = new StringBuilder();
+            if (applyBookCss) {
+                String align = attrs.getValue("align");
+                if (align != null) all.append(EpubStyles.declarations("text-align:" + align, book.resources(base), cjkSerifFallback));
+                String inline = attrs.getValue("style");
+                if (inline != null) all.append(EpubStyles.declarations(inline, book.resources(base), cjkSerifFallback));
+            }
+            // User rules retain the narrow external-CSS contract and win over author inline declarations.
+            if (rules.containsKey(name)) all.append(rules.get(name));
+            if (id != null && rules.containsKey("#" + id)) all.append(rules.get("#" + id));
             if (classes != null && classes.length() <= 1000) for (String cls : classes.split("\\s+")) {
                 if (rules.containsKey("." + cls)) all.append(rules.get("." + cls));
                 if (rules.containsKey(name + "." + cls)) all.append(rules.get(name + "." + cls));
             }
-            if (applyBookCss) {
-                // 只有书内的 align 属性与内联 style 受开关门控；移动后旧路径输出逐字节不变
-                String align = attrs.getValue("align");
-                if (align != null) all.append(safeCss("text-align:" + align));
-                String inline = attrs.getValue("style"); if (inline != null) all.append(safeCss(inline));
-            }
             if (all.length() > 0) { append(" style=\""); escape(all.toString()); append("\""); }
+            if (applyBookCss && "img".equals(name)) { numberAttribute(attrs, "width", 10000); numberAttribute(attrs, "height", 10000); }
             if ("ol".equals(name)) numberAttribute(attrs, "start", 100000);
             if ("td".equals(name) || "th".equals(name)) { numberAttribute(attrs, "colspan", 50); numberAttribute(attrs, "rowspan", 50); }
+        }
+        private void linkedStyle(String reference, String media) {
+            String path = book.stylesheetPath(base, reference);
+            if (path == null || loadedStyles.size() >= 128 || !loadedStyles.add(path + '\n' + String.valueOf(media))) return;
+            Long size = book.archive.sizes.get(path);
+            if (size == null || stylesheetBytes + size > 2 * 1024 * 1024) {
+                System.err.println("EPUB 章节样式总读取超过 2 MiB，跳过可选样式：" + path); return;
+            }
+            stylesheetBytes += size.intValue();
+            try {
+                addStyles(new String(book.archive.readDisplay(path), StandardCharsets.UTF_8), directoryOf(path), media);
+            } catch (IOException unavailable) { System.err.println("EPUB 可选样式不可用：" + path + "：" + unavailable.getMessage()); }
+        }
+        private void addStyles(String css, String resourceBase, String media) {
+            if (!applyBookCss) return;
+            String clean = EpubStyles.stylesheetForMedia(css, book.resources(resourceBase), media, cjkSerifFallback);
+            if (stylesheet.length() + clean.length() <= 512 * 1024) stylesheet.append(clean);
+            else System.err.println("EPUB 章节样式输出超过 512 KiB，跳过可选样式");
         }
         private void numberAttribute(Attributes attrs, String key, int max) throws SAXException {
             String value = attrs.getValue(key); if (value == null || !value.matches("[0-9]{1,6}")) return;
             int number = Integer.parseInt(value); if (number > 0 && number <= max) append(" " + key + "=\"" + number + "\"");
         }
+        private double[] pageViewBox(Attributes attrs) {
+            if (!"100%".equals(attrs.getValue("width")) || !"100%".equals(attrs.getValue("height"))
+                    || attrs.getValue("transform") != null) return null;
+            String preserve = attrs.getValue("preserveAspectRatio");
+            if (preserve != null && !preserve.trim().matches("xMidYMid(?:\\s+meet)?")) return null;
+            String value = attrs.getValue("viewBox");
+            if (value == null || value.length() > 200) return null;
+            String[] parts = value.trim().split("[\\s,]+");
+            if (parts.length != 4) return null;
+            double x = svgNumber(parts[0]), y = svgNumber(parts[1]);
+            double width = svgNumber(parts[2]), height = svgNumber(parts[3]);
+            if (x != 0 || y != 0 || !(width > 0) || !(height > 0)) return null;
+            return new double[]{width, height};
+        }
+        private boolean fillsPageSvg(Attributes attrs) {
+            if (attrs.getValue("transform") != null) return false;
+            String preserve = attrs.getValue("preserveAspectRatio");
+            if (preserve != null && !preserve.trim().matches("xMidYMid(?:\\s+meet)?")) return false;
+            String x = attrs.getValue("x"), y = attrs.getValue("y");
+            if (x != null && svgNumber(x) != 0 || y != null && svgNumber(y) != 0) return false;
+            return svgNumber(attrs.getValue("width")) == pageSvgWidth
+                    && svgNumber(attrs.getValue("height")) == pageSvgHeight;
+        }
+        private double svgNumber(String value) {
+            if (value == null || value.length() > 40
+                    || !value.matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?")) return Double.NaN;
+            try {
+                double number = Double.parseDouble(value);
+                return Double.isFinite(number) && Math.abs(number) <= 1000000 ? number : Double.NaN;
+            } catch (NumberFormatException invalid) { return Double.NaN; }
+        }
         @Override public void characters(char[] chars, int start, int length) throws SAXException {
+            if (metadata != null) metadata.characters(chars, start, length);
             if (hidden > 0) return;
-            if (style > 0) { if (localCss.length() + length <= 512 * 1024) localCss.append(chars, start, length); return; }
+            if (style > 0) {
+                if (!styleTooLarge && localCss.length() + length <= 512 * 1024) localCss.append(chars, start, length);
+                else { styleTooLarge = true; localCss.setLength(0); }
+                return;
+            }
             if (body > 0) escape(new String(chars, start, length));
         }
         @Override public void endElement(String uri, String local, String q) throws SAXException {
+            if (metadata != null) metadata.endElement(uri, local, q);
             if (hidden > 0) { if (hidden == depth) hidden = -1; depth--; return; }
-            if (style == depth) { addCss(rules, localCss.toString()); style = -1; depth--; return; }
+            if (style == depth) {
+                if (!styleTooLarge && styleIsCss) addStyles(localCss.toString(), base, styleMedia);
+                else if (styleTooLarge) System.err.println("EPUB 内嵌样式超过 512 KiB，跳过可选样式");
+                style = -1; depth--; return;
+            }
             if (body > 0) {
                 String emittedName = emitted.removeLast();
                 if (!emittedName.isEmpty() && !"br".equals(emittedName) && !"hr".equals(emittedName)) append("</" + emittedName + ">");
                 popElement();
                 if (body == depth) body = -1;
             }
+            if (pageSvgDepth == depth) { pageSvgDepth = -1; pageSvgWidth = 0; pageSvgHeight = 0; }
             depth--;
         }
         void append(String value) throws SAXException {
@@ -1371,17 +1830,85 @@ public final class BookParser {
         return safe.toString();
     }
 
+    /**
+     * 恢复缺失的 manifest 项：
+     * 1) 若 ZIP 内恰好存在唯一同名本地 HTML 文件，则自动补齐 manifest；
+     * 2) 若存在多个同名候选（ambiguous），绝不猜测，直接拒绝；
+     * 3) 若 ZIP 内完全不存在对应文件（悬空 itemref），仅当有效章节足够多（>= 10）且悬空占比 <= 5% 时
+     *    跳过这些悬空项（兼容多看/Calibre 删章残留的空引用），否则拒绝导入。
+     */
+    private static void recoverSpine(Archive archive, PackageHandler opf, String opfPath) throws IOException {
+        String base = directoryOf(opfPath);
+        List<String> unresolved = new ArrayList<String>();
+        List<String> dangling = new ArrayList<String>();
+        boolean hasAmbiguous = false;
+        for (String id : opf.spine) {
+            checkpoint(archive.check);
+            if (opf.manifest.containsKey(id)) continue;
+            String candidate = null;
+            boolean ambiguous = false;
+            for (Map.Entry<String, ZipEntry> entry : archive.entries.entrySet()) {
+                String path = entry.getKey();
+                if (entry.getValue().isDirectory() || !path.startsWith(base)) continue;
+                String leaf = path.substring(path.lastIndexOf('/') + 1);
+                String lower = leaf.toLowerCase(Locale.ROOT);
+                if (!(lower.endsWith(".xhtml") || lower.endsWith(".html") || lower.endsWith(".htm"))) continue;
+                String stem = leaf.substring(0, leaf.lastIndexOf('.'));
+                if (!id.equals(stem) && !id.equals(leaf)) continue;
+                if (candidate != null) { ambiguous = true; break; }
+                candidate = path;
+            }
+            if (candidate != null && !ambiguous) {
+                opf.manifest.put(id, new Item(localHref(candidate.substring(base.length())), "application/xhtml+xml", ""));
+                System.err.println("OpenLeaf: EPUB 恢复缺失的 manifest 项 " + id + " -> " + candidate);
+            } else {
+                unresolved.add(id);
+                if (ambiguous) hasAmbiguous = true;
+                else dangling.add(id);
+            }
+        }
+        if (!unresolved.isEmpty()) {
+            int totalSpine = opf.spine.size();
+            int validCount = totalSpine - unresolved.size();
+            boolean allowSkipDangling = !hasAmbiguous
+                    && dangling.size() == unresolved.size()
+                    && validCount >= 10
+                    && dangling.size() * 20 <= totalSpine;
+            if (allowSkipDangling) {
+                Set<String> drop = new HashSet<String>(dangling);
+                opf.spine.removeIf(drop::contains);
+                System.err.println("OpenLeaf: EPUB 跳过 " + dangling.size() + " 个无对应文件的悬空 spine 项：" + dangling);
+            } else {
+                throw new IOException("EPUB spine 引用了缺失的 manifest 项，无法唯一恢复：" + unresolved);
+            }
+        }
+        // Archive.sizes contains measured stream lengths, never just the ZIP header claims.
+        // Check all spine targets before import succeeds or a reader emits partial content.
+        for (String id : opf.spine) {
+            checkpoint(archive.check);
+            Item item = opf.manifest.get(id);
+            if (!"application/xhtml+xml".equals(item.mediaType) && !"text/html".equals(item.mediaType))
+                throw new IOException("EPUB spine 含不支持的正文类型：" + item.mediaType);
+            archive.requireReadable(resolvePath(base, item.href));
+        }
+        preflightOrphanSpine(archive, opf, opfPath);
+    }
+
     private static final class Archive implements AutoCloseable {
         final ZipFile zip;
         final Map<String, ZipEntry> entries = new LinkedHashMap<String, ZipEntry>();
         final Map<String, Long> sizes = new HashMap<String, Long>();
         final Runnable check;
+        final File file;
+        boolean encryptionChecked;
+        final List<String> orphanTargets = new ArrayList<String>();
         long referencedBytes;
 
         Archive(File file) throws IOException { this(file, null); }
 
         Archive(File file, Runnable check) throws IOException {
             this.check = check;
+            this.file = file;
             checkpoint(check);
             zip = new ZipFile(file);
             boolean success = false;
@@ -1394,8 +1921,7 @@ public final class BookParser {
                     checkpoint(check);
                     ZipEntry entry = all.nextElement();
                     if (++count > MAX_ZIP_ENTRIES) throw new IOException("EPUB ZIP 条目数量超过上限");
-                    String name = entry.getName();
-                    validateEntryName(name);
+                    String name = canonicalEntryName(entry.getName());
                     if (entries.put(name, entry) != null) throw new IOException("EPUB ZIP 存在重复路径：" + name);
                     if (entry.getSize() > MAX_EPUB_ENTRY_BYTES) throw new IOException("EPUB 单项展开超过 " + mib(MAX_EPUB_ENTRY_BYTES) + " 上限");
                     long size = 0;
@@ -1420,13 +1946,22 @@ public final class BookParser {
             }
         }
 
+        void requireReadable(String name) throws IOException {
+            ZipEntry entry = entries.get(name);
+            if (entry == null || entry.isDirectory()) throw new IOException("EPUB 缺少 ZIP 条目：" + name);
+            Long size = sizes.get(name);
+            if (size == null || size.longValue() > MAX_EPUB_READ_BYTES)
+                throw new IOException("EPUB 资源读取超过 " + mib(MAX_EPUB_READ_BYTES) + " 上限：" + name);
+        }
+
         byte[] read(String name) throws IOException {
+            requireReadable(name);
             ZipEntry entry = entries.get(name);
             if (entry == null || entry.isDirectory()) throw new IOException("EPUB 缺少 ZIP 条目：" + name);
             referencedBytes += sizes.get(name).longValue();
             if (referencedBytes > MAX_EPUB_REFERENCED_BYTES) throw new IOException("EPUB 重复引用资源的总展开读取超过 " + mib(MAX_EPUB_REFERENCED_BYTES) + " 上限");
             try (InputStream in = zip.getInputStream(entry)) {
-                byte[] bytes = readLimited(in, MAX_EPUB_ENTRY_BYTES, "EPUB 单项展开超过 " + mib(MAX_EPUB_ENTRY_BYTES) + " 上限", check);
+                byte[] bytes = readLimited(in, MAX_EPUB_READ_BYTES, "EPUB 资源读取超过 " + mib(MAX_EPUB_READ_BYTES) + " 上限", check);
                 if (bytes.length != sizes.get(name).longValue()) throw new IOException("EPUB 文件在读取期间发生变化");
                 return bytes;
             }
@@ -1438,22 +1973,135 @@ public final class BookParser {
             ZipEntry entry=entries.get(name);
             if(entry==null||entry.isDirectory())throw new IOException("EPUB 缺少资源："+name);
             try(InputStream in=zip.getInputStream(entry)){
-                byte[] bytes=readLimited(in, MAX_EPUB_ENTRY_BYTES, "EPUB 资源超过8MiB上限", check);
+                byte[] bytes=readLimited(in, MAX_EPUB_READ_BYTES, "EPUB 资源读取超过 " + mib(MAX_EPUB_READ_BYTES) + " 上限", check);
                 if(bytes.length!=sizes.get(name).longValue())throw new IOException("EPUB 资源读取期间发生变化");
                 return bytes;
+            }
+        }
+
+        void requireUnencryptedHeaders() throws IOException {
+            try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+                long length = in.length(), eocd = -1;
+                for (long pos = length - 22, min = Math.max(0, length - 65557); pos >= min; pos--) {
+                    checkpoint(check);
+                    in.seek(pos);
+                    if (uint(in) == 0x06054b50L) {
+                        in.seek(pos + 20);
+                        if (pos + 22 + ushort(in) == length) { eocd = pos; break; }
+                    }
+                }
+                if (eocd < 0) throw new IOException("EPUB DRM 检查无法确认 ZIP 目录");
+                in.seek(eocd + 4);
+                int disk = ushort(in), centralDisk = ushort(in), diskCount = ushort(in), count = ushort(in);
+                long centralSize = uint(in), central = uint(in);
+                if (disk != 0 || centralDisk != 0 || diskCount != count || count == 65535
+                        || count != entries.size() || centralSize == 0xffffffffL || central == 0xffffffffL
+                        || central + centralSize != eocd)
+                    throw new IOException("EPUB DRM 检查不支持 ZIP64 或多卷/不确定目录");
+                List<long[]> localSpans = new ArrayList<long[]>();
+                long cursor = central;
+                for (int i = 0; i < count; i++) {
+                    checkpoint(check);
+                    if (cursor + 46 > eocd) throw new IOException("EPUB DRM ZIP 目录截断");
+                    in.seek(cursor);
+                    if (uint(in) != 0x02014b50L) throw new IOException("EPUB DRM ZIP 目录无效");
+                    in.seek(cursor + 8);
+                    int flags = ushort(in), method = ushort(in);
+                    in.seek(cursor + 16);
+                    long crc = uint(in), compressed = uint(in), expanded = uint(in);
+                    int nameSize = ushort(in), extraSize = ushort(in), commentSize = ushort(in), entryDisk = ushort(in);
+                    in.seek(cursor + 42);
+                    long local = uint(in);
+                    long next = cursor + 46L + nameSize + extraSize + commentSize;
+                    if ((flags & 0x2041) != 0 || entryDisk != 0 || compressed == 0xffffffffL
+                            || expanded == 0xffffffffL || local == 0xffffffffL || next > eocd
+                            || local + 30 > central || nameSize == 0)
+                        throw new IOException("EPUB DRM 或不确定的 ZIP 文件头");
+                    byte[] name = new byte[nameSize];
+                    in.readFully(name);
+                    checkZipExtra(in, extraSize);
+                    in.seek(local);
+                    if (uint(in) != 0x04034b50L) throw new IOException("EPUB DRM ZIP 本地文件头无效");
+                    in.seek(local + 6);
+                    int localFlags = ushort(in), localMethod = ushort(in);
+                    in.seek(local + 14);
+                    long localCrc = uint(in), localCompressed = uint(in), localExpanded = uint(in);
+                    int localNameSize = ushort(in), localExtraSize = ushort(in);
+                    if (localFlags != flags || localMethod != method || localNameSize != nameSize
+                            || local + 30L + localNameSize + localExtraSize + compressed > central)
+                        throw new IOException("EPUB DRM ZIP 文件头不一致");
+                    byte[] localName = new byte[localNameSize];
+                    in.readFully(localName);
+                    if (!java.util.Arrays.equals(name, localName)) throw new IOException("EPUB DRM ZIP 路径不一致");
+                    checkZipExtra(in, localExtraSize);
+                    long end = local + 30L + localNameSize + localExtraSize + compressed;
+                    if ((flags & 8) == 0) {
+                        if (localCrc != crc || localCompressed != compressed || localExpanded != expanded)
+                            throw new IOException("EPUB DRM ZIP 长度不一致");
+                    } else {
+                        if (end + 12 > central) throw new IOException("EPUB DRM ZIP 数据描述截断");
+                        in.seek(end);
+                        long descriptorCrc = uint(in);
+                        if (descriptorCrc == 0x08074b50L) {
+                            if (end + 16 > central) throw new IOException("EPUB DRM ZIP 数据描述截断");
+                            descriptorCrc = uint(in); end += 4;
+                        }
+                        if (descriptorCrc != crc || uint(in) != compressed || uint(in) != expanded)
+                            throw new IOException("EPUB DRM ZIP 数据描述不一致");
+                        end += 12;
+                    }
+                    localSpans.add(new long[] { local, end });
+                    cursor = next;
+                }
+                if (cursor != central + centralSize) throw new IOException("EPUB DRM ZIP 目录长度不一致");
+                Collections.sort(localSpans, (a, b) -> Long.compare(a[0], b[0]));
+                long end = 0;
+                for (long[] span : localSpans) {
+                    if (span[0] != end) throw new IOException("EPUB DRM ZIP 存在隐藏或重叠文件头");
+                    end = span[1];
+                }
+                if (end != central || in.length() != length) throw new IOException("EPUB DRM ZIP 布局不确定");
+            }
+        }
+
+        private static int ushort(RandomAccessFile in) throws IOException {
+            int a = in.readUnsignedByte(), b = in.readUnsignedByte();
+            return a | (b << 8);
+        }
+        private static long uint(RandomAccessFile in) throws IOException {
+            return (long) ushort(in) | ((long) ushort(in) << 16);
+        }
+        private static void checkZipExtra(RandomAccessFile in, int length) throws IOException {
+            long end = in.getFilePointer() + length;
+            while (in.getFilePointer() < end) {
+                if (end - in.getFilePointer() < 4) throw new IOException("EPUB DRM ZIP 扩展字段截断");
+                int id = ushort(in), size = ushort(in);
+                if (id == 1 || id == 0x9901 || in.getFilePointer() + size > end)
+                    throw new IOException("EPUB DRM ZIP64/加密扩展或无效字段");
+                in.seek(in.getFilePointer() + size);
             }
         }
 
         @Override public void close() throws IOException { zip.close(); }
     }
 
-    private static void validateEntryName(String name) throws IOException {
+    private static String canonicalEntryName(String name) throws IOException {
         if (name.isEmpty() || name.startsWith("/") || name.indexOf('\\') >= 0 || hasUnsafeCharacters(name)) {
             throw new IOException("EPUB ZIP 路径不安全：" + name);
         }
+        StringBuilder canonical = new StringBuilder();
         for (String part : name.split("/", -1)) {
-            if ("..".equals(part) || ".".equals(part)) throw new IOException("EPUB ZIP 路径穿越：" + name);
+            if ("..".equals(part)) throw new IOException("EPUB ZIP 路径穿越：" + name);
+            if (part.isEmpty() || ".".equals(part)) continue;
+            if (canonical.length() != 0) canonical.append('/');
+            canonical.append(part);
         }
+        if (canonical.length() == 0) {
+            if (name.endsWith("/")) return ""; // A harmless explicit ZIP root directory.
+            throw new IOException("EPUB ZIP 路径为空：" + name);
+        }
+        if (hasUnsafeCharacters(canonical.toString())) throw new IOException("EPUB ZIP 路径不安全：" + name);
+        return canonical.toString();
     }
 
     /** Resolve URI references inside the archive, permitting parent paths only within the ZIP root. */
@@ -1462,7 +2110,7 @@ public final class BookParser {
             // Some otherwise readable EPUBs store literal spaces in ZIP names and href/full-path.
             // Escape only U+0020, before URI parsing: scheme/authority/query checks and the single
             // percent-decoding traversal check below still apply to the original reference.
-            URI uri = new URI(reference.replace(" ", "%20"));
+            URI uri = new URI(reference.replace(" ", "%20").replace("|", "%7C"));
             if (uri.isAbsolute() || uri.getRawAuthority() != null || uri.getRawQuery() != null) {
                 throw new IOException("EPUB 禁止外部或非本地资源路径：" + reference);
             }
@@ -1487,16 +2135,26 @@ public final class BookParser {
                 if (result.length() != 0) result.append('/');
                 result.append(part);
             }
+            if (hasUnsafeCharacters(result.toString())) throw new IOException("EPUB 资源路径不安全：" + reference);
             return result.toString();
         } catch (URISyntaxException e) {
             throw new IOException("EPUB 资源 URI 无效：" + reference, e);
         }
     }
 
+    private static String localHref(String path) throws IOException {
+        try { return new URI(null, null, path, null).toASCIIString(); }
+        catch (URISyntaxException error) { throw new IOException("EPUB 资源 URI 无效：" + path, error); }
+    }
+
     private static boolean hasUnsafeCharacters(String path) {
+        // ZIP entries are archive keys, never filesystem extraction targets. Colons inside
+        // a name are legal; an initial Windows drive prefix is still refused.
+        if (path.length() >= 2 && ((path.charAt(0) >= 'A' && path.charAt(0) <= 'Z')
+                || (path.charAt(0) >= 'a' && path.charAt(0) <= 'z')) && path.charAt(1) == ':') return true;
         for (int i = 0; i < path.length(); i++) {
             char c = path.charAt(i);
-            if (c < 32 || c == 127 || c == ':') return true;
+            if (c < 32 || c == 127) return true;
         }
         return false;
     }
@@ -1553,6 +2211,8 @@ public final class BookParser {
             reader.setEntityResolver((publicId, systemId) -> { throw new SAXException("禁止外部实体"); });
             reader.setContentHandler(new DefaultHandler() {
                 private int depth;
+                @Override public void startDocument() throws SAXException { handler.startDocument(); }
+                @Override public void endDocument() throws SAXException { handler.endDocument(); }
                 @Override public void startElement(String uri, String local, String q, Attributes attributes) throws SAXException {
                     if (++depth > 256) throw new SAXException("EPUB XML 嵌套过深");
                     handler.startElement(uri, local, q, attributes);
@@ -1590,7 +2250,8 @@ public final class BookParser {
                 index = end;
                 continue;
             }
-            if (xml.charAt(index) == '<') {
+            // Only declaration patterns start with "<!". Ordinary tags need no regex matchers.
+            if (xml.startsWith("<!", index)) {
                 Matcher simple = SIMPLE_HTML_DOCTYPE.matcher(xml).region(index, xml.length());
                 if (simple.lookingAt()) {
                     index = simple.end();
@@ -1638,7 +2299,7 @@ public final class BookParser {
         boolean html = false, body = false;
         int index = 0;
         while (index < xml.length()) {
-            if (out.length() > MAX_EPUB_ENTRY_BYTES * 2) throw new IOException("EPUB 正文修复结果过大");
+            if (out.length() > MAX_EPUB_RECOVERED_CHARS) throw new IOException("EPUB 正文修复结果过大");
             String raw = stack.peekLast();
             String rawName = raw == null ? "" : element(null, raw);
             if ("script".equals(rawName) || "style".equals(rawName)) {
@@ -1662,7 +2323,7 @@ public final class BookParser {
                 int end = xml.indexOf(terminator, index + 2);
                 if (end < 0) throw new IOException("EPUB XML 注释或 CDATA 未闭合");
                 end += terminator.length();
-                if ((long) out.length() + end - index > MAX_EPUB_ENTRY_BYTES * 2)
+                if ((long) out.length() + end - index > MAX_EPUB_RECOVERED_CHARS)
                     throw new IOException("EPUB 正文修复结果过大");
                 out.append(xml, index, end);
                 index = end;
@@ -1711,7 +2372,7 @@ public final class BookParser {
         }
         if (!html || !body) throw new IOException("EPUB 正文修复需要 html/body 结构");
         while (!stack.isEmpty()) out.append("</").append(stack.removeLast()).append('>');
-        if (out.length() > MAX_EPUB_ENTRY_BYTES * 2) throw new IOException("EPUB 正文修复结果过大");
+        if (out.length() > MAX_EPUB_RECOVERED_CHARS) throw new IOException("EPUB 正文修复结果过大");
         return out.toString();
     }
 
@@ -1783,7 +2444,7 @@ public final class BookParser {
     private static void appendContentText(StringBuilder out, String text, int start, int end, boolean raw) throws IOException {
         for (int index = start; index < end; index++) {
             // Check before entity escaping can amplify a raw script/style or attribute value.
-            if (out.length() + 6 > MAX_EPUB_ENTRY_BYTES * 2) throw new IOException("EPUB 正文修复结果过大");
+            if (out.length() + 6 > MAX_EPUB_RECOVERED_CHARS) throw new IOException("EPUB 正文修复结果过大");
             char c = text.charAt(index);
             if (c == '<') out.append("&lt;");
             else if (c == '"') out.append("&quot;");
@@ -1848,6 +2509,28 @@ public final class BookParser {
             catch (IllegalArgumentException e) { throw new IOException("EPUB XML 编码不支持", e); }
         }
         return decode(bytes, offset, charset);
+    }
+
+    /** Nested-video sources are needed before SAX reaches the <video> tag; scan the raw XHTML. */
+    private static java.util.List<String> preScanVideoSources(byte[] chapterBytes) {
+        String text = new String(chapterBytes, java.nio.charset.StandardCharsets.UTF_8);
+        java.util.regex.Matcher videos = java.util.regex.Pattern
+                .compile("<video\\b[^>]*>", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
+        java.util.List<String> sources = new java.util.ArrayList<String>();
+        while (videos.find()) {
+            int close = text.indexOf("</video>", videos.end());
+            String block = text.substring(videos.end(), close < 0 ? text.length() : close);
+            java.util.regex.Matcher source = java.util.regex.Pattern
+                    .compile("<source\\b[^>]*\\bsrc\\s*=\\s*([\"'])(.*?)\\1", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.DOTALL)
+                    .matcher(block);
+            sources.add(source.find() ? xmlUnescape(source.group(2)) : null);
+        }
+        return sources;
+    }
+
+    private static String xmlUnescape(String value) {
+        return value == null ? null : value.replace("&amp;", "&").replace("&quot;", "\"")
+                .replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">");
     }
 
     private static String element(String localName, String qName) {
@@ -1915,7 +2598,14 @@ public final class BookParser {
                 if (id == null || id.isEmpty() || href == null || href.isEmpty() || type == null) {
                     throw new SAXException("manifest 项缺少 id、href 或 media-type");
                 }
-                if (manifest.put(id, new Item(href, type, a.getValue("properties"))) != null) throw new SAXException("manifest id 重复");
+                Item previous = manifest.get(id);
+                String properties = a.getValue("properties");
+                if (previous != null) {
+                    if (!href.equals(previous.href) || !type.equals(previous.mediaType)
+                            || !java.util.Objects.equals(properties, previous.properties))
+                        throw new SAXException("manifest id 重复且定义冲突：" + id);
+                    // An identical duplicate contributes no new resource or reading-order item.
+                } else manifest.put(id, new Item(href, type, properties));
                 if (manifest.size() > MAX_ZIP_ENTRIES) throw new SAXException("manifest 项过多");
             }
             if (spineDepth > 0 && "itemref".equals(name)) {
@@ -1938,15 +2628,83 @@ public final class BookParser {
     }
 
     private static final class EncryptionHandler extends DefaultHandler {
-        int methods;
-        boolean unsupported;
-        @Override public void startElement(String uri, String local, String q, Attributes a) {
-            if ("encryptionmethod".equals(element(local, q))) {
-                methods++;
-                String algorithm = a.getValue("Algorithm");
-                if (!"http://www.idpf.org/2008/embedding".equals(algorithm)
-                        && !"http://ns.adobe.com/pdf/enc#RC".equals(algorithm)) unsupported = true;
+        int records, depth, recordDepth = -1, cipherDepth = -1;
+        int methods, references, cipherData, values, keyInfos, retrievals, keyNames, valueChars;
+        boolean invalid, key;
+        String algorithm, target;
+        final List<String> path = new ArrayList<String>();
+        final Set<String> keyIds = new HashSet<String>();
+        final List<String> keyReferences = new ArrayList<String>();
+        final List<String> unsupportedTargets = new ArrayList<String>();
+        @Override public void startElement(String uri, String local, String q, Attributes a) throws SAXException {
+            String name = element(local, q);
+            String parent = path.isEmpty() ? "" : path.get(path.size() - 1);
+            path.add(name); depth++;
+            if (depth == 1) { if (!"encryption".equals(name)) invalid = true; return; }
+            if ("encrypteddata".equals(name) || "encryptedkey".equals(name)) {
+                if (depth != 2 || recordDepth >= 0) invalid = true;
+                recordDepth = depth; key = "encryptedkey".equals(name);
+                methods = references = cipherData = values = keyInfos = retrievals = keyNames = valueChars = 0;
+                algorithm = target = null; cipherDepth = -1;
+                if (++records > MAX_ZIP_ENTRIES) throw new SAXException("EPUB 加密声明数量超过上限");
+                if (key) {
+                    String id = a.getValue("Id");
+                    if (id == null || !id.matches("[A-Za-z_][A-Za-z0-9_.-]{0,255}") || !keyIds.add(id)) invalid = true;
+                }
+            } else if ("encryptionmethod".equals(name)) {
+                if (recordDepth < 0 || depth != recordDepth + 1 || ++methods != 1) invalid = true;
+                algorithm = a.getValue("Algorithm");
+                if (algorithm == null || algorithm.isEmpty()) invalid = true;
+            } else if ("cipherdata".equals(name)) {
+                if (recordDepth < 0 || depth != recordDepth + 1 || ++cipherData != 1) invalid = true;
+                cipherDepth = depth;
+            } else if ("cipherreference".equals(name)) {
+                if (key || recordDepth < 0 || cipherDepth != depth - 1 || ++references != 1) invalid = true;
+                target = a.getValue("URI");
+            } else if ("ciphervalue".equals(name)) {
+                if (!key || cipherDepth != depth - 1 || ++values != 1) invalid = true;
+            } else if ("keyinfo".equals(name)) {
+                if (recordDepth < 0 || depth != recordDepth + 1 || ++keyInfos != 1) invalid = true;
+            } else if ("keyname".equals(name)) {
+                if (!key || !"keyinfo".equals(parent) || depth != recordDepth + 2 || ++keyNames != 1) invalid = true;
+            } else if ("retrievalmethod".equals(name)) {
+                if (key || !"keyinfo".equals(parent) || depth != recordDepth + 2 || ++retrievals != 1) invalid = true;
+                String ref = a.getValue("URI"), type = a.getValue("Type");
+                if (ref == null || !ref.matches("#[A-Za-z_][A-Za-z0-9_.-]{0,255}")
+                        || (type != null && !type.equals("http://www.w3.org/2001/04/xmlenc#EncryptedKey"))) invalid = true;
+                else keyReferences.add(ref.substring(1));
+            } else invalid = true;
+        }
+        @Override public void characters(char[] ch, int start, int length) throws SAXException {
+            if (!path.isEmpty() && "ciphervalue".equals(path.get(path.size() - 1))) {
+                valueChars += length;
+                if (valueChars > 65536) throw new SAXException("EPUB 密钥元数据超过上限");
             }
+        }
+        @Override public void endElement(String uri, String local, String q) {
+            String name = element(local, q);
+            if ("encrypteddata".equals(name) || "encryptedkey".equals(name)) {
+                if (depth != recordDepth || methods != 1) invalid = true;
+                if (key) {
+                    if (cipherData != 1 || values != 1 || valueChars == 0 || references != 0) invalid = true;
+                } else {
+                    boolean supported = "http://www.idpf.org/2008/embedding".equals(algorithm)
+                            || "http://ns.adobe.com/pdf/enc#RC".equals(algorithm);
+                    // Legacy font obfuscation may omit a target; unsupported data may never do so.
+                    if (!supported) {
+                        if (references != 1 || target == null || target.isEmpty()) invalid = true;
+                        else unsupportedTargets.add(target);
+                    }
+                }
+                recordDepth = -1;
+            }
+            if (depth == cipherDepth) cipherDepth = -1;
+            path.remove(path.size() - 1); depth--;
+        }
+        @Override public void endDocument() {
+            if (!keyIds.containsAll(keyReferences)) invalid = true;
+            // Key material is metadata only: never decrypt, fetch or evaluate it.
+            if (!keyIds.isEmpty() && unsupportedTargets.isEmpty()) invalid = true;
         }
     }
 
@@ -1957,6 +2715,9 @@ public final class BookParser {
     }
 
     private static final class HtmlHandler extends DefaultHandler {
+        private final boolean collectBody;
+        HtmlHandler() { this(true); }
+        HtmlHandler(boolean collectBody) { this.collectBody = collectBody; }
         final StringBuilder text = new StringBuilder();
         final StringBuilder title = new StringBuilder();
         final StringBuilder heading = new StringBuilder();
@@ -1976,7 +2737,7 @@ public final class BookParser {
             if ("body".equals(name)) bodyDepth = depth;
             if ("title".equals(name) && bodyDepth < 0) titleDepth = depth;
             if (bodyDepth > 0) {
-                if("img".equals(name)||"image".equals(name)){
+                if(collectBody && ("img".equals(name)||"image".equals(name))){
                     String src=a.getValue("src");if(src==null)src=a.getValue("href");
                     if(src==null)src=a.getValue("http://www.w3.org/1999/xlink","href");
                     if(src!=null&&imageReferences.size()<MAX_ZIP_ENTRIES)imageReferences.add(src);
@@ -1994,7 +2755,7 @@ public final class BookParser {
             if (hiddenDepth > 0) return;
             if (titleDepth > 0) appendCollapsed(title, ch, start, length);
             if (bodyDepth > 0) {
-                appendCollapsed(text, ch, start, length);
+                if (collectBody) appendCollapsed(text, ch, start, length);
                 if (headingDepth > 0) appendCollapsed(heading, ch, start, length);
             }
         }
@@ -2008,6 +2769,7 @@ public final class BookParser {
             depth--;
         }
         void newline(int count) {
+            if (!collectBody) return;
             while (text.length() > 0 && text.charAt(text.length() - 1) == ' ') text.setLength(text.length() - 1);
             if (text.length() == 0) return;
             int existing = 0;

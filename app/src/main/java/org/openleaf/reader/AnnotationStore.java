@@ -13,7 +13,7 @@ import java.util.UUID;
 
 /**
  * 持久标注：结构锚点定位 + 多色多样式。
- * 借鉴 Anx Reader (MIT) 的 5 色 2 样式模型、KOReader 的统一 annotation 模型（样式/笔记/时间），
+ * 借鉴 Anx Reader 的 5 色 2 样式模型、KOReader 的统一 annotation 模型（样式/笔记/时间），
  * 由 OpenLeaf 自行实现。
  */
 public final class AnnotationStore {
@@ -41,30 +41,45 @@ public final class AnnotationStore {
         final int spineIndex;
         final int sourceStart;
         final String quote;
+        /** 可选第 7 段：EPUB 图文页的结构锚点（ocfcfi:v1:s...）。TXT 标注留空字符串。 */
+        final String cfiPath;
 
         Anchor(int chapter, int start, int end, int spineIndex, int sourceStart, String quote) {
+            this(chapter, start, end, spineIndex, sourceStart, quote, "");
+        }
+
+        Anchor(int chapter, int start, int end, int spineIndex, int sourceStart, String quote, String cfiPath) {
             this.chapter = chapter;
             this.start = start;
             this.end = end;
             this.spineIndex = spineIndex;
             this.sourceStart = sourceStart;
             this.quote = quote == null ? "" : quote;
+            this.cfiPath = cfiPath == null ? "" : cfiPath;
         }
 
+        boolean hasEpubCfi() { return !cfiPath.isEmpty(); }
+
         String serialize() {
-            return chapter + "|" + start + "|" + end + "|" + spineIndex + "|" + sourceStart + "|"
+            String base = chapter + "|" + start + "|" + end + "|" + spineIndex + "|" + sourceStart + "|"
                     + Base64.getUrlEncoder().withoutPadding().encodeToString(quote.getBytes(StandardCharsets.UTF_8));
+            // 老 6 段格式原样保留；只有 EPUB 标注才追加第 7 段，TXT 侧字节不变。
+            if (cfiPath.isEmpty()) return base;
+            return base + "|" + Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(cfiPath.getBytes(StandardCharsets.UTF_8));
         }
 
         static Anchor parse(String raw) {
             if (raw == null) return null;
             String[] parts = raw.split("\\|", -1);
-            if (parts.length != 6) return null;
+            if (parts.length != 6 && parts.length != 7) return null;
             try {
                 String quote = new String(Base64.getUrlDecoder().decode(parts[5]), StandardCharsets.UTF_8);
+                String cfi = parts.length == 7
+                        ? new String(Base64.getUrlDecoder().decode(parts[6]), StandardCharsets.UTF_8) : "";
                 return new Anchor(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
                         Integer.parseInt(parts[2]), Integer.parseInt(parts[3]),
-                        Integer.parseInt(parts[4]), quote);
+                        Integer.parseInt(parts[4]), quote, cfi);
             } catch (RuntimeException invalid) {
                 return null;
             }

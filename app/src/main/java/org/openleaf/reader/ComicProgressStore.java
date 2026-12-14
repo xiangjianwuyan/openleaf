@@ -29,6 +29,20 @@ final class ComicProgressStore {
 
     ComicProgressStore(Context c) { prefs = c.getSharedPreferences(SP, 0); }
 
+    static String sourceKeyFor(Uri uri) {
+        if (uri == null || !"file".equals(uri.getScheme())) return null;
+        String id = SourceComicIndex.bookIdFromFile(uri.getLastPathSegment());
+        return sourceKey(id);
+    }
+
+    static String sourceKeyFor(BookStore.Book book) {
+        if (book == null || !"comic".equals(book.format)) return null;
+        String id = SourceComicIndex.bookIdFromFile(book.file);
+        return book.id.equals(id) ? sourceKey(id) : null;
+    }
+
+    private static String sourceKey(String id) { return id == null ? null : "source-" + id; }
+
     /** 无 bookId 时的稳定指纹：SHA-256 前 16 位 hex，URI 变化不影响。 */
     String keyFor(String displayName, int pageCount, String firstPageName) {
         String fallback = displayName == null ? "" : displayName;

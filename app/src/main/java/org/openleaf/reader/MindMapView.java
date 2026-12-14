@@ -30,10 +30,11 @@ public final class MindMapView extends View {
         void onAddChild(int parentIndex);
     }
 
-    private static final int EDGE = 0xFF9DB8A8;
-    private static final int NODE_FILL = 0xFFF2F6F3;
-    private static final int NODE_BORDER = 0xFFC9D6CD;
-    private static final int TEXT = 0xFF27272A;
+    // 素笺：连线/节点走 Ui 静态令牌（= UiTokens A 方向）。
+    private static final int EDGE = Ui.LINE_STRONG;
+    private static final int NODE_FILL = Ui.ACCENT_SOFT;
+    private static final int NODE_BORDER = Ui.LINE_STRONG;
+    private static final int TEXT = Ui.INK;
 
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint boxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);

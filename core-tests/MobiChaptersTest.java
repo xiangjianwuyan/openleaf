@@ -18,6 +18,9 @@ public final class MobiChaptersTest {
         test("超长章按字符上限细分并加序号", MobiChaptersTest::charCap);
         test("超长标题截断到 MAX_TITLE_CHARS", MobiChaptersTest::titleCap);
         test("代理对不被切断", MobiChaptersTest::surrogateSafe);
+        test("原书目录：单章含前导空行与嵌套层级投影", MobiChaptersTest::tocSingleChapter);
+        test("原书目录：CRLF 与超长切分跨章投影", MobiChaptersTest::tocMultiChapterAndCarve);
+        test("原书目录：越界、空标题与超章上限条目忽略", MobiChaptersTest::tocInvalidAndCap);
         System.out.println("PASS: " + passed + " MobiChapters checks");
     }
 
@@ -118,6 +121,70 @@ public final class MobiChaptersTest {
                         "高代理后必须跟低代理");
             }
         }
+    }
+
+    private static void tocSingleChapter() {
+        String raw = "\n\nTest chapter 1\nTest page 1\n\nTest chapter 2\nTest page 2\n\nTest subchapter 2-1\nTest page 3\n\nTest subchapter 2-2\nTest page 4";
+        java.util.List<MobiChapters.RawTocEntry> rawToc = java.util.Arrays.asList(
+                new MobiChapters.RawTocEntry("Test chapter 1", 0, raw.indexOf("Test chapter 1")),
+                new MobiChapters.RawTocEntry("Test chapter 2", 0, raw.indexOf("Test chapter 2") - 1),
+                new MobiChapters.RawTocEntry("Test subchapter 2-1", 1, raw.indexOf("Test subchapter 2-1")),
+                new MobiChapters.RawTocEntry("Test subchapter 2-2", 1, raw.indexOf("Test subchapter 2-2"))
+        );
+        MobiChapters.SplitResult res = MobiChapters.splitWithToc(raw, 2000, 20000, rawToc, 0);
+        equal(1, res.chapters.size());
+        equal(4, res.toc.size());
+        String text = res.chapters.get(0).text;
+        for (int i = 0; i < 4; i++) {
+            MobiChapters.TocEntry e = res.toc.get(i);
+            equal(0, e.chapterIndex);
+            equal(i < 2 ? 0 : 1, e.depth);
+            check(text.startsWith(e.title, e.charOffset), "offset mismatch for " + e.title + " at " + e.charOffset);
+        }
+    }
+
+    private static void tocMultiChapterAndCarve() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("第一章 起点\r\n");
+        for (int i = 0; i < 12; i++) sb.append("第一段文字内容。\r\n");
+        int targetInCarved = sb.length();
+        sb.append("锚点标记ALPHA\r\n");
+        for (int i = 0; i < 12; i++) sb.append("后续文字内容。\r\n");
+        int secondChap = sb.length();
+        sb.append("第二章 终点\r\n结尾正文。");
+        String raw = sb.toString();
+        java.util.List<MobiChapters.RawTocEntry> rawToc = java.util.Arrays.asList(
+                new MobiChapters.RawTocEntry("起点", 0, 0),
+                new MobiChapters.RawTocEntry("中段锚点", 1, targetInCarved),
+                new MobiChapters.RawTocEntry("终点", 0, secondChap)
+        );
+        MobiChapters.SplitResult res = MobiChapters.splitWithToc(raw, 200, 60, rawToc, 3);
+        check(res.chapters.size() >= 4, "应切分出多段: " + res.chapters.size());
+        equal(3, res.toc.size());
+        MobiChapters.TocEntry mid = res.toc.get(1);
+        check(mid.chapterIndex > 3, "中段锚点应落在后续分片: " + mid.chapterIndex);
+        String midText = res.chapters.get(mid.chapterIndex - 3).text;
+        check(midText.startsWith("锚点标记ALPHA", mid.charOffset), "中段锚点正文应对齐");
+        MobiChapters.TocEntry last = res.toc.get(2);
+        equal(3 + res.chapters.size() - 1, last.chapterIndex);
+        String lastText = res.chapters.get(last.chapterIndex - 3).text;
+        check(lastText.startsWith("第二章 终点", last.charOffset), "第二章锚点应对齐");
+    }
+
+    private static void tocInvalidAndCap() {
+        String raw = "第一章 一\n正文一\n第二章 二\n正文二\n第三章 三\n正文三";
+        java.util.List<MobiChapters.RawTocEntry> rawToc = java.util.Arrays.asList(
+                new MobiChapters.RawTocEntry("", 0, 0),
+                new MobiChapters.RawTocEntry("负偏移", 0, -5),
+                new MobiChapters.RawTocEntry("超长偏移", 0, raw.length() + 10),
+                new MobiChapters.RawTocEntry("一", 0, raw.indexOf("第一章")),
+                new MobiChapters.RawTocEntry("三", 0, raw.indexOf("第三章"))
+        );
+        MobiChapters.SplitResult res = MobiChapters.splitWithToc(raw, 2, 20000, rawToc, 0);
+        equal(2, res.chapters.size());
+        equal(1, res.toc.size());
+        equal("一", res.toc.get(0).title);
+        equal(0, res.toc.get(0).chapterIndex);
     }
 
     private static void equal(Object expected, Object actual) {

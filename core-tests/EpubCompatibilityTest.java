@@ -257,8 +257,9 @@ public final class EpubCompatibilityTest {
         require(!plain.contains("bad()"), "script leaked to plain text");
         try (BookParser.IllustratedBook book = BookParser.openIllustrated(file)) {
             String html = book.html(0);
-            for (String unsafe : new String[] { "<script", "onclick", "bad()", "javascript:", "https:", "<iframe", "隐藏", "<style" })
+            for (String unsafe : new String[] { "<script", "onclick", "bad()", "javascript:", "https:", "<iframe", "隐藏" })
                 require(!html.contains(unsafe), "unsafe rendered content: " + unsafe);
+            require(html.contains("#epub-content .note{"), "linked CSS was not confined to the book content");
             require(html.contains("安全") && html.contains("链接"), "safe body disappeared");
             balanced(html);
         }
@@ -331,7 +332,7 @@ public final class EpubCompatibilityTest {
                 + "<item id='css' href='样 式/原 样式.css' media-type='text/css'/>"
                 + "<item id='ncx' href='目录/目 录.ncx' media-type='application/x-dtbncx+xml'/>"
                 + "</manifest><spine toc='ncx'><itemref idref='c'/></spine></package>");
-        put(files, CHAPTER, "<html xmlns='http://www.w3.org/1999/xhtml'><head><title>备用标题</title></head><body>"
+        put(files, CHAPTER, "<html xmlns='http://www.w3.org/1999/xhtml'><head><title>备用标题</title><link rel='stylesheet' href='../样 式/原 样式.css'/></head><body>"
                 + body + "</body></html>");
         put(files, CSS, ".note{text-align:center;}");
         put(files, NCX, "<ncx><navMap/></ncx>");

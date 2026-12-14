@@ -29,4 +29,4 @@
 }
 ```
 
-HTML 解析使用随源码提供的 jsoup 1.24.1，许可见 JAR 内的 `META-INF/LICENSE` 或 [jsoup 许可证](https://jsoup.org/license)。
+HTML 解析使用随源码提供的 jsoup 1.24.1。

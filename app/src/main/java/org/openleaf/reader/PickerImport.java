@@ -101,7 +101,7 @@ final class PickerImport {
 
     // ---- v4 §6.2 导入来源面板：内置路径置顶，来源按需出现 ----
 
-    /** 内置来源置顶；当前插件契约只有 txt-report，没有导入能力来源，不渲染灰色死入口。 */
+    /** 内置来源置顶；当前扩展包契约只有 txt-report，没有导入能力来源，不渲染灰色死入口。 */
     static String[] sourceItems(Context c) {
         return new String[]{"选择文件", "扫描文件夹"};
     }
@@ -115,13 +115,13 @@ final class PickerImport {
     static String extensionBoundaryText(Context c) {
         int installed = 0, enabled = 0;
         try {
-            for (PluginStore.Installed item : new PluginStore(c).list()) {
+            for (ExtensionPackStore.Installed item : new ExtensionPackStore(c).list()) {
                 installed++;
                 if (item.enabled) enabled++;
             }
         } catch (Exception unreadable) { /* 清单读不到时按 0 呈现，不编造来源 */ }
         return "当前已安装扩展 " + installed + " 个（已启用 " + enabled + " 个），其中没有导入来源扩展。"
-                + "\n本地选择文件与扫描文件夹不依赖插件，始终可用。"
+                + "\n本地选择文件与扫描文件夹不依赖扩展包，始终可用。"
                 + "\n此处不提供扩展市场或虚构来源入口；若后续出现真实来源扩展，会在已启用列表出现。";
     }
 

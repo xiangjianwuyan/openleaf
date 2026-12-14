@@ -16,6 +16,42 @@ public final class AudioEq {
     public static final float DEFAULT_Q = 1.0f;
     /** 耳感安全的增益上下限（dB）。 */
     public static final float MAX_DB = 12f;
+    /** 0.68.0 立体声声场宽度上下限（0=单声道，1.0=原声，1.5=宽声场）。 */
+    public static final float MIN_STEREO_WIDTH = 0f;
+    public static final float MAX_STEREO_WIDTH = 1.5f;
+
+    /** 0.68.0 借鉴 XY-Music 音效预设：原声 / 重低音 / 人声 / 流行 / 摇滚 / 古典。 */
+    public static final String[] PRESET_NAMES = {"原声", "重低音", "人声", "流行", "摇滚", "古典"};
+    private static final float[][] PRESET_GAINS = {
+            {0f, 0f, 0f, 0f, 0f},
+            {6f, 4f, 0f, -1f, 1f},
+            {-2f, 1f, 4.5f, 3f, 0f},
+            {-1f, 2.5f, 4f, 2f, -1f},
+            {4.5f, 2f, -1.5f, 2.5f, 4f},
+            {3f, 1.5f, -1f, 2f, 3.5f}
+    };
+
+    public static float[] presetGains(int index) {
+        int i = (index >= 0 && index < PRESET_GAINS.length) ? index : 0;
+        return PRESET_GAINS[i].clone();
+    }
+
+    public static float clampPreampDb(float db) {
+        if (!Float.isFinite(db)) return 0f;
+        return Math.max(-MAX_DB, Math.min(MAX_DB, db));
+    }
+
+    /** 响度前级增益（dB → 线性倍率）；0 dB 严格返回 1.0f。 */
+    public static float preampLinear(float preampDb) {
+        float db = clampPreampDb(preampDb);
+        if (Math.abs(db) < 1e-6f) return 1f;
+        return (float) Math.pow(10.0, db / 20.0);
+    }
+
+    public static float clampStereoWidth(float width) {
+        if (!Float.isFinite(width)) return 1f;
+        return Math.max(MIN_STEREO_WIDTH, Math.min(MAX_STEREO_WIDTH, width));
+    }
 
     /** biquad 传递函数系数（已归一 b0=1 之前的原始系数也可，这里存归一后的 b0..b2/a1..a2）。 */
     public static final class Coeff {

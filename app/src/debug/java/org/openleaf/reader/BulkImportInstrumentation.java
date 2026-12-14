@@ -16,6 +16,7 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.json.JSONArray;
+import java.util.List;
 import org.json.JSONObject;
 
 /** Opt-in debug-only regression runner. Every book/database fixture has an isolated context. */
@@ -27,6 +28,7 @@ public final class BulkImportInstrumentation extends Instrumentation {
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            check("extensionless pipe imports valid EPUB and rejects corrupt or unknown formats", this::referenceFormatProbe);
             check("recursive formats, case, duplicate document IDs and directory cycle", this::recursiveScan);
             check("unreadable subdirectory preserves accessible results", this::partialScan);
             check("1050 scan candidates exceed previous 20-file limit", this::largeScan);
@@ -207,6 +209,22 @@ public final class BulkImportInstrumentation extends Instrumentation {
         require(restored.duplicate&&restored.book.id.equals(book.id)&&third.equals(store.sourceUri(book))&&fileCount(c)==0,"reimport did not rebind same-hash reference");
         try(BookAccess ignored=store.open(book)){}
     }
+    private void referenceFormatProbe() throws Exception {
+        FixtureContext c=fixture();BookStore store=new BookStore(c);
+        Uri uri=document("pipe/format-probe/book");
+        BookStore.Book book=store.importUri(uri,new CancellationSignal()).book;
+        require("epub".equals(book.format)&&uri.equals(store.sourceUri(book)),"extensionless EPUB not identified");
+        try(BookAccess access=store.open(book)){
+            require(access.temporary&&access.file.isFile(),"could not reopen streamed EPUB reference");
+        }
+        for(String name:new String[]{"broken","unknown"}){
+            boolean rejected=false;
+            try{store.importUri(document("pipe/format-probe/"+name),new CancellationSignal());}
+            catch(java.io.IOException expected){rejected=true;}
+            require(rejected,"unexpected import: "+name);
+        }
+        require(store.all().size()==1&&fileCount(c)==0,"failed import left a book or permanent copy");
+    }
     private void referencePipe() throws Exception {
         FixtureContext c=fixture();BookStore store=new BookStore(c);
         BookStore.Book book=store.importUri(document("pipe/reference.txt"),new CancellationSignal()).book;
@@ -285,7 +303,16 @@ public final class BulkImportInstrumentation extends Instrumentation {
         require(store.all().size()==1&&store.find("legacy").file.equals("legacy.txt"),"legacy record changed");
         require(c.getSharedPreferences("reader",0).getInt("progress_legacy",0)==42,"progress reset");
         store.prepareImport(new CancellationSignal());
-        require(store.importUri(document("store/a.txt"),new CancellationSignal()).duplicate,"legacy content hash not migrated");
+        try(SQLiteDatabase db=c.openOrCreateDatabase("openleaf-library.db",0,null);
+            android.database.Cursor row=db.rawQuery("SELECT sha256 FROM books WHERE id='legacy'",null)) {
+            require(row.moveToFirst()&&row.isNull(0),"legacy hash was computed eagerly before an import");
+        }
+        require(store.importUri(document("store/a.txt"),new CancellationSignal()).duplicate,
+                "same-size legacy duplicate was not detected lazily");
+        try(SQLiteDatabase db=c.openOrCreateDatabase("openleaf-library.db",0,null);
+            android.database.Cursor row=db.rawQuery("SELECT sha256 FROM books WHERE id='legacy'",null)) {
+            require(row.moveToFirst()&&!row.isNull(0),"matching legacy candidate hash was not persisted");
+        }
         require(store.all().size()==1,"legacy duplicate inserted");
     }
     private void backupMigration() throws Exception {
@@ -361,12 +388,46 @@ public final class BulkImportInstrumentation extends Instrumentation {
     }
     private void largeImport() throws Exception {
         FixtureContext c=fixture();BookStore store=new BookStore(c);CancellationSignal signal=new CancellationSignal();store.prepareImport(signal);
+        long start = android.os.SystemClock.elapsedRealtimeNanos();
         DirectoryScanner.Result files=scan("bulk",signal,null);
+        long scanNs = android.os.SystemClock.elapsedRealtimeNanos() - start;
+        require(files.errors.isEmpty() && files.candidates.size()==1050, "bulk scan did not discover exactly 1050 readable candidates");
+        start = android.os.SystemClock.elapsedRealtimeNanos();
         int added=0;for(DirectoryScanner.Candidate file:files.candidates)if(!store.importUri(file.uri,signal).duplicate)added++;
+        long importNs = android.os.SystemClock.elapsedRealtimeNanos() - start;
         require(added==1050&&store.all().size()==1050,"bulk import stopped before all files committed");
+        measureShelfReads(store, 1050);
+        start = android.os.SystemClock.elapsedRealtimeNanos();
         int duplicates=0;for(int i=0;i<30;i++)if(store.importUri(files.candidates.get(i).uri,signal).duplicate)duplicates++;
+        long repeatNs = android.os.SystemClock.elapsedRealtimeNanos() - start;
         require(duplicates==30&&store.all().size()==1050,"repeat import changed bulk library");
+        report.append("W00_IMPORT scanned=").append(files.candidates.size()).append(" added=").append(added)
+                .append(" duplicates=").append(duplicates).append(" scan_ns=").append(scanNs)
+                .append(" import_ns=").append(importNs).append(" repeat_ns=").append(repeatNs).append('\n');
     }
+    private void measureShelfReads(BookStore store, int expected) throws Exception {
+        // Warm SQLite/library reads only: no Activity, covers, fixture import or sorting at the UI layer.
+        List<BookStore.Book> expectedRows = store.all();
+        require(expectedRows.size() == expected, "shelf baseline corpus size");
+        long[] all = new long[7], unclassified = new long[7];
+        for (int i = 0; i < all.length; i++) {
+            long start = System.nanoTime();
+            List<BookStore.Book> rows = store.all();
+            all[i] = System.nanoTime() - start;
+            start = System.nanoTime();
+            List<BookStore.Book> direct = store.shelf(BookStore.UNCLASSIFIED).books;
+            unclassified[i] = System.nanoTime() - start;
+            require(rows.size() == expected && direct.size() == expected, "shelf baseline lost rows");
+            for (int j = 0; j < expected; j++) {
+                require(expectedRows.get(j).id.equals(rows.get(j).id)
+                        && expectedRows.get(j).id.equals(direct.get(j).id), "shelf baseline ID or order changed");
+            }
+        }
+        String evidence = "W00_SHELF rows=" + expected + " samples=7 all_ns="
+                + java.util.Arrays.toString(all) + " unclassified_ns=" + java.util.Arrays.toString(unclassified);
+        report.append(evidence).append('\n');
+    }
+
     private static BookStore.Folder namedFolder(BookStore.ShelfContents shelf, String name) {
         for(BookStore.Folder folder:shelf.folders)if(name.equals(folder.name))return folder;
         throw new AssertionError("Missing folder: "+name);

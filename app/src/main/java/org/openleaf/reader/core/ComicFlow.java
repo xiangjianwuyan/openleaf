@@ -13,7 +13,7 @@ import java.util.zip.ZipEntry;
 /**
  * 漫画核心（纯 JVM，无 Android 依赖）：CBZ/ZIP 安全页索引 + 跨章连读分段全局索引。
  *
- * 设计借鉴 Venera-Next（GPL-3.0）的「分段 + 全局扁平索引 + 双向预取 + 锚点恢复」
+ * 设计借鉴 Venera-Next的「分段 + 全局扁平索引 + 双向预取 + 锚点恢复」
  * 与 XY-Music/Venera 的路径安全边界思想，由 OpenLeaf 自行用 Java 重写。
  */
 public final class ComicFlow {
@@ -24,7 +24,7 @@ public final class ComicFlow {
     public static final int MAX_ENTRIES = 30000;
     public static final long MAX_UNCOMPRESSED = 512L * 1024 * 1024;
     public static final long MAX_ENTRY_BYTES = 64L * 1024 * 1024;
-    private static final Pattern IMAGE_EXT = Pattern.compile("(?i)\\.(png|jpe?g|gif|webp|bmp)$");
+    private static final Pattern IMAGE_EXT = Pattern.compile("(?i)\\.(png|jpe?g|gif|webp|bmp|avif|heic)$");
 
     /** ZIP 路径安全检查：拒绝绝对路径、反斜杠、盘符、.. 越界。 */
     public static boolean safeEntry(String name) {
@@ -81,7 +81,8 @@ public final class ComicFlow {
     /** 从条目名列表生成入库元数据（页数/封面），与 imagePages 同口径的安全过滤与自然排序。 */
     public static ComicMeta metaFrom(List<String> entryNames) throws IOException {
         List<String> pages = imagePages(entryNames);
-        return new ComicMeta(pages.size(), pages.isEmpty() ? null : pages.get(0));
+        String cover = dedicatedCover(entryNames);
+        return new ComicMeta(pages.size(), cover != null ? cover : pages.get(0));
     }
 
     /** 从 ZIP 条目列表提取安全图片页，按自然顺序返回相对路径。 */
@@ -89,18 +90,28 @@ public final class ComicFlow {
         if (entryNames == null) throw new IOException("条目列表为空");
         if (entryNames.size() > MAX_ENTRIES) throw new IOException("压缩包条目数超过 " + MAX_ENTRIES);
         List<String> pages = new ArrayList<>();
-        long total = 0;
         for (String name : entryNames) {
-            if (!safeEntry(name)) continue;
-            if (!isImage(name)) continue;
-            total++;
-            if (total > MAX_ENTRIES) throw new IOException("图片条目数超过 " + MAX_ENTRIES);
-            pages.add(name);
+            if (safeEntry(name) && isImage(name)) pages.add(name);
         }
+        String cover = dedicatedCover(entryNames);
+        if (cover != null && pages.size() > 1) pages.remove(cover);
         Collections.sort(pages, ComicFlow::naturalCompare);
         if (pages.isEmpty()) throw new IOException("未找到可用图片页");
-        if (total > MAX_ENTRIES) throw new IOException("总展开超过 " + BookParser.mib(MAX_UNCOMPRESSED));
         return Collections.unmodifiableList(pages);
+    }
+
+    // Venera exports its separately cached cover beside root metadata.json. Ordinary CBZs
+    // without the marker can legitimately name their first reading page cover.jpg.
+    private static String dedicatedCover(List<String> names) {
+        String cover = null;
+        boolean marker = false;
+        for (String name : names) {
+            if (!safeEntry(name) || name.indexOf('/') >= 0) continue;
+            if ("metadata.json".equalsIgnoreCase(name)) marker = true;
+            if (name.regionMatches(true, 0, "cover.", 0, 6) && name.indexOf('.', 6) < 0 && isImage(name)
+                    && (cover == null || name.compareTo(cover) < 0)) cover = name;
+        }
+        return marker ? cover : null;
     }
 
     // ---------- 2. 分段 + 全局扁平索引 ----------

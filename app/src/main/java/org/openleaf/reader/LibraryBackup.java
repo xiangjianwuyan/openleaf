@@ -121,7 +121,7 @@ public final class LibraryBackup {
                         stage("正在打包书文件 " + record.title);
                         path = "files/" + record.id + extensionOf(record.file);
                         bytes = readAll(file);
-                        size = file.length();
+                        size = bytes.length;
                     } else {
                         // 本地副本不可用（SAF 引用书的 file 为空，或本地文件被删）：
                         // 尝试从 SAF 原文件读取内容字节。source_uri 本身仍是设备字段，绝不进备份。
@@ -164,6 +164,8 @@ public final class LibraryBackup {
         for (Map.Entry<String, byte[]> data : dataPayloads.entrySet())
             writeEntry(zip, data.getKey(), data.getValue());
 
+        List<BackupManifest.Issue> issues = selfCheck(BackupManifest.SCHEMA_VERSION, entries);
+        if (!issues.isEmpty()) throw new IOException("备份清单自检失败：" + issues.get(0));
         // 清单最后写入（声明的条目已全部落盘）
         JSONObject manifest = new JSONObject();
         manifest.put("schemaVersion", BackupManifest.SCHEMA_VERSION);
@@ -216,7 +218,7 @@ public final class LibraryBackup {
         SharedPreferences prefs = context.getSharedPreferences("reader", Context.MODE_PRIVATE);
         String[] suffixes = {"anchor_", "chapter_", "offset_", "bottom_", "lineFraction_",
                 "progress_", "text_layout_version_", "opened_", "pdf_page_", "pdf_count_",
-                "epub_chapter_", "epub_scroll_", "epubCfi_"};
+                "epub_chapter_", "epub_scroll_", "epubCfi_", EpubActivity.BOOKMARK_PREFIX, PdfActivity.BOOKMARK_PREFIX};
         for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
             String key = entry.getKey();
             String suffix = null;

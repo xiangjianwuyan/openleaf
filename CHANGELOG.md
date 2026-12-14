@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.72.0 (vc84)
+
+- 书库导入入口统一：顶栏导入菜单和空库 CTA 共用同一入口；移除重复的 OPDS 菜单行，单一行明确支持添加订阅源及浏览已配置目录。
+- 版本信息统一：Android 包、关于页、默认 Venera User-Agent 均使用同一安装包版本；RN 关于页从原生包元数据读取，避免硬编码漂移。
+- 验证：npm 回归、TypeScript、Android bundle、QA build 与 MuMu 版本/导入交互见本轮台账。
+- **未发布**；Beta 签名测试包不等于应用商店发布。无数据迁移或权限变化。
+
+## 0.66.0 (vc78)
+
+B 层先决条件 ① 宿主执行契约 + ② 权限真实可执行边界落地（内部工程能力，无新用户可见 UI）。
+
+- **① 宿主执行契约定稿**：首个受控能力 `paragraph-inspect` 段落体检（复用 `ParagraphInspection`，零新增 core 类/零新权限面）；首批白名单恰好 2 个（`txt-report` + `paragraph-inspect`）；5s 软超时、schema2 并存兼容读 v1、不引脚本运行时、参数仅 `longParagraphPoints`(100–2000, 默认500)。
+- **② 权限真实可执行边界**：`PluginBoundary.java` 纯 JVM 单一真源（8 类失败分类、L1 数值常量、封闭白名单、阈值解析、L4 文案）；文案别名化到单真源；强制点接真实失败分类；QA 真值表与 8 步真机取证脚本。
+- **不做假控制**：无权限勾选/授予/沙箱已启用 UI；清单禁 `permissions` 字段；TXT/MD 是用户意图文案（无 MIME 门禁，真实判据 UTF-8 可解码 + 无二进制控制符）如实标注。
+- **验证**：core 93→94（新增 PluginBoundaryTest），真机 6 PASS / 2 BLOCKED（模拟器无法构造 SAF 授权撤回与 `file://` scheme）。真机曾抓到 1 FAIL（1MiB+1 文档落 `RUNTIME_ERROR` 而非 `INPUT_TOO_LARGE`），根因是流式计数点未接失败分类，已修复并三文档复验 PASS。
+- **已知限制**：B 层 P1-B/P2-B/P3-B 生命周期 UI 仍受 ③④⑤ 约束未解封（「权限授予 UI」永不进 APK）；坏 UTF-8/二进制控制符当前落 `RUNTIME_ERROR`（强制点在 `PluginTextReport.java`，本批未改）；`paragraph-inspect` 无实例 capability 触发（schema2 属后续实现）。
+- **仓库操作说明**：本版前主工作区因误操作删除，已从 GitHub + 源码包恢复：main 侧 5 个本地提交合并为恢复提交 `345372d`，B2 侧 5 个提交合并为恢复提交 `6c839e5`，`5c20309` 为合并提交；源码逐文件核对一致（main 609/609、B2 8/8 字节相同），逐提交历史粒度无法还原。
+- **既有**：v4 三方向 UI、四导航、扩展壳层（见 0.65.0）；1000 本冷启动 P95 +10.6%、ol037 历史备份本体仍缺等既有项不变。
+
 ## 0.65.0 (vc77)
 
 v4 UI 版：三方向外观、四导航迁移与扩展中心壳层。

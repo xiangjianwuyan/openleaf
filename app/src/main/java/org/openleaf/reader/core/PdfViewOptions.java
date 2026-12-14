@@ -51,6 +51,16 @@ public final class PdfViewOptions {
         return Math.max(1, Math.min(maxWidth, (int) Math.floor(target)));
     }
 
+    /** Fits the rendered (possibly cropped) page inside both viewport dimensions. */
+    public static int[] fitPage(int width, int height, int viewportWidth, int viewportHeight) {
+        int w = Math.max(1, width), h = Math.max(1, height);
+        int maxW = Math.max(1, viewportWidth), maxH = Math.max(1, viewportHeight);
+        if ((long) maxW * h <= (long) maxH * w) {
+            return new int[]{maxW, Math.max(1, (int) (((long) maxW * h) / w))};
+        }
+        return new int[]{Math.max(1, (int) (((long) maxH * w) / h)), maxH};
+    }
+
     /**
      * 反色用的 4×5 ColorMatrix：RGB 取反、Alpha 不变。
      * <p>返回的是纯 float 数组，方便 core-tests 在没有 Android 环境时校验。

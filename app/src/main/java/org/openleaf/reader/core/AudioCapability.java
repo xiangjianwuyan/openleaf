@@ -12,11 +12,40 @@ package org.openleaf.reader.core;
  * 或 spectrumOn（频谱虽不改变音质，但属于用户可见音效）。EQ 开而五段全 0 dB 时位透明，
  * 视为「未实际处理」，不得误报为「音效处理中」。</p>
  */
-public final class AudioCapability {
+public final class AudioCapability implements DegradationPolicy {
     /** 能力等级：SUPPORTED 位透明静默；DEGRADED 需告知用户；BYPASSED 用户主动全关静默。 */
     public enum Level { SUPPORTED, DEGRADED, BYPASSED }
 
-    private AudioCapability() { }
+    private final Level level;
+
+    private AudioCapability(Level level) {
+        this.level = level == null ? Level.BYPASSED : level;
+    }
+
+    /** 将探测等级包装为统一的 {@link DegradationPolicy}，不破坏既有静态 API。 */
+    public static AudioCapability of(Level level) {
+        return new AudioCapability(level);
+    }
+
+    @Override
+    public DegradationKind kind() {
+        return DegradationKind.AUDIO_DSP;
+    }
+
+    @Override
+    public boolean isDegraded() {
+        return level == Level.DEGRADED;
+    }
+
+    @Override
+    public String userMessage() {
+        return message(level);
+    }
+
+    @Override
+    public boolean shouldNotifyOnce() {
+        return shouldNotifyOnce(level);
+    }
 
     /**
      * 按格式与音效事实分类：未请求音效即正常直通；请求了但格式不支持、或请求了却未真正

@@ -170,6 +170,13 @@ public final class TtsActivity extends Activity implements TtsPlaybackService.Li
         page.addView(rateView);
         Ui.gap(page, 18);
 
+        page.addView(Ui.sectionTitle(this, "音色"));
+        TextView voiceView = Ui.micro(this, voiceSummaryLabel());
+        page.addView(voiceView);
+        Ui.gap(page, 6);
+        page.addView(Ui.secondaryToken(this, "选择朗读音色", () -> showVoicePicker(voiceView), "选择系统本地朗读音色"));
+        Ui.gap(page, 18);
+
         page.addView(Ui.sectionTitle(this, "定时停止"));
         LinearLayout sleepRow = Ui.row(this);
         // 先本地回显，再由服务快照覆盖：没有朗读引擎/服务未起来时点按也要有反馈。
@@ -213,6 +220,42 @@ public final class TtsActivity extends Activity implements TtsPlaybackService.Li
         lp.setMargins(0, 0, Ui.dp(this, 8), 0);
         view.setLayoutParams(lp);
         return view;
+    }
+
+    private String voiceSummaryLabel() {
+        String saved = TtsPlaybackService.currentVoiceName(this);
+        if (saved == null || saved.isEmpty()) return "当前：系统默认";
+        for (org.openleaf.reader.core.TtsVoiceFilter.VoiceOption v : TtsPlaybackService.availableVoices()) {
+            if (saved.equals(v.name)) return "当前：" + org.openleaf.reader.core.TtsVoiceFilter.formatLabel(v);
+        }
+        return "当前：" + saved;
+    }
+
+    private void showVoicePicker(TextView voiceView) {
+        java.util.List<org.openleaf.reader.core.TtsVoiceFilter.VoiceOption> voices = TtsPlaybackService.availableVoices();
+        if (voices.isEmpty()) {
+            Toast.makeText(this, "当前系统语音引擎未提供可选音色，请先点击播放或检查系统文字转语音设置", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String saved = org.openleaf.reader.core.TtsVoiceFilter.resolveSaved(voices, TtsPlaybackService.currentVoiceName(this));
+        String[] labels = new String[voices.size() + 1];
+        labels[0] = "系统默认（跟随系统中文语音）";
+        int checked = 0;
+        for (int i = 0; i < voices.size(); i++) {
+            org.openleaf.reader.core.TtsVoiceFilter.VoiceOption v = voices.get(i);
+            labels[i + 1] = org.openleaf.reader.core.TtsVoiceFilter.formatLabel(v);
+            if (saved.equals(v.name)) checked = i + 1;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("选择朗读音色")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    String chosen = which == 0 ? "" : voices.get(which - 1).name;
+                    TtsPlaybackService.selectVoice(this, chosen);
+                    if (voiceView != null) voiceView.setText(voiceSummaryLabel());
+                    dialog.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void pickBook() {
@@ -286,9 +329,10 @@ public final class TtsActivity extends Activity implements TtsPlaybackService.Li
         }
         if (noEngine) sentenceView.setText("语音引擎不可用，暂时无法朗读。");
         sleepView.setText(snapshot.sleepLabel);
-        if (speedBar.getProgress() != snapshot.speedIndex) {
+        int speed = TtsPlaybackService.preferredSpeed(this);
+        if (speedBar.getProgress() != speed) {
             bindingSpeed = true;
-            speedBar.setProgress(Math.max(0, Math.min(TtsPlaybackService.RATES.length - 1, snapshot.speedIndex)));
+            speedBar.setProgress(speed);
             bindingSpeed = false;
         }
     }

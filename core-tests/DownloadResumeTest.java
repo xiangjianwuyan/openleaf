@@ -18,12 +18,17 @@ public class DownloadResumeTest {
     static void rangeBasics() {
         DownloadPolicy.RangeDecision d200 = DownloadPolicy.rangeDecision(200, null, 100, 1000);
         check(!d200.resume && d200.from == 0, "200 应从头下载");
-        DownloadPolicy.RangeDecision ok = DownloadPolicy.rangeDecision(206, "bytes 100-999/1000", 100, 1000);
+        DownloadPolicy.RangeDecision ok = DownloadPolicy.rangeDecision(206, "bytes 100-999/1000", 100, 900);
         check(ok.resume && ok.from == 100, "206 起点匹配应续传");
         check(ok.reason.contains("100"), "原因应说明起点");
     }
 
     static void rangeRejects() {
+        check(!DownloadPolicy.rangeDecision(206, "bytes 100-999/1000", 100, 1000).resume, "总长度不是本段长度");
+        check(!DownloadPolicy.rangeDecision(206, "bytes 100-899/1000", 100, 800).resume, "非尾段不能提交完整文件");
+        check(!DownloadPolicy.rangeDecision(206, "bytes 100-999/*", 100, 900).resume, "总长度未知不能证明文件完整");
+        check(!DownloadPolicy.rangeDecision(206, "bytes 100-/1000", 100, 900).resume, "缺失末端应拒绝");
+        check(DownloadPolicy.rangeDecision(206, "bytes 100-999/1000", 100, -1).resume, "分块响应的预期段长来自 Content-Range");
         check(!DownloadPolicy.rangeDecision(206, "bytes 50-999/1000", 100, 1000).resume, "起点不符应拒绝");
         check(!DownloadPolicy.rangeDecision(206, "bytes 100-999/900", 100, 1000).resume, "总数不符应拒绝");
         check(!DownloadPolicy.rangeDecision(206, null, 100, 1000).resume, "无Content-Range应拒绝");

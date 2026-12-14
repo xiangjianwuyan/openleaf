@@ -1,6 +1,7 @@
 package org.openleaf.reader;
 
 import org.openleaf.reader.core.BookSearch;
+import org.openleaf.reader.core.DisplayReplacements;
 import org.openleaf.reader.core.ParagraphReflow;
 
 import android.text.SpannableString;
@@ -32,54 +33,49 @@ final class ReflowUi {
      * 渲染当前章文本。indentPx 由调用方按 style.indentChars()*fontSize 换算为像素；
      * 传 0 表示不叠加首行缩进。records / hits 可为空列表，按 chapter 过滤。
      */
-    static SpannableString renderWithReflow(String original, boolean reflowEnabled,
+    static DisplayReplacements.Result project(String original, boolean merge,
+            boolean collapse, boolean top, List<DisplayReplacements.Rule> rules) {
+        if (!merge && !collapse && !top)
+            return DisplayReplacements.apply(original, null, original.length(), rules);        ParagraphReflow.Result reflowed = ParagraphReflow.reflow(original, merge, collapse, true, top);
+        return DisplayReplacements.apply(reflowed.displayText, reflowed.map,
+                original.length(), rules);
+    }
+
+    /** Applies paragraph spans without inserting characters or moving source offsets. */
+    static void addFirstLineIndent(SpannableString text, int indentPx) {
+        if (indentPx <= 0 || text.length() == 0) return;
+        boolean[] existing = ParagraphReflow.indentDecisions(text.toString());
+        int start = 0;
+        int paragraph = 0;
+        for (int end = 0; end <= text.length(); end++) {
+            if (end < text.length() && text.charAt(end) != '\n') continue;
+            if (end > start && !existing[paragraph]) {
+                int spanEnd = end < text.length() ? end + 1 : end;
+                text.setSpan(new LeadingMarginSpan.Standard(indentPx, 0), start,
+                        spanEnd, Spanned.SPAN_PARAGRAPH);
+            }
+            start = end + 1;
+            paragraph++;
+        }
+    }
+
+    static SpannableString renderWithReflow(DisplayReplacements.Result projection,
                                             int convertMode, int indentPx,
                                             List<AnnotationStore.Record> records,
                                             List<BookSearch.Hit> hits,
                                             int chapter, int activeMatch) {
-        String source = original == null ? "" : original;
-        String display = source;
-        int[] map = null;
-        if (reflowEnabled) {
-            ParagraphReflow.Result reflowed = ParagraphReflow.reflow(source, true, true, true);
-            display = reflowed.displayText;
-            map = reflowed.map;
-        }
-
-        // M5：简繁转换逐 char 替换、长度不变，故 map 在转换后仍然有效
+        String display = projection.text;
         String converted = ChineseConverter.convert(display, convertMode);
-        if (converted == null) converted = display;
-        boolean mappingValid = map != null && converted.length() == display.length();
-        if (!mappingValid) map = null; // 防御：长度异常时退化为恒等坐标，绝不越界
-        int displayLen = converted.length();
-
+        if (converted == null || converted.length() != display.length()) converted = display;
         SpannableString marked = new SpannableString(converted);
 
-        // M7：缩进仍走 LeadingMarginSpan；重排开启时，段首已有缩进字符的段不叠加
-        if (indentPx > 0) {
-            boolean[] decisions = mappingValid ? ParagraphReflow.indentDecisions(converted) : null;
-            int paragraphStart = 0;
-            int line = 0;
-            for (int i = 0; i <= displayLen; i++) {
-                if (i == displayLen || converted.charAt(i) == '\n') {
-                    if (i > paragraphStart && converted.charAt(paragraphStart) != '\n') {
-                        boolean alreadyIndented = decisions != null && line < decisions.length && decisions[line];
-                        if (!alreadyIndented) {
-                            marked.setSpan(new LeadingMarginSpan.Standard(indentPx), paragraphStart,
-                                    paragraphStart + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                        }
-                    }
-                    paragraphStart = i + 1;
-                    line++;
-                }
-            }
-        }
+        addFirstLineIndent(marked, indentPx);
 
         // 标注 span：原文锚点 → 显示坐标（关闭态恒等，仅做 0.27.0 同款 clamp）
         if (records != null) {
             for (AnnotationStore.Record record : records) {
                 if (record == null || record.anchor == null || record.anchor.chapter != chapter) continue;
-                int[] span = mapped(map, record.anchor.start, record.anchor.end, displayLen);
+                int[] span = projection.displaySpan(record.anchor.start, record.anchor.end);
                 int start = span[0], end = span[1];
                 if (end <= start) continue;
                 if (AnnotationStore.STYLE_UNDERLINE.equals(record.style))
@@ -99,8 +95,9 @@ final class ReflowUi {
                 if (hit == null || hit.chapter != chapter) continue;
                 boolean active = i == activeMatch;
                 for (int k = 0; k < hit.matchStarts.length; k++) {
-                    int[] span = mapped(map, hit.matchStarts[k], hit.matchEnds[k], displayLen);
+                    int[] span = projection.displaySpan(hit.matchStarts[k], hit.matchEnds[k]);
                     int start = span[0], end = span[1];
+                    if (end <= start) continue;
                     marked.setSpan(new BackgroundColorSpan(active ? HIT_ACTIVE_BG : HIT_BG),
                             start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     marked.setSpan(new ForegroundColorSpan(active ? HIT_ACTIVE_FG : HIT_FG),
@@ -111,11 +108,4 @@ final class ReflowUi {
         return marked;
     }
 
-    private static int[] mapped(int[] map, int sourceStart, int sourceEnd, int displayLen) {
-        if (map != null) return ParagraphReflow.mapSpan(map, sourceStart, sourceEnd, displayLen);
-        // 关闭态：与 0.27.0 applySearchHighlights 的 clamp 逐字一致
-        int start = Math.max(0, Math.min(sourceStart, displayLen));
-        int end = Math.max(start, Math.min(sourceEnd, displayLen));
-        return new int[]{start, end};
-    }
 }

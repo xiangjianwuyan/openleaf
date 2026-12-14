@@ -6,6 +6,7 @@ import org.openleaf.reader.core.DropBatch;
 import org.openleaf.reader.core.ImportUseCase;
 import org.openleaf.reader.core.NavDestination;
 import org.openleaf.reader.core.NavRouter;
+import org.openleaf.reader.core.ReaderBehavior;
 import org.openleaf.reader.core.ResolvedContinueReading;
 import org.openleaf.reader.core.UiTokens;
 
@@ -36,6 +37,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -50,6 +52,8 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final int ITEMS_PER_PAGE = 40;
     private static final int REQUEST_ORGANIZE = 51;
+    private static final int REQUEST_CURRENT_FOLDER_ACTION = 53;
+    private static final int REQUEST_LOCAL_IMPORT = 52;
     // A UI-only state; it is never passed to BookStore.shelf().
     private static final String ALL_BOOKS = "@main-all-books";
     private static final String ROOT_LABEL = "来源文件夹";
@@ -66,6 +70,12 @@ public final class MainActivity extends Activity {
     private BookStore store;
     private LinearLayout page, root, navigation;
     private boolean gridMode=true;
+    private boolean shelfDropRunning;
+    private static final class ShelfDrag {
+        final BookStore.Book book;
+        ShelfDrag(BookStore.Book book) { this.book = book; }
+    }
+
     /** 阶段 4 精修：封面墙（隐藏网格书卡下方文字，只留封面），借鉴 baca. Hide Book Titles 形态。 */
     private boolean hideBookTitles=false;
     private boolean wide(){return getResources().getConfiguration().screenWidthDp>=720;}
@@ -75,7 +85,6 @@ public final class MainActivity extends Activity {
     /** v4-A：紧凑元信息行左侧计数，由 populateShelf 更新。 */
     private TextView countLabel;
     /** 标题栏导入按钮：有可靠续读时降次操作，空库时升唯一主操作。 */
-    private Button importButton;
     // 搜索防抖：快速输入时合并为一次书库渲染，避免每次按键都 removeAllViews + 入队
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private LinearLayout shelfList;
@@ -86,12 +95,13 @@ public final class MainActivity extends Activity {
     private boolean shelfPopulated;
     private int tab, bookPage;
     /** I3：旧入口兼容跳转的一次性说明，由 show() 消费后清空，不静默丢失。 */
-    private String pendingLegacyNotice;
+    private static final String EXTRA_OLD_TAB = "tab";
     private String query = "";
     private String folderId;
     private String folderLabel = ROOT_LABEL;
     private volatile long libraryRequest;
     // LIB-1：当前页已发起的封面解码次数（含 LRU 命中），每页上限 4。
+    private int folderCoverDecodesThisPage;
     private int coverDecodesThisPage;
     // 容错搜索索引缓存：仅在书库内容签名变化时重建，避免每次查询重新 index()
     private org.openleaf.reader.core.FuzzySearch.Index fuzzyIndex;
@@ -101,6 +111,9 @@ public final class MainActivity extends Activity {
     private boolean favoritesOnly;
     /** v4 §6.1：格式筛选（0=全部、1=EPUB、2=PDF、3=TXT/MD、4=漫画）；与范围、排序三者分离。 */
     private int formatFilter;
+    /** 阅读状态筛选（0=全部、1=正在读、2=未开始、3=已读完）。 */
+    private int statusFilter;
+    private String selectedShelfTag = "";
     private final LinkedHashSet<String> selectedBookIds = new LinkedHashSet<>();
     private final ArrayList<BookStore.Book> visibleBooks = new ArrayList<>();
     private final Map<String, CheckBox> visibleChecks = new HashMap<>();
@@ -114,23 +127,33 @@ public final class MainActivity extends Activity {
     private static final String KEY_DROP_RESULT = "openleaf.dropResult";
     private Bundle pendingDropResult;
     private static Bundle retainedDropResult; // worker 完成时旧 Activity 已销毁的进程内兜底
+    private static String retainedOpenWithBookId; // Open With 导入完成但 Activity 已旋转销毁时，新实例接着打开
+    private boolean startupReopenPending;
+    /** 外部「用青简打开」：只导入一次；旋转恢复靠 Bundle 记住，避免重复入库。 */
+    private boolean openWithHandled;
 
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         store = new BookStore(this);
+        recoveryTarget = state == null ? null : state.getString("recoveryTarget");
         recoverPendingWrites();
         gridMode=getSharedPreferences("shelf",0).getBoolean("grid",true);
         hideBookTitles=getSharedPreferences("shelf",0).getBoolean("hideBookTitles",false);
         if(state==null){folderId=ALL_BOOKS;folderLabel="全部书籍";}
-        sortOrder = Math.max(0, Math.min(2, getSharedPreferences("shelf",0).getInt("sort",0)));
+        sortOrder = Math.max(0, Math.min(2, getSharedPreferences("shelf",0).getInt("sort",2)));
         favoritesOnly = getSharedPreferences("shelf",0).getBoolean("favoritesOnly",false);
         // 标签回流：必须在 favoritesOnly 的 prefs 恢复之后调用，否则 applyTagQuery 设的
         // favoritesOnly=false 会被 prefs 值覆盖（冷启动上次停在「★ 珍藏」时叠加珍藏过滤）。
         // state!=null 走 Bundle 恢复路径，不重放 EXTRA_TAG。
-        if(state==null) applyTagQuery(getIntent());
+        Intent launch = getIntent();
+        NavRouter.Route launchRoute = state == null ? legacyRoute(launch) : null;
+        // A restored Activity already has its selected tab; do not reopen a legacy child.
+        if (launchRoute != null) tab = launchRoute.destination.id();
+        else if (state == null) applyTagQuery(launch);
         if (state != null) {
             tab = state.getInt("tab", 0);
+            openWithHandled = state.getBoolean("openWithHandled", false);
             query = state.getString("query", "");
             bookPage = state.getInt("bookPage", 0);
             folderId = state.getString("folderId");
@@ -138,6 +161,9 @@ public final class MainActivity extends Activity {
             organizing = state.getBoolean("organizing", false);
             favoritesOnly = state.getBoolean("favoritesOnly", favoritesOnly);
             shelfScrollY = Math.max(0, state.getInt("shelfScrollY", 0));
+            selectedShelfTag = state.getString("selectedShelfTag", "");
+            formatFilter = Math.max(0, Math.min(5, state.getInt("shelfFormat", 0)));
+            statusFilter = Math.max(0, Math.min(3, state.getInt("shelfStatus", 0)));
             shelfScope = state.getString("shelfScope", libraryScope());
             ArrayList<String> selectedBooks = state.getStringArrayList("selectedBookIds");
             if (selectedBooks != null) selectedBookIds.addAll(selectedBooks);
@@ -149,6 +175,7 @@ public final class MainActivity extends Activity {
             }
         }
         shell();
+        finishLegacyRoute(launchRoute);
         // 拖拽结果旋转恢复：Bundle 落盘优先，进程内兜底次之；展示后清标志避免重复弹
         Bundle restoredDrop = state == null ? null : state.getBundle(KEY_DROP_RESULT);
         if (restoredDrop == null) restoredDrop = retainedDropResult;
@@ -158,21 +185,154 @@ public final class MainActivity extends Activity {
             presentDropResult();
             pendingDropResult = null;
         }
+        SharedPreferences reading = getSharedPreferences("reader", MODE_PRIVATE);
+        boolean reopen = state == null && restoredDrop == null && launchRoute == null && launch != null
+                && Intent.ACTION_MAIN.equals(launch.getAction()) && launch.hasCategory(Intent.CATEGORY_LAUNCHER)
+                && !launch.hasExtra(EXTRA_TAG) && launch.getData() == null
+                && ReaderBehavior.enabled(ReaderBehavior.Option.REOPEN_LAST, reading::getBoolean);
+        startupReopenPending = reopen;
         worker.execute(() -> {
             try {
                 store.sample();
-                runOnUiThread(() -> { if (!isDestroyed()) show(); });
+                BookStore.Book resumeBook = reopen ? resolveStartupBook(reading) : null;
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    boolean canReopen = startupReopenPending && getIntent() == launch;
+                    startupReopenPending = false;
+                    show();
+                    if (canReopen && resumeBook != null) open(resumeBook);
+                    // Open With 导入在旋转前完成：旧实例的回调被 isDestroyed 挡掉，
+                    // 这里由新实例消费进程内记录的 bookId，避免"书入库了却没打开"。
+                    String pendingOpen = retainedOpenWithBookId;
+                    if (pendingOpen != null) {
+                        retainedOpenWithBookId = null;
+                        try {
+                            BookStore.Book sharedBook = store.find(pendingOpen);
+                            if (sharedBook != null) open(sharedBook);
+                        } catch (Exception missing) {
+                            Log.w("OpenLeafOpenWith", "retained book not found", missing);
+                        }
+                    }
+                });
                 promptResumableJobsIfNeeded();
             } catch (Exception e) {
                 error("书库初始化失败", e);
             }
         });
+        maybeImportOpenWith(launch, state == null);
+    }
+
+    /**
+     * Open With / share entry: import the shared file into the library as a durable local copy,
+     * then open it. Guarded by openWithHandled so a rotation cannot import twice.
+     */
+    private void maybeImportOpenWith(Intent intent, boolean freshStart) {
+        if (intent == null || !freshStart || openWithHandled) return;
+        Uri shared = null;
+        String action = intent.getAction();
+        if (Intent.ACTION_VIEW.equals(action)) shared = intent.getData();
+        else if (Intent.ACTION_SEND.equals(action)) {
+            Object stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream instanceof Uri) shared = (Uri) stream;
+            else if (stream != null) {
+                Toast.makeText(this, "一次只能从外部打开一本书，请在应用内批量导入", Toast.LENGTH_SHORT).show();
+                openWithHandled = true;
+                return;
+            }
+        }
+        if (shared == null || !"content".equals(shared.getScheme())) {
+            if (shared != null) Log.w("OpenLeafOpenWith", "unsupported scheme: " + shared.getScheme());
+            return;
+        }
+        openWithHandled = true;
+        // lambda 只能捕获 final / effectively final 局部变量；shared 在分支中被多次赋值，
+        // 因此在跨线程前冻结成不可变快照，语义与改动前逐字一致。
+        final Uri sharedForImport = shared;
+        worker.execute(() -> {
+            try {
+                BookStore.ImportResult result = store.importOpenWithUri(sharedForImport, null);
+                retainedOpenWithBookId = result.book == null ? null : result.book.id;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    retainedOpenWithBookId = null;
+                    show();
+                    String note = result.duplicate ? "已在书库，直接打开" : "已加入书库";
+                    Toast.makeText(this, note, Toast.LENGTH_SHORT).show();
+                    open(result.book);
+                });
+            } catch (Exception e) {
+                Log.w("OpenLeafOpenWith", "导入外部文件失败", e);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) error("无法导入此文件", e);
+                });
+            }
+        });
+    }
+
+    /** Reuse the continue-reading validator; never fall back to a different book automatically. */
+    private BookStore.Book resolveStartupBook(SharedPreferences reading) {
+        try {
+            BookStore.Book latest = null;
+            long lastOpened = 0;
+            for (BookStore.Book book : store.all()) {
+                long opened = reading.getLong("opened_" + book.id, 0);
+                if (opened > 0 && (latest == null || opened > lastOpened
+                        || (opened == lastOpened && book.id.compareTo(latest.id) < 0))) {
+                    latest = book;
+                    lastOpened = opened;
+                }
+            }
+            return resolveContinue(reading, latest, true) == null ? null : latest;
+        } catch (Exception unreadable) {
+            return null;
+        }
+    }
+
+    @Override public void onUserInteraction() {
+        startupReopenPending = false;
+        super.onUserInteraction();
+    }
+
+    @Override protected void onPause() {
+        startupReopenPending = false;
+        super.onPause();
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        setIntent(intent);   // 必须：否则 getIntent() 仍指向旧 intent，再次点标签不生效（§10 R5）
-        applyTagQuery(intent);
+        setIntent(intent);   // 标签回流必须看到最新 intent。
+        maybeImportOpenWith(intent, true);
+        NavRouter.Route route = legacyRoute(intent);
+        if (route != null) {
+            startupReopenPending = false;
+            selectDestination(route.destination);
+            finishLegacyRoute(route);
+        } else {
+            applyTagQuery(intent);
+        }
+    }
+
+    private static NavRouter.Route legacyRoute(Intent intent) {
+        if (intent == null) return null;
+        String entry = intent.getStringExtra(EXTRA_LEGACY_ENTRY);
+        Integer legacyTab = null;
+        if (intent.hasExtra(EXTRA_LEGACY_TAB)) legacyTab = intent.getIntExtra(EXTRA_LEGACY_TAB, -1);
+        else if (intent.hasExtra(EXTRA_OLD_TAB)) legacyTab = intent.getIntExtra(EXTRA_OLD_TAB, -1);
+        return NavRouter.fromLegacyIntent(entry, legacyTab);
+    }
+
+    private void finishLegacyRoute(NavRouter.Route route) {
+        if (route == null) return;
+        Toast.makeText(this, route.explanation, Toast.LENGTH_LONG).show();
+        // The router supplies a fixed in-app component, never the caller's raw string.
+        if (route.targetActivity != null) {
+            startActivity(new Intent().setClassName(this, route.targetActivity));
+        }
+    }
+
+    private void selectDestination(NavDestination destination) {
+        tab = destination.id();
+        show();
     }
 
     /** 标签回流：EXTRA_TAG(tag_key) → 书库 #tag 查询；其余过滤状态归零，复用既有 tagsOnly 分支。 */
@@ -252,50 +412,103 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
 
-    /** 冷启动恢复：检测 SAF 写入与版本登记之间中断的写入，幂等收敛。 */
+    private static final int REQUEST_RECOVERY_FILE = 54;
+    private String recoveryTarget;
+
     private void recoverPendingWrites() {
-        final PendingWriteStore pending = ServiceRegistry.of(this).pendingWrites();
-        final java.util.List<PendingWriteStore.Record> unfinished = pending.unfinished();
-        if (unfinished.isEmpty()) return;
+        recoverPendingWrites(null, false);
+    }
+
+    private void recoverPendingWrites(String target, boolean showResult) {
         new Thread(() -> {
-            for (PendingWriteStore.Record record : unfinished) {
-                try {
-                    String observed = null;
-                    try (java.io.InputStream in = getContentResolver().openInputStream(android.net.Uri.parse(record.targetUri))) {
-                        if (in != null) observed = org.openleaf.reader.core.ContentContracts.hashHex(in);
-                    } catch (Exception unreadable) {
-                        // 授权失效或目标不可读：保留记录，等重新授权后再收敛
+            PendingWriteStore pending = ServiceRegistry.of(this).pendingWrites();
+            PendingWriteRecovery recovery = new PendingWriteRecovery(this);
+            int resolved = 0;
+            for (PendingWriteStore.Record record : pending.unfinished()) {
+                if (target != null && !target.equals(record.targetUri)) continue;
+                synchronized (PendingWriteStore.targetLock(record.targetUri)) {
+                    try {
+                        org.openleaf.reader.core.PendingWriteReconciler.Decision decision = recovery.recover(record);
+                        if (decision == org.openleaf.reader.core.PendingWriteReconciler.Decision.COMMIT_VERSION
+                                || decision == org.openleaf.reader.core.PendingWriteReconciler.Decision.NOT_WRITTEN) resolved++;
+                    } catch (Exception failure) {
+                        android.util.Log.w("OpenLeaf", "Pending save recovery could not complete", failure);
                     }
-                    org.openleaf.reader.core.PendingWriteReconciler.Resolution resolution =
-                            org.openleaf.reader.core.PendingWriteReconciler.resolve(record.toPending(), observed);
-                    if (resolution.decision == org.openleaf.reader.core.PendingWriteReconciler.Decision.COMMIT_VERSION) {
-                        if (record.bookId != null && !record.bookId.isEmpty()) {
-                            org.openleaf.reader.core.ContentContracts.Revision revision =
-                                    new org.openleaf.reader.core.ContentContracts.Revision(
-                                            record.targetUri, record.intendedSha, record.size, System.currentTimeMillis());
-                            ServiceRegistry.of(MainActivity.this).revisions().register(record.bookId, record.targetUri, revision, record.targetUri);
-                        }
-                        pending.acknowledge(record.id);
-                    } else if (resolution.decision == org.openleaf.reader.core.PendingWriteReconciler.Decision.NOT_WRITTEN
-                            || resolution.decision == org.openleaf.reader.core.PendingWriteReconciler.Decision.INVALID) {
-                        pending.acknowledge(record.id);
-                    } else if (resolution.decision == org.openleaf.reader.core.PendingWriteReconciler.Decision.CONFLICT) {
-                        pending.updateState(record.id, PendingWriteStore.CONFLICT, resolution.detail);
-                    }
-                } catch (Exception ignored) { /* 单条失败不影响其他记录 */ }
+                }
             }
+            final int count = resolved;
+            if (showResult) runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(this, count == 0 ? "尚未完成核对，已保留恢复记录"
+                            : "已完成 " + count + " 条保存记录的核对", Toast.LENGTH_LONG).show();
+                    showPendingWrites();
+                }
+            });
         }, "openleaf-pending-write-recovery").start();
+    }
+
+    private void showPendingWrites() {
+        new Thread(() -> {
+            java.util.List<PendingWriteStore.Record> records = ServiceRegistry.of(this).pendingWrites().all();
+            records.removeIf(record -> PendingWriteStore.isActive(record.id));
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("保存恢复")
+                        .setNegativeButton("关闭", null);
+                if (records.isEmpty()) {
+                    dialog.setMessage("当前没有待核对的保存记录").show();
+                    return;
+                }
+                String[] labels = new String[records.size()];
+                for (int i = 0; i < labels.length; i++) {
+                    PendingWriteStore.Record record = records.get(i);
+                    String name = Uri.parse(record.targetUri).getLastPathSegment();
+                    labels[i] = (name == null ? "文件" : name) + " · "
+                            + (PendingWriteStore.CONFLICT.equals(record.state) ? "内容冲突"
+                            : PendingWriteStore.FAILED.equals(record.state) ? "保存失败" : "待核对");
+                }
+                dialog.setItems(labels, (d, index) -> {
+                    PendingWriteStore.Record record = records.get(index);
+                    if (!PendingWriteStore.PREPARED.equals(record.state) && !PendingWriteStore.COMMITTED.equals(record.state)) {
+                        new AlertDialog.Builder(this).setTitle(labels[index])
+                                .setMessage(record.error == null ? "已保留保存记录。" : record.error)
+                                .setPositiveButton("关闭", null).show();
+                        return;
+                    }
+                    recoveryTarget = record.targetUri;
+                    boolean tree = android.provider.DocumentsContract.isTreeUri(Uri.parse(recoveryTarget));
+                    Intent picker = new Intent(tree ? Intent.ACTION_OPEN_DOCUMENT_TREE : Intent.ACTION_OPEN_DOCUMENT);
+                    if (!tree) picker.addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                    picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    try { startActivityForResult(picker, REQUEST_RECOVERY_FILE); }
+                    catch (android.content.ActivityNotFoundException unavailable) {
+                        recoveryTarget = null;
+                        Toast.makeText(this, "系统文件选择器不可用，已保留恢复记录", Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+            });
+        }, "openleaf-pending-write-list").start();
     }
 
     @Override protected void onResume() {
         super.onResume();
         if (root != null) show();
+        AutoImportRunner.maybeStart(this, () -> {
+            // 用户正在搜索或批量整理时不重建整页，避免丢输入焦点与选中态。
+            if (!isFinishing() && !isDestroyed() && query.isEmpty()
+                    && selectedBookIds.isEmpty() && !organizing) show();
+        });
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        out.putBoolean("openWithHandled", openWithHandled);
+        out.putString("recoveryTarget", recoveryTarget);
         out.putInt("tab", tab);
         out.putString("query", query);
+        out.putString("selectedShelfTag", selectedShelfTag);
+        out.putInt("shelfFormat", formatFilter);
+        out.putInt("shelfStatus", statusFilter);
         out.putString("shelfScope", shelfScope);
         out.putInt("shelfScrollY", shelfPopulated && libraryScroll != null ? libraryScroll.getScrollY() : shelfScrollY);
         out.putInt("bookPage", bookPage);
@@ -310,14 +523,20 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (tab == NavDestination.EXTENSIONS.id()) {
+            selectDestination(NavDestination.MINE);
+            return;
+        }
         if(tab==0 && organizing){organizing=false;selectedBookIds.clear();show();return;}
         if (tab == 0 && favoritesOnly) { allBooks();return; }
         if (tab == 0 && !query.isEmpty()) {
-            query = "";
-            bookPage = 0;
-            // Keep the visible field and the query state in sync.
+            // Let the watcher observe the old query before clearing the field.
             if (searchInput != null && searchInput.length() > 0) searchInput.setText("");
-            else show();
+            else {
+                query = "";
+                bookPage = 0;
+                show();
+            }
             return;
         }
         if (tab == 0 && folderId != null) {
@@ -334,56 +553,99 @@ public final class MainActivity extends Activity {
         root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
         navigation=wide()?Ui.column(this):Ui.row(this);
         if(wide()){
-            navigation.setBackgroundColor(Ui.PANEL);Ui.pad(navigation,16);
-            workspace.addView(navigation,new LinearLayout.LayoutParams(Ui.dp(this,208),-1));
+            Ui.pad(navigation, shortSidebar() ? 8 : 16);
+            ScrollView sidebar = new ScrollView(this);
+            sidebar.setFillViewport(true);
+            sidebar.addView(navigation, new ScrollView.LayoutParams(-1, -2));
+            workspace.addView(sidebar, new LinearLayout.LayoutParams(Ui.dp(this,208), -1));
         }
         page=Ui.column(this);workspace.addView(page,new LinearLayout.LayoutParams(0,-1,1));
         if(!wide()){
-            navigation.setBackgroundColor(Ui.color(this,UiTokens.Role.SURFACE));
-            Ui.pad(navigation,6);
-            root.addView(navigation,new LinearLayout.LayoutParams(-1,-2));
+            navigation.setBackground(Ui.borderedCard(this,
+                    Ui.color(this, UiTokens.Role.SURFACE),
+                    Ui.color(this, UiTokens.Role.DIVIDER), 28));
+            navigation.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+            navigation.setElevation(Ui.dp(this, 4));
+            navigation.setClipToOutline(true);
+            LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(-1, -2);
+            navLp.setMargins(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 10));
+            root.addView(navigation, navLp);
         }
         show();
     }
+    private boolean shortSidebar() {
+        return wide() && getResources().getConfiguration().screenHeightDp < 460;
+    }
+
     private void navigation() {
         navigation.removeAllViews();
         if (wide()) {
             navigation.setBackgroundColor(Ui.color(this, UiTokens.Role.SURFACE));
-            TextView brand = Ui.text(this, "青简", 26, Ui.color(this, UiTokens.Role.PRIMARY));
+            boolean shortRail = shortSidebar();
+            TextView brand = Ui.text(this, "青简", shortRail ? 20 : 26, Ui.color(this, UiTokens.Role.PRIMARY));
             brand.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL));
-            Ui.pad(brand, 8);
+            Ui.pad(brand, shortRail ? 4 : 8);
             navigation.addView(brand);
             TextView caption = Ui.text(this, "OpenLeaf · 本地书库", 12, Ui.color(this, UiTokens.Role.SECONDARY));
             Ui.pad(caption, 8);
+            if (shortRail) caption.setVisibility(View.GONE);
             navigation.addView(caption);
-            Ui.gap(navigation, 24);
+            Ui.gap(navigation, shortRail ? 4 : 24);
         }
-        // 四个固定目的地：标签/图标/无障碍描述全部来自 NavDestination 单一真源。
-        for (NavDestination dest : NavRouter.destinations()) {
-            final int targetTab = dest.id();
-            final boolean selected = tab == targetTab;
-            final int fg = selected ? Ui.color(this, UiTokens.Role.ACCENT) : Ui.color(this, UiTokens.Role.PRIMARY);
-            if (wide()) {
-                LinearLayout item = Ui.row(this);
-                item.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
-                TextView glyph = Ui.text(this, dest.glyph(), 18, fg);
+        final boolean sidebar = wide();
+        // 四个固定目的地共用显示顺序、选中态和无障碍语义。
+        NavDestination current = NavRouter.primarySelection(NavRouter.destination(tab));
+        for (NavDestination dest : NavRouter.primaryDestinations()) {
+            boolean selected = current == dest;
+            int fg = Ui.color(this, selected ? (sidebar ? UiTokens.Role.ACCENT : UiTokens.Role.ON_ACCENT) : UiTokens.Role.SECONDARY);
+            LinearLayout item = sidebar ? Ui.row(this) : Ui.column(this);
+            item.setGravity(sidebar ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
+            item.setPadding(Ui.dp(this, sidebar ? 10 : 4), 0, Ui.dp(this, sidebar ? 10 : 4), 0);
+            item.setMinimumHeight(Ui.dp(this, sidebar ? 52 : 56));
+            TextView glyph = Ui.text(this, dest.glyph(), sidebar ? 18 : 20, fg);
+            glyph.setGravity(Gravity.CENTER);
+            glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            if (sidebar) {
                 glyph.setMinWidth(Ui.dp(this, 30));
                 item.addView(glyph);
-                TextView label = Ui.text(this, dest.label(), 14, fg);
-                label.setTypeface(android.graphics.Typeface.create(
-                        selected ? "sans-serif-medium" : "sans-serif", android.graphics.Typeface.NORMAL));
-                item.addView(label);
-                if (selected) item.setBackground(Ui.shape(Ui.color(this, UiTokens.Role.ACCENT_SOFT), 14, this));
-                item.setContentDescription(dest.desc());
-                item.setOnClickListener(v -> { tab = targetTab; show(); });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 52));
-                lp.bottomMargin = Ui.dp(this, 4);
-                navigation.addView(item, lp);
             } else {
-                navigation.addView(Ui.iconAction(this, dest.glyph(), dest.label(), selected,
-                        () -> { tab = targetTab; show(); }, dest.desc()),
-                        new LinearLayout.LayoutParams(0, -2, 1));
+                if (selected) item.setBackground(Ui.shape(Ui.color(this, UiTokens.Role.ACCENT), 16, this));
+                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(-2, -2);
+                iconParams.bottomMargin = Ui.dp(this, 2);
+                glyph.setMinWidth(Ui.dp(this, 56));
+                glyph.setMinHeight(Ui.dp(this, 28));
+                item.addView(glyph, iconParams);
             }
+            TextView label = Ui.text(this, dest.label(), sidebar ? 14 : 12, fg);
+            if (!sidebar) label.setGravity(Gravity.CENTER);
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            label.setSingleLine();
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            if (selected) {
+                label.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                if (sidebar) item.setBackground(Ui.shape(Ui.color(this, UiTokens.Role.ACCENT_SOFT), 14, this));
+            }
+            item.addView(label);
+            item.setForeground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf((fg & 0x00FFFFFF) | 0x24000000),
+                    null, Ui.shape(android.graphics.Color.WHITE, sidebar ? 14 : 16, this)));
+            item.setSelected(selected);
+            item.setFocusable(true);
+            item.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            item.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host,
+                        android.view.accessibility.AccessibilityNodeInfo node) {
+                    super.onInitializeAccessibilityNodeInfo(host, node);
+                    node.setClassName(android.widget.Button.class.getName());
+                }
+            });
+            item.setContentDescription(dest.desc());
+            item.setOnClickListener(v -> selectDestination(dest));
+            LinearLayout.LayoutParams lp = sidebar
+                    ? new LinearLayout.LayoutParams(-1, -2)
+                    : new LinearLayout.LayoutParams(0, -2, 1);
+            if (sidebar) lp.bottomMargin = Ui.dp(this, 4);
+            navigation.addView(item, lp);
         }
         if (wide()) {
             Ui.gap(navigation, 24);
@@ -414,7 +676,17 @@ public final class MainActivity extends Activity {
 
     private String libraryScope() {
         String folder = folderId == null ? "" : folderId;
-        return (favoritesOnly ? "favorites:" : "shelf:") + folder + "\n" + query + "\n" + formatFilter;
+        return (favoritesOnly ? "favorites:" : "shelf:") + folder + "\n" + query + "\n"
+                + formatFilter + "\n" + statusFilter + "\n" + selectedShelfTag;
+    }
+
+    private String statusFilterLabel() {
+        switch (statusFilter) {
+            case 1: return "正在读";
+            case 2: return "未开始";
+            case 3: return "已读完";
+            default: return "";
+        }
     }
 
     private String formatFilterLabel() {
@@ -423,27 +695,13 @@ public final class MainActivity extends Activity {
             case 2: return "PDF";
             case 3: return "TXT/MD";
             case 4: return "漫画";
+            case 5: return "文字";
             default: return "全部格式";
         }
     }
 
     private void show() {
         if (isDestroyed() || page == null) return;
-        // I3：旧深链/自动化钩子只消费一次，给出可解释跳转，不静默丢失 tab=2 等旧语义。
-        Intent incoming=getIntent();
-        if(incoming!=null){
-            String legacyEntry=incoming.getStringExtra(EXTRA_LEGACY_ENTRY);
-            int legacyTab=incoming.getIntExtra(EXTRA_LEGACY_TAB,-1);
-            NavRouter.Route legacy=null;
-            if(legacyEntry!=null) legacy=NavRouter.fromLegacyEntry(legacyEntry);
-            else if(legacyTab>=0) legacy=NavRouter.fromLegacyTab(legacyTab);
-            if(legacy!=null){
-                tab=legacy.destination.id();
-                pendingLegacyNotice=legacy.explanation;
-                incoming.removeExtra(EXTRA_LEGACY_ENTRY);
-                incoming.removeExtra(EXTRA_LEGACY_TAB);
-            }
-        }
         if (shelfPopulated && libraryScroll != null) shelfScrollY = libraryScroll.getScrollY();
         if (tab == NavDestination.SHELF.id()) {
             String scope = libraryScope();
@@ -464,23 +722,108 @@ public final class MainActivity extends Activity {
         NavDestination dest=NavRouter.destination(tab);
         if (dest == NavDestination.SHELF) library();
         else if (dest == NavDestination.MEDIA) network();
+        else if (dest == NavDestination.EXPLORE) {
+            LinearLayout body = content();
+            ExploreScreen.render(this, body);
+            renderWebTools(body);
+        }
         else if (dest == NavDestination.EXTENSIONS) {
-            // P1-A：扩展一级目的地承载真实壳层（发现边界 + 已安装真实清单）。
-            // 无假市场/假插件/假权限开关；安装/启停/运行/移除的真实路径由 PluginActivity 承接。
-            ExtensionScreen.render(this, content());
+            // P1-A：扩展一级目的地只承载扩展包、来源与 AI 能力，不再混入书架发现。
+            LinearLayout body = content();
+            ExtensionScreen.render(this, body);
         }
         else about(); // 我的：阅读与记录 / 文件与任务 / 数据与设置
-        if(pendingLegacyNotice!=null){
-            Toast.makeText(this,pendingLegacyNotice,Toast.LENGTH_LONG).show();
-            pendingLegacyNotice=null;
+    }
+
+    private void renderShelfDiscovery(LinearLayout body) {
+        body.addView(Ui.title(this, "从书架发现", 24));
+        LinearLayout picks = Ui.column(this);
+        body.addView(picks);
+        picks.addView(Ui.micro(this, "正在读取本地书架…"));
+        worker.execute(() -> {
+            try {
+                SharedPreferences reading = getSharedPreferences("reader", MODE_PRIVATE);
+                java.util.Set<String> online = new java.util.HashSet<>();
+                for (OnlineBookStore.OnlineBook book : new OnlineBookStore(this).allBindings()) online.add(book.bookId);
+                List<BookStore.Book> recent = new ArrayList<>(), fresh = new ArrayList<>();
+                int maxCards = 6;
+                List<BookStore.Book> local = store.all();
+                local.removeIf(book -> online.contains(book.id));
+                Map<String, Long> opened = new HashMap<>();
+                for (BookStore.Book book : local) {
+                    long at = reading.getLong("opened_" + book.id, 0);
+                    opened.put(book.id, at);
+                    if (at == 0) fresh.add(book);
+                    else if (!finishedForDiscovery(reading, book)) recent.add(book);
+                }
+                recent.sort((a,b) -> Long.compare(opened.get(b.id), opened.get(a.id)));
+                fresh.sort((a,b) -> Long.compare(b.added, a.added));
+                runOnUiThread(() -> {
+                    if (!picks.isAttachedToWindow() || isDestroyed()) return;
+                    picks.removeAllViews();
+                    addDiscoveryRail(picks, "继续阅读", recent.subList(0, Math.min(maxCards, recent.size())), "暂无最近阅读");
+                    addDiscoveryRail(picks, "尚未开始", fresh.subList(0, Math.min(maxCards, fresh.size())), "没有尚未打开的本地书籍");
+                });
+            } catch (Exception error) {
+                Log.w("OpenLeaf", "Unable to read shelf discovery", error);
+                runOnUiThread(() -> {
+                    if (!picks.isAttachedToWindow() || isDestroyed()) return;
+                    picks.removeAllViews();
+                    picks.addView(Ui.micro(this, "暂时无法读取本地书架"));
+                });
+            }
+        });
+    }
+
+    private static boolean finishedForDiscovery(SharedPreferences reading, BookStore.Book book) {
+        if ("pdf".equals(book.format)) {
+            int count = reading.getInt("pdf_count_" + book.id, 0);
+            return count > 0 && reading.getInt("pdf_page_" + book.id, -1) >= count - 1;
         }
+        return reading.getInt("progress_" + book.id, 0) >= 100;
+    }
+
+    private void addDiscoveryRail(LinearLayout parent, String title, List<BookStore.Book> books, String empty) {
+        parent.addView(Ui.text(this, title, 16, Ui.color(this, UiTokens.Role.PRIMARY)));
+        if (books.isEmpty()) parent.addView(Ui.micro(this, empty));
+        else {
+            HorizontalScrollView strip = new HorizontalScrollView(this);
+            strip.setHorizontalScrollBarEnabled(false);
+            LinearLayout cards = Ui.row(this);
+            strip.addView(cards);
+            parent.addView(strip);
+            for (BookStore.Book book : books) {
+                LinearLayout card = Ui.tokenCard(this, UiTokens.Role.SURFACE, UiTokens.Radius.CARD);
+                Ui.pad(card, 12);
+                card.setMinimumHeight(Ui.dp(this, 82));
+                TextView name = Ui.text(this, book.title, 15, Ui.color(this, UiTokens.Role.PRIMARY));
+                name.setMaxLines(2);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                name.setTypeface(android.graphics.Typeface.SERIF);
+                card.addView(name);
+                card.addView(Ui.micro(this, displayFormat(book.format)));
+                card.setContentDescription(title + "：" + book.title);
+                card.setFocusable(true);
+                card.setOnClickListener(v -> open(book));
+                LinearLayout.LayoutParams width = new LinearLayout.LayoutParams(Ui.dp(this, 134), -1);
+                width.setMarginEnd(Ui.dp(this, 8));
+                cards.addView(card, width);
+            }
+        }
+        Ui.gap(parent, 12);
+    }
+
+    private static String displayFormat(String format) {
+        return "comic".equals(format) ? "漫画" : format.toUpperCase(Locale.ROOT);
     }
 
     private LinearLayout content() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         LinearLayout body = Ui.column(this);
-        Ui.pad(body, wide()?28:16);
+        int hPad = wide() ? 28 : (tab == 0 ? 16 : 20);
+        int vPad = wide() ? 24 : (tab == 0 ? 12 : 20);
+        body.setPadding(Ui.dp(this, hPad), Ui.dp(this, vPad), Ui.dp(this, hPad), Ui.dp(this, 20));
         scroll.addView(body);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
         if (tab == 0) libraryScroll = scroll;
@@ -489,152 +832,209 @@ public final class MainActivity extends Activity {
 
     private void library() {
         LinearLayout body = content();
-        // v4-A 页首：衬线大标题 + 副标题 + 无底色导入，替代旧标题行的并列关系。
-        LinearLayout titleRow = Ui.row(this);
-        titleRow.setGravity(Gravity.BOTTOM);
-        titleRow.addView(Ui.hero(this, "书库"), Ui.weight());
-        importButton = Ui.linkButton(this, "＋ 导入", this::showImportSources, "导入书籍");
-        titleRow.addView(importButton);
-        body.addView(titleRow);
-        body.addView(Ui.subtitle(this, "自己的书，慢慢读。"));
-        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.LG));
+        var config = getResources().getConfiguration();
+        boolean stackSearch = config.screenWidthDp < 310 || (config.screenWidthDp < 460 && config.fontScale >= 1.4f);
+        LinearLayout heading = Ui.row(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setBaselineAligned(false);
+        LinearLayout headingLabels = Ui.column(this);
+        TextView title = Ui.text(this, "书库", 30, Ui.color(this, UiTokens.Role.PRIMARY));
+        title.setTypeface(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD);
+        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+        headingLabels.addView(title);
+        countLabel = Ui.micro(this, "本地书籍");
+        countLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        headingLabels.addView(countLabel);
+        heading.addView(headingLabels, Ui.weight());
+        Button importButton = shelfCommand("导入书籍", this::openLocalBookImport, "导入本机书籍", true);
+        heading.addView(importButton, new LinearLayout.LayoutParams(-2, -2));
+        body.addView(heading);
+        Ui.gap(body, 14);
+        LinearLayout searchRow = stackSearch ? Ui.column(this) : Ui.row(this);
+        searchRow.setBaselineAligned(false);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        // 胶囊搜索：整宽浅底、放大镜在框内；查询仍只作用于本地书库。
         LinearLayout searchPill = Ui.row(this);
-        searchPill.setBackground(Ui.pill(this, Ui.color(this, UiTokens.Role.SOFT)));
-        searchPill.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 4), 0);
+        searchPill.setGravity(Gravity.CENTER_VERTICAL);
+        searchPill.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
+                Ui.color(this, UiTokens.Role.DIVIDER), 16));
+        searchPill.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
         EditText search = new EditText(this);
         searchInput = search;
         search.setSingleLine(true);
         search.setTextSize(14);
         search.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
         search.setHintTextColor(Ui.color(this, UiTokens.Role.SECONDARY));
-        search.setHint("搜索书名、作者或格式");
+        search.setHint("搜索书库");
         search.setContentDescription("搜索本地书库");
         search.setText(query);
         search.setBackground(null);
         search.setPadding(0, 0, 0, 0);
         search.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0);
-        search.setCompoundDrawablePadding(Ui.dp(this, 8));
+        search.setCompoundDrawablePadding(Ui.dp(this, 6));
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             search.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
                     Ui.color(this, UiTokens.Role.SECONDARY)));
         }
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        searchPill.addView(search, new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1));
-        Button clearSearch = Ui.iconButton(this, "✕", () -> search.setText(""), "清除搜索词");
+        search.setMinHeight(Ui.dp(this, 48));
+        searchPill.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+
+        Button clearSearch = capsuleIconButton("✕", () -> search.setText(""), "清除搜索词",
+                Ui.color(this, UiTokens.Role.SECONDARY));
+        clearSearch.setTextSize(14);
         clearSearch.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-        searchPill.addView(clearSearch);
-        body.addView(searchPill);
-        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.LG));
-
-        // 续读主卡插槽：worker 异步填充，有可靠记录才显示、最多 1 个。
-        resumeSlot = Ui.column(this);
-        body.addView(resumeSlot);
-
-        // 一级 tabs：全部 / 文件夹 / 珍藏；右侧保留网格与列表切换。
-        LinearLayout tabsRow = Ui.row(this);
-        tabsRow.addView(Ui.tab(this, "全部", ALL_BOOKS.equals(folderId) && !favoritesOnly, this::allBooks, "显示全部书籍"));
-        tabsRow.addView(Ui.tab(this, "文件夹", !ALL_BOOKS.equals(folderId) && !favoritesOnly, this::rootFolder, "浏览来源文件夹"));
-        tabsRow.addView(Ui.tab(this, "珍藏", favoritesOnly, this::showFavorites, "只看珍藏"));
-        // 水平行的弹性空白必须给确定高度：裸 View + MATCH/WRAP 在 AT_MOST 下会吃掉整行剩余高度，
-        // 空书库（body 比视口矮）时会把 tabs 撑成半屏并把 meta/列表挤出可视区。
-        tabsRow.addView(new View(this), new LinearLayout.LayoutParams(0, Ui.dp(this, 1), 1));
-        tabsRow.addView(Ui.iconButton(this, gridMode ? "☷" : "▦", () -> {
-            gridMode = !gridMode;
-            getSharedPreferences("shelf", 0).edit().putBoolean("grid", gridMode).apply();
-            show();
-        }, gridMode ? "切换为列表视图" : "切换为网格视图"));
-        body.addView(tabsRow);
-        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.SM));
-
-        // 紧凑元信息行：计数 / 格式筛选 / 排序，点开才出现选项，不再堆成表单。
-        LinearLayout metaRow = Ui.row(this);
-        countLabel = Ui.text(this, "", 12, Ui.color(this, UiTokens.Role.SECONDARY));
-        countLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        metaRow.addView(countLabel, Ui.weight());
-        TextView formatPick = Ui.text(this, formatFilterLabel(), 12, Ui.color(this, UiTokens.Role.SECONDARY));
-        formatPick.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
-        formatPick.setContentDescription("按格式筛选书库，当前 " + formatFilterLabel());
-        formatPick.setMinHeight(Ui.dp(this, 48));
-        formatPick.setGravity(Gravity.CENTER_VERTICAL);
-        formatPick.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("按格式筛选")
-                .setSingleChoiceItems(new String[]{"全部格式", "EPUB", "PDF", "TXT/MD", "漫画"}, formatFilter, (d, which) -> {
-                    formatFilter = which;
-                    bookPage = 0;
-                    shelfScope = libraryScope();
-                    shelfScrollY = 0;
-                    d.dismiss();
-                    show();
-                }).show());
-        metaRow.addView(formatPick);
-        TextView sortPick = Ui.text(this, new String[]{"最近导入", "书名", "最近阅读"}[Math.max(0, Math.min(2, sortOrder))],
-                12, Ui.color(this, UiTokens.Role.SECONDARY));
-        sortPick.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
-        sortPick.setContentDescription("选择书籍排序方式");
-        sortPick.setMinHeight(Ui.dp(this, 48));
-        sortPick.setGravity(Gravity.CENTER_VERTICAL);
-        sortPick.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("排序")
-                .setSingleChoiceItems(new String[]{"最近导入", "书名", "最近阅读"}, sortOrder, (d, which) -> {
-                    sortOrder = which;
-                    bookPage = 0;
-                    getSharedPreferences("shelf", 0).edit().putInt("sort", which).apply();
-                    d.dismiss();
-                    show();
-                }).show());
-        metaRow.addView(sortPick);
-        Button select = Ui.linkButton(this, organizing ? "完成" : "选择", () -> {
+        searchPill.addView(clearSearch, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+        Button selectBtn = shelfCommand(organizing ? "退出批量选择" : "批量选择", () -> {
             organizing = !organizing;
             if (!organizing) selectedBookIds.clear();
             show();
-        }, "切换批量选择模式");
-        select.setTextSize(12);
-        metaRow.addView(select);
-        body.addView(metaRow);
-        Ui.gap(body, 4);
+        }, organizing ? "退出批量选择模式" : "切换批量选择模式", organizing);
+        LinearLayout.LayoutParams pillParams = stackSearch
+                ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1);
+        if (stackSearch) pillParams.bottomMargin = Ui.dp(this, 6);
+        else pillParams.setMarginEnd(Ui.dp(this, 8));
+        searchRow.addView(searchPill, pillParams);
+        searchRow.addView(selectBtn, new LinearLayout.LayoutParams(stackSearch ? -1 : -2, -2));
+        body.addView(searchRow);
+        Ui.gap(body, 6);
+        LinearLayout commands = Ui.row(this);
+        commands.setBaselineAligned(false);
+        LinearLayout.LayoutParams firstCommand = new LinearLayout.LayoutParams(0, -2, 1);
+        firstCommand.setMarginEnd(Ui.dp(this, 8));
+        commands.addView(shelfCommand("书库操作", this::showShelfMoreMenu, "更多书库操作与工具", false), firstCommand);
+        commands.addView(shelfCommand(gridMode ? "切换列表" : "切换网格", () -> {
+            gridMode = !gridMode;
+            getSharedPreferences("shelf", 0).edit().putBoolean("grid", gridMode).apply();
+            show();
+        }, gridMode ? "切换为列表视图" : "切换为网格视图", false), new LinearLayout.LayoutParams(0, -2, 1));
+        body.addView(commands);
+        Ui.gap(body, 12);
 
+        // 紧凑续读条插槽：worker 异步填充，有可靠记录才显示、最多 1 个。
+        resumeSlot = Ui.column(this);
+        body.addView(resumeSlot);
+
+        // 文件夹面包屑（仅在进入文件夹视图时展示，大字级极简层级路径）。
         if (!ALL_BOOKS.equals(folderId)) breadcrumb(body);
+
+        // 一级范围切换（全部 / 文件夹 / 珍藏）+ 右侧轻量排序与标签入口。
+        LinearLayout tabsRow = Ui.row(this);
+        tabsRow.setGravity(Gravity.CENTER_VERTICAL);
+        tabsRow.addView(Ui.tab(this, "全部", ALL_BOOKS.equals(folderId) && !favoritesOnly, this::allBooks, "显示全部书籍"));
+        tabsRow.addView(Ui.tab(this, "文件夹", !ALL_BOOKS.equals(folderId) && !favoritesOnly, this::rootFolder, "浏览来源文件夹"));
+        tabsRow.addView(Ui.tab(this, "珍藏", favoritesOnly, this::showFavorites, "只看珍藏"));
+        tabsRow.addView(new View(this), new LinearLayout.LayoutParams(0, Ui.dp(this, 1), 1));
+        TextView sortPick = Ui.text(this, new String[]{"最近导入", "书名", "最近阅读"}[Math.max(0, Math.min(2, sortOrder))] + " ▾",
+                12, Ui.color(this, UiTokens.Role.SECONDARY));
+        sortPick.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
+        sortPick.setContentDescription("选择书籍排序方式，当前：" + new String[]{"最近导入", "书名", "最近阅读"}[Math.max(0, Math.min(2, sortOrder))]);
+        sortPick.setFocusable(true);
+        sortPick.setMinHeight(Ui.dp(this, 40));
+        sortPick.setGravity(Gravity.CENTER_VERTICAL);
+        sortPick.setOnClickListener(v -> showShelfSortDialog());
+        tabsRow.addView(sortPick);
+        TextView tagPick = Ui.text(this, selectedShelfTag.isEmpty() ? "标签" : "#" + selectedShelfTag,
+                12, Ui.color(this, selectedShelfTag.isEmpty() ? UiTokens.Role.SECONDARY : UiTokens.Role.ACCENT));
+        tagPick.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+        tagPick.setMinHeight(Ui.dp(this, 40));
+        tagPick.setGravity(Gravity.CENTER_VERTICAL);
+        tagPick.setFocusable(true);
+        if (!selectedShelfTag.isEmpty()) {
+            tagPick.setBackground(Ui.pill(this, Ui.color(this, UiTokens.Role.ACCENT_SOFT)));
+        }
+        tagPick.setContentDescription(selectedShelfTag.isEmpty() ? "按标签筛选" : "按标签筛选，当前：" + selectedShelfTag);
+        tagPick.setOnClickListener(v -> showShelfTags());
+        tabsRow.addView(tagPick);
+        body.addView(tabsRow);
+
+        // 格式筛选胶囊条（轻量圆角 chip，配合右侧当前范围计数）。
+        HorizontalScrollView formats = new HorizontalScrollView(this);
+        formats.setHorizontalScrollBarEnabled(false);
+        LinearLayout formatRow = Ui.row(this);
+        formatRow.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        String[] statusLabels = {"正在读", "未开始", "已读完"};
+        int[] statusValues = {1, 2, 3};
+        for (int i = 0; i < statusLabels.length; i++) {
+            int st = statusValues[i];
+            boolean active = st == statusFilter;
+            TextView chip = shelfFilterPill(statusLabels[i], active, () -> {
+                shelfPopulated = false;
+                statusFilter = statusFilter == st ? 0 : st;
+                bookPage = 0;
+                shelfScope = libraryScope();
+                shelfScrollY = 0;
+                show();
+            }, "按阅读状态筛选：" + statusLabels[i]);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+            slp.setMarginEnd(Ui.dp(this, 6));
+            formatRow.addView(chip, slp);
+        }
+        View filterDiv = new View(this);
+        filterDiv.setBackgroundColor(Ui.color(this, UiTokens.Role.DIVIDER));
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(Math.max(1, Ui.dp(this, 1)), Ui.dp(this, 18));
+        divLp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 8), 0);
+        formatRow.addView(filterDiv, divLp);
+        String[] labels = {"全部格式", "文字", "PDF", "漫画", "EPUB", "TXT/MD"};
+        int[] values = {0, 5, 2, 4, 1, 3};
+        View selectedChip = null;
+        for (int i = 0; i < labels.length; i++) {
+            int filter = values[i];
+            boolean active = filter == formatFilter;
+            TextView chip = shelfFilterPill(labels[i], active, () -> {
+                if (formatFilter == filter) return;
+                shelfPopulated = false;
+                formatFilter = filter;
+                bookPage = 0;
+                shelfScope = libraryScope();
+                shelfScrollY = 0;
+                show();
+            }, "筛选格式：" + labels[i]);
+            if (active) selectedChip = chip;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.setMarginEnd(Ui.dp(this, 6));
+            formatRow.addView(chip, clp);
+        }
+        if (!selectedShelfTag.isEmpty() || formatFilter != 0 || statusFilter != 0 || favoritesOnly) {
+            TextView resetChip = shelfFilterPill("清除筛选 ✕", false, this::clearFiltersKeepKeyword, "清除筛选条件，保留关键词");
+            resetChip.setTextColor(Ui.color(this, UiTokens.Role.ACCENT));
+            formatRow.addView(resetChip);
+        }
+        formats.addView(formatRow);
+        body.addView(formats);
+        if (selectedChip != null && formatFilter != 0) {
+            View active = selectedChip;
+            formats.post(() -> {
+                android.graphics.Rect bounds = new android.graphics.Rect();
+                active.getDrawingRect(bounds);
+                formats.offsetDescendantRectToMyCoords(active, bounds);
+                formats.requestChildRectangleOnScreen(formatRow, bounds, true);
+            });
+        }
+
+
+
         if (organizing) selectionTools(body);
+        else if (gridMode && !getSharedPreferences("shelf", 0).getBoolean("groupDragHintDismissed", false)) {
+            TextView hint = Ui.text(this, "长按封面拖到另一本书创建分组，拖到分组加入 · 知道了 ×", 12,
+                    Ui.color(this, UiTokens.Role.SECONDARY));
+            hint.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 12));
+            hint.setFocusable(true);
+            hint.setOnClickListener(v -> {
+                getSharedPreferences("shelf", 0).edit().putBoolean("groupDragHintDismissed", true).apply();
+                hint.setVisibility(View.GONE);
+            });
+            body.addView(hint);
+        }
 
         LinearLayout list = Ui.column(this);
         shelfList = list;
         body.addView(list);
         renderShelf(list, false);
-
-        // 真实快捷入口保留在列表之后，避免首屏被工具条挤占。
-        Ui.gap(body, 12);
-        HorizontalScrollView toolStrip = new HorizontalScrollView(this);
-        toolStrip.setHorizontalScrollBarEnabled(false);
-        toolStrip.setFillViewport(true);
-        LinearLayout tools = Ui.row(this);
-        String[] toolLabels = {"＋ 新建文件夹", "漫画", "听书", "音频", "任务"};
-        Runnable[] toolActions = {
-                this::createFolder,
-                () -> startActivity(new Intent(this, ComicActivity.class)),
-                () -> startActivity(new Intent(this, TtsActivity.class)),
-                () -> startActivity(new Intent(this, AudioPlayerActivity.class)),
-                () -> startActivity(new Intent(this, JobsActivity.class))
-        };
-        String[] toolDescs = {"新建文件夹", "打开漫画", "打开听书", "打开音频播放器", "打开任务中心"};
-        for (int i = 0; i < toolLabels.length; i++) {
-            TextView chip = Ui.chip(this, toolLabels[i], false, toolActions[i], toolDescs[i]);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-            clp.rightMargin = Ui.dp(this, 8);
-            tools.addView(chip, clp);
+        if (folderId == null && query.isEmpty() && statusFilter == 0 && formatFilter == 0 && selectedShelfTag.isEmpty()) {
+            Ui.gap(body, 20);
+            renderShelfDiscovery(body);
         }
-        if (gridMode) {
-            // 封面墙旧入口保留：网格模式下用它切换是否隐藏书名，不改列表/网格语义。
-            TextView wall = Ui.chip(this, hideBookTitles ? "显示书名" : "封面墙", hideBookTitles, () -> {
-                hideBookTitles = !hideBookTitles;
-                getSharedPreferences("shelf", 0).edit().putBoolean("hideBookTitles", hideBookTitles).apply();
-                show();
-            }, "切换封面墙：隐藏或显示封面下方书名");
-            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-2, -2);
-            wlp.rightMargin = Ui.dp(this, 8);
-            tools.addView(wall, wlp);
-        }
-        toolStrip.addView(tools);
-        body.addView(toolStrip);
 
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -664,32 +1064,181 @@ public final class MainActivity extends Activity {
             if (keyboard != null) keyboard.hideSoftInputFromWindow(search.getWindowToken(), 0);
             return true;
         });
+        maybeShowGroupHint();
     }
 
-    /** v4 §6.2：导入来源面板。内置路径置顶；未安装来源不渲染灰色死入口；末项指向真实扩展边界。 */
-    private void showImportSources() {
-        LinearLayout panel = Ui.column(this);
-        panel.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("导入到书库")
-                .setView(panel)
-                .setNeutralButton("到扩展查找其他来源", (d, w) -> showExtensionSourceBoundary())
-                .create();
-        // 用真实两行来源替代 setItems：平台列表在部分设备不渲染，且行样式可复用 v4 分组卡。
-        LinearLayout card = Ui.groupCard(this);
-        card.addView(Ui.groupRow(this, "⇩", "选择文件", "从系统文件选择器导入单本或多本", () -> {
-            dialog.dismiss();
-            pickFiles();
-        }, "选择文件"));
-        card.addView(Ui.rule(this));
-        card.addView(Ui.groupRow(this, "⇧", "扫描文件夹", "批量导入已授权的目录", () -> {
-            dialog.dismiss();
-            startActivity(new Intent(this, FolderImportActivity.class));
-        }, "扫描文件夹"));
-        panel.addView(card);
-        Ui.gap(panel, UiTokens.spacingDp(UiTokens.Spacing.MD));
-        panel.addView(Ui.notice(this, PickerImport.sourceNote(this)));
-        dialog.show();
+    /** 首次进入书库提示分组入口：拖拽是快捷方式，长按菜单是等价的显式入口。只显示一次。 */
+    private void maybeShowGroupHint() {
+        android.content.SharedPreferences prefs = getSharedPreferences("shelf", 0);
+        if (prefs.getBoolean("groupHintShown", false)) return;
+        prefs.edit().putBoolean("groupHintShown", true).apply();
+        Toast.makeText(this, "长按书封可拖动分组；也可在菜单中选「加入分组」或「与其它书建组」",
+                Toast.LENGTH_LONG).show();
+    }
+
+    private Button capsuleIconButton(String glyph, Runnable onClick, String desc, int color) {
+        Button b = new Button(this);
+        b.setText(glyph);
+        b.setTextColor(color);
+        b.setAllCaps(false);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinWidth(Ui.dp(this, 36));
+        b.setMinimumWidth(Ui.dp(this, 36));
+        b.setMinHeight(Ui.dp(this, 44));
+        b.setMinimumHeight(Ui.dp(this, 44));
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        android.graphics.drawable.ShapeDrawable halo = new android.graphics.drawable.ShapeDrawable(
+                new android.graphics.drawable.shapes.OvalShape());
+        halo.getPaint().setColor(Color.WHITE);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Ui.color(this, UiTokens.Role.PRIMARY) & 0x16FFFFFF), null, halo));
+        b.setOnClickListener(v -> onClick.run());
+        b.setContentDescription(desc);
+        return b;
+    }
+
+    private Button shelfCommand(String label, Runnable onClick, String description, boolean accent) {
+        Button button = Ui.button(this, label, onClick, description);
+        button.setMinHeight(Ui.dp(this, 48));
+        button.setMinimumHeight(Ui.dp(this, 48));
+        button.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        button.setSingleLine(false);
+        int text = Ui.color(this, accent ? UiTokens.Role.ON_ACCENT : UiTokens.Role.PRIMARY);
+        int fill = Ui.color(this, accent ? UiTokens.Role.ACCENT : UiTokens.Role.SURFACE);
+        int stroke = Ui.color(this, accent ? UiTokens.Role.ACCENT : UiTokens.Role.DIVIDER);
+        button.setTextColor(text);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf((text & 0x00ffffff) | 0x20000000),
+                Ui.borderedCard(this, fill, stroke, 14), null));
+        return button;
+    }
+
+    private TextView shelfFilterPill(String label, boolean selected, Runnable onClick, String desc) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(12);
+        t.setTypeface(android.graphics.Typeface.create(selected ? "sans-serif-medium" : "sans-serif",
+                android.graphics.Typeface.NORMAL));
+        t.setTextColor(Ui.color(this, selected ? UiTokens.Role.ON_ACCENT : UiTokens.Role.PRIMARY));
+        android.graphics.drawable.GradientDrawable bg = selected
+                ? Ui.shape(Ui.color(this, UiTokens.Role.ACCENT), 8, this)
+                : Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
+                        Ui.color(this, UiTokens.Role.DIVIDER), 8);
+        t.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Ui.color(this, UiTokens.Role.PRIMARY) & 0x14FFFFFF),
+                bg, null));
+        t.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        t.setMinHeight(Ui.dp(this, 34));
+        t.setGravity(Gravity.CENTER);
+        t.setSelected(selected);
+        t.setFocusable(true);
+        t.setContentDescription(desc);
+        t.setOnClickListener(v -> onClick.run());
+        return t;
+    }
+
+    private void showShelfSortDialog() {
+        new AlertDialog.Builder(this).setTitle("排序方式")
+                .setSingleChoiceItems(new String[]{"最近导入", "书名", "最近阅读"}, sortOrder, (d, which) -> {
+                    sortOrder = which;
+                    bookPage = 0;
+                    getSharedPreferences("shelf", 0).edit().putInt("sort", which).apply();
+                    d.dismiss();
+                    show();
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void showShelfMoreMenu() {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        labels.add("新建文件夹");
+        actions.add(this::createFolder);
+        labels.add("导入本机书籍");
+        actions.add(this::openLocalBookImport);
+        labels.add("排序方式：" + new String[]{"最近导入", "书名", "最近阅读"}[Math.max(0, Math.min(2, sortOrder))]);
+        actions.add(this::showShelfSortDialog);
+        labels.add(selectedShelfTag.isEmpty() ? "按标签筛选" : "按标签筛选（当前：" + selectedShelfTag + "）");
+        actions.add(this::showShelfTags);
+        if (gridMode) {
+            labels.add(hideBookTitles ? "显示封面下方书名" : "封面墙（隐藏书名）");
+            actions.add(() -> {
+                hideBookTitles = !hideBookTitles;
+                getSharedPreferences("shelf", 0).edit().putBoolean("hideBookTitles", hideBookTitles).apply();
+                show();
+            });
+        }
+        // Keep the old direct shortcuts; their primary homes are 我的 and 媒体.
+        labels.add("阅读洞察");
+        actions.add(() -> startActivity(new Intent(this, StatsActivity.class)));
+        labels.add("笔记与摘录");
+        actions.add(() -> startActivity(new Intent(this, IdeasActivity.class)));
+        labels.add("扫描大文件");
+        actions.add(() -> startActivityForResult(new Intent(this, FolderImportActivity.class)
+                .putExtra(FolderImportActivity.EXTRA_STORAGE_ANALYSIS, true), REQUEST_LOCAL_IMPORT));
+        labels.add("漫画 · 听书 · 音频 · 任务");
+        actions.add(() -> new AlertDialog.Builder(this).setTitle("快捷工具")
+                .setItems(new String[]{"漫画", "听书", "音频播放器", "任务中心"}, (d, which) -> {
+                    if (which == 0) startActivity(new Intent(this, ComicActivity.class));
+                    else if (which == 1) startActivity(new Intent(this, TtsActivity.class));
+                    else if (which == 2) startActivity(new Intent(this, AudioPlayerActivity.class));
+                    else startActivity(new Intent(this, JobsActivity.class));
+                }).setNegativeButton("关闭", null).show());
+        new AlertDialog.Builder(this).setTitle("书库操作")
+                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .setNegativeButton("关闭", null).show();
+    }
+
+    private Button shelfAction(String label, String description, Runnable action) {
+        Button button = Ui.linkButton(this, label, action, description);
+        button.setMinHeight(Ui.dp(this, 48));
+        button.setMinWidth(Ui.dp(this, 48));
+        return button;
+    }
+
+    private void showShelfTags() {
+        worker.execute(() -> {
+            try {
+                java.util.TreeMap<String, String> unique = new java.util.TreeMap<>();
+                for (List<String> values : store.allTags().values()) {
+                    for (String name : values) unique.putIfAbsent(searchKey(name), name);
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || tab != NavDestination.SHELF.id()) return;
+                    List<String> names = new ArrayList<>(unique.values());
+                    names.sort(Collator.getInstance(Locale.CHINA));
+                    if (names.isEmpty() && selectedShelfTag.isEmpty()) {
+                        new AlertDialog.Builder(this).setTitle("用户标签")
+                                .setMessage("还没有标签。可在书籍详情添加标签，再回书库筛选。")
+                                .setPositiveButton("关闭", null).show();
+                        return;
+                    }
+                    names.add(0, "不限定标签");
+                    int active = selectedShelfTag.isEmpty() ? 0 : -1;
+                    for (int i = 1; i < names.size(); i++) {
+                        if (searchKey(names.get(i)).equals(searchKey(selectedShelfTag))) { active = i; break; }
+                    }
+                    new AlertDialog.Builder(this).setTitle("用户标签")
+                            .setSingleChoiceItems(names.toArray(new String[0]), active, (d, which) -> {
+                                d.dismiss();
+                                selectedShelfTag = which == 0 ? "" : names.get(which);
+                                clearForScopeChange();
+                                bookPage = 0;
+                                show();
+                            }).setNegativeButton("关闭", null).show();
+                });
+            } catch (java.io.IOException | RuntimeException error) {
+                android.util.Log.w("OpenLeaf", "Could not read library tags", error);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed())
+                        Toast.makeText(this, "读取本地标签失败", Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+
+    private void openLocalBookImport() {
+        startActivityForResult(new Intent(this, FolderImportActivity.class), REQUEST_LOCAL_IMPORT);
     }
 
     /** 次级链接只指向真实「扩展已安装/暂无来源」说明，P1-B 未就绪时不打开假市场。 */
@@ -697,7 +1246,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("扩展与导入来源")
                 .setMessage(PickerImport.extensionBoundaryText(this))
                 .setNegativeButton("知道了", null)
-                // P1-A：收敛到「扩展」一级目的地（tab=3），不再直跳 PluginActivity 调试入口。
+                // P1-A：收敛到「扩展」一级目的地（tab=3），不再直跳 ExtensionPackActivity 调试入口。
                 .setPositiveButton("查看已安装扩展", (d, w) -> {
                     tab = NavDestination.EXTENSIONS.id();
                     show();
@@ -780,20 +1329,59 @@ public final class MainActivity extends Activity {
     }
 
     private void breadcrumb(LinearLayout body) {
-        if (folderId != null) body.addView(Ui.button(this, "‹ 返回上一级", this::parentFolder,"返回上一级文件夹"));
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         HorizontalScrollView horizontal = new HorizontalScrollView(this);
         horizontal.setHorizontalScrollBarEnabled(false);
         LinearLayout trail = Ui.row(this);
+        trail.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView allLink = breadcrumbSegment("全部", false, this::allBooks, "返回全部书籍");
+        trail.addView(allLink);
         for (int i = 0; i < ancestorIds.size(); i++) {
             final int index = i;
-            trail.addView(Ui.button(this, ancestorLabels.get(i), () -> ancestorFolder(index),"返回文件夹 "+ancestorLabels.get(i)));
-            trail.addView(Ui.text(this, "›", 14, Ui.MUTED));
+            String label = ROOT_LABEL.equals(ancestorLabels.get(i)) ? "文件夹" : ancestorLabels.get(i);
+            trail.addView(breadcrumbChevron());
+            trail.addView(breadcrumbSegment(label, false, () -> ancestorFolder(index), "返回文件夹 " + label));
         }
-        TextView current = Ui.title(this, folderLabel, 14);
-        current.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
-        trail.addView(current);
+        String currentName = folderId == null ? "文件夹" : folderLabel;
+        trail.addView(breadcrumbChevron());
+        trail.addView(breadcrumbSegment(currentName, true, null, null));
+
         horizontal.addView(trail);
-        body.addView(horizontal);
+        row.addView(horizontal, new LinearLayout.LayoutParams(0, -2, 1));
+        if (folderId != null && !BookStore.UNCLASSIFIED.equals(folderId)) {
+            String id = folderId, name = folderLabel;
+            Button manage = Ui.linkButton(this, "管理", () -> showFolderActions(id, name, true), "管理分组 " + name);
+            manage.setMinHeight(Ui.dp(this, 40));
+            manage.setMinimumHeight(Ui.dp(this, 40));
+            row.addView(manage);
+        }
+        body.addView(row);
+        Ui.gap(body, 6);
+    }
+
+    private TextView breadcrumbSegment(String label, boolean current, Runnable onClick, String desc) {
+        TextView t = Ui.text(this, label, current ? 18 : 16,
+                Ui.color(this, current ? UiTokens.Role.PRIMARY : UiTokens.Role.SECONDARY));
+        if (current) t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        t.setSingleLine(true);
+        t.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
+        t.setMinHeight(Ui.dp(this, 40));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        if (onClick != null) {
+            t.setFocusable(true);
+            t.setOnClickListener(v -> onClick.run());
+            if (desc != null) t.setContentDescription(desc);
+        }
+        return t;
+    }
+
+    private TextView breadcrumbChevron() {
+        TextView c = Ui.text(this, "›", 16, Ui.color(this, UiTokens.Role.SECONDARY));
+        c.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+        c.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return c;
     }
 
     private void rootFolder() {
@@ -903,6 +1491,8 @@ public final class MainActivity extends Activity {
         final String currentFolder = folderId;
         final int sorting = sortOrder;
         final int currentFormat = formatFilter;
+        final int currentStatus = statusFilter;
+        final String tagKey = searchKey(selectedShelfTag);
         final boolean favoriteFilter = favoritesOnly;
         showShelfLoading(list);
         worker.execute(() -> {
@@ -914,17 +1504,22 @@ public final class MainActivity extends Activity {
                 Map<String,BookMetadataStore.Card> metadata=new BookMetadataStore(this).cards();
                 boolean searching = tagsOnly || !filter.isEmpty();
                 if (searching || ALL_BOOKS.equals(currentFolder)) {
-                    List<BookStore.Book> all = store.all();
+                    List<BookStore.Book> all = searching && currentFolder != null && !currentFolder.isEmpty()
+                            && !ALL_BOOKS.equals(currentFolder) && !favoriteFilter
+                            ? store.booksBelow(currentFolder) : store.all();
                     for (BookStore.Book book : all) {
                         BookMetadataStore.Card card = metadata.get(book.id);
                         if (!favoriteFilter || (card != null && card.favorite)) books.add(book);
                     }
+                    if (!tagKey.isEmpty()) books.removeIf(book -> !hasExactShelfTag(tags, book.id, tagKey));
                     if (tagsOnly) {
                         if (filter.isEmpty()) books.clear();
                         else books.removeIf(book -> !hasMatchingTag(tags, book.id, filter));
                     } else if (searching) {
                         List<BookStore.Book> candidates = new ArrayList<>(books);
                         books.removeIf(book -> !searchKey(book.title).contains(filter)
+                                && !searchKey(displayFormat(book.format)).contains(filter)
+                                && !(metadata.containsKey(book.id) && searchKey(metadata.get(book.id).author).contains(filter))
                                 && !hasMatchingTag(tags, book.id, filter));
                         // 容错只在当前范围没有直接匹配时启用，不遮盖书名或标签的普通匹配。
                         if (books.isEmpty() && !candidates.isEmpty()) {
@@ -940,6 +1535,7 @@ public final class MainActivity extends Activity {
                     BookStore.ShelfContents contents = store.shelf(currentFolder);
                     folders.addAll(contents.folders);
                     books.addAll(contents.books);
+                    if (!tagKey.isEmpty()) books.removeIf(book -> !hasExactShelfTag(tags, book.id, tagKey));
                 }
                 Collator collator=Collator.getInstance(Locale.CHINA);
                 Collections.sort(folders,(a,b)->{int byName=collator.compare(a.name,b.name);return byName!=0?byName:a.id.compareTo(b.id);});
@@ -953,14 +1549,24 @@ public final class MainActivity extends Activity {
                             case 2: keep = "pdf".equals(f); break;
                             case 3: keep = "txt".equals(f) || "md".equals(f); break;
                             case 4: keep = "comic".equals(f); break;
+                            case 5: keep = "epub".equals(f) || "txt".equals(f) || "md".equals(f); break;
                             default: keep = true;
                         }
                         if (!keep) books.remove(i);
                     }
                 }
                 SharedPreferences reading = getSharedPreferences("reader", MODE_PRIVATE);
+                if (currentStatus > 0) {
+                    for (int i = books.size() - 1; i >= 0; i--) {
+                        int p = bookProgressPercent(reading, books.get(i));
+                        boolean keep = currentStatus == 1 ? (p > 0 && p < 100)
+                                : currentStatus == 2 ? (p <= 0)
+                                : (p >= 100);
+                        if (!keep) books.remove(i);
+                    }
+                }
                 Map<String,Long> opened=new HashMap<>();
-                boolean mayContinue = !searching && !favoriteFilter && currentFormat == 0 && ALL_BOOKS.equals(currentFolder);
+                boolean mayContinue = !searching && tagKey.isEmpty() && !favoriteFilter && currentFormat == 0 && currentStatus == 0 && ALL_BOOKS.equals(currentFolder);
                 BookStore.Book latest = null;
                 long latestOpened = 0;
                 if (sorting == 2 || mayContinue) {
@@ -993,12 +1599,6 @@ public final class MainActivity extends Activity {
                         slot.removeAllViews();
                         if(resolved!=null&&!organizing&&bookPage==0) renderContinueCard(slot,resolved,resumeBook);
                     }
-                    // 主操作按状态迁移：有续读→继续阅读为唯一 primary，导入保持无底文字；
-                    // 只有「整个书库为空」才给导入实心强调——不能用「无续读记录」代替空库判定，
-                    // 否则 3 本书但进度不可恢复时导入会莫名变成绿色实心按钮。
-                    boolean emptyShelf = books.isEmpty() && !searching && !favoriteFilter
-                            && currentFormat == 0 && ALL_BOOKS.equals(currentFolder);
-                    applyImportButtonStyle(emptyShelf);
                     populateShelf(list, folders, books, searching, tagsOnly, filter, tags);
                     if (BuildConfig.DEBUG && request == libraryRequest) {
                         Log.d("PERF_SHELF", "request=" + request
@@ -1036,6 +1636,7 @@ public final class MainActivity extends Activity {
                                Map<String, List<String>> tags) {
         list.removeAllViews();
         visibleBooks.clear();visibleChecks.clear();
+        folderCoverDecodesThisPage = 0;
         coverDecodesThisPage=0; // 每页重置；4 次硬上限只统计真正调用 preview 的卡片
         String summary;
         if (tagsOnly && filter.isEmpty()) summary = "标签搜索";
@@ -1044,8 +1645,10 @@ public final class MainActivity extends Activity {
         else if (favoritesOnly) summary = "★ 珍藏 · " + books.size() + " 本";
         else if (ALL_BOOKS.equals(folderId)) summary = "全部书籍 · " + books.size() + " 本";
         else summary = "本层 · " + folders.size() + " 个文件夹 / " + books.size() + " 本书";
-        if (formatFilter > 0) summary += " · 已应用：" + formatFilterLabel();
-        if (favoritesOnly) summary += " · 已应用：珍藏";
+        if (!selectedShelfTag.isEmpty()) summary += " · 标签：" + selectedShelfTag;
+        if (statusFilter > 0) summary += " · " + statusFilterLabel();
+        if (formatFilter > 0) summary += " · " + formatFilterLabel();
+        if (favoritesOnly) summary += " · 珍藏";
         if (countLabel != null) {
             countLabel.setText(summary);
         } else {
@@ -1054,20 +1657,46 @@ public final class MainActivity extends Activity {
             list.addView(status);
             Ui.gap(list, 12);
         }
+        if (searchInput != null && query.isEmpty()) {
+            searchInput.setHint(books.isEmpty() ? "搜索书名、作者或格式"
+                    : "在 " + books.size() + " 本书中搜索…");
+        }
         int totalItems = folders.size() + books.size();
         int pages = Math.max(1, (totalItems + ITEMS_PER_PAGE - 1) / ITEMS_PER_PAGE);
         bookPage = Math.max(0, Math.min(bookPage, pages - 1));
         int start = bookPage * ITEMS_PER_PAGE;
         int end = Math.min(start + ITEMS_PER_PAGE, totalItems);
         LinearLayout gridRow=null;int gridColumn=0;
-        int columns=Math.max(2,(getResources().getConfiguration().screenWidthDp-(wide()?264:32))/(wide()?150:112));
+        int shelfWidthDp = getResources().getConfiguration().screenWidthDp - (wide() ? 264 : 32);
+        int columns = wide() ? Math.max(2, shelfWidthDp / 150) : shelfWidthDp >= 308 ? 3 : 2;
         for(int i=start;i<end;i++){
-            if(i<folders.size()){addFolderRow(list,folders.get(i));continue;}
-            BookStore.Book current=books.get(i-folders.size());visibleBooks.add(current);
-            if(!gridMode){addBookCard(list,current,tags.getOrDefault(current.id,Collections.emptyList()));continue;}
-            if(gridColumn==0){gridRow=Ui.row(this);gridRow.setGravity(Gravity.TOP);list.addView(gridRow,new LinearLayout.LayoutParams(-1,-2));}
-            addBookTile(gridRow,current,tags.getOrDefault(current.id,Collections.emptyList()));gridColumn++;
-            if(gridColumn==columns)gridColumn=0;
+            boolean isFolder = i < folders.size();
+            BookStore.Book current = isFolder ? null : books.get(i - folders.size());
+            if (current != null) visibleBooks.add(current);
+            if (!gridMode) {
+                if (isFolder) addFolderRow(list, folders.get(i));
+                else addBookCard(list, current, tags.getOrDefault(current.id, Collections.emptyList()));
+                continue;
+            }
+            if (gridColumn == 0) {
+                gridRow = Ui.row(this);
+                gridRow.setGravity(Gravity.TOP);
+                list.addView(gridRow, new LinearLayout.LayoutParams(-1, -2));
+            }
+            if (isFolder) addFolderTile(gridRow, folders.get(i));
+            else addBookTile(gridRow, current, tags.getOrDefault(current.id, Collections.emptyList()));
+            gridColumn = (gridColumn + 1) % columns;
+        }
+        boolean showAddFolderTile = gridMode && !ALL_BOOKS.equals(folderId) && !searching && !organizing
+                && !favoritesOnly && bookPage == pages - 1 && totalItems > 0;
+        if (showAddFolderTile) {
+            if (gridColumn == 0) {
+                gridRow = Ui.row(this);
+                gridRow.setGravity(Gravity.TOP);
+                list.addView(gridRow, new LinearLayout.LayoutParams(-1, -2));
+            }
+            addCreateFolderTile(gridRow);
+            gridColumn = (gridColumn + 1) % columns;
         }
         if(gridMode&&gridColumn>0&&gridRow!=null)for(int n=gridColumn;n<columns;n++)gridRow.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         updateSelectionCount();
@@ -1135,9 +1764,10 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 漫画进度在独立 comicProgress SP 按内容指纹存；书架无 id→指纹索引，按 name_ 轻量匹配，
-     *  匹配不到返回 -1（宁可不显示）。不解压归档，开销可控。 */
+    /** 源章节按稳定书目 ID 查页码；未建立索引的旧归档保留历史显示名匹配。 */
     private int comicPageFor(BookStore.Book book) {
+        String stable = ComicProgressStore.sourceKeyFor(book);
+        if (stable != null) return new ComicProgressStore(this).page(stable);
         try {
             android.content.SharedPreferences comic = getSharedPreferences(ComicProgressStore.SP, 0);
             String keys = comic.getString(ComicProgressStore.KEY_KEYS, "");
@@ -1151,69 +1781,53 @@ public final class MainActivity extends Activity {
         return -1;
     }
 
-    /** 导入按钮主次迁移：默认无底文字；仅整个书库为空时给唯一实心 PRIMARY 引导导入。 */
-    private void applyImportButtonStyle(boolean primary) {
-        if (importButton == null) return;
-        // v4-A：默认保持原型右上角「＋ 导入」的无底文字形态；只有书库为空、需要引导导入时
-        // 才临时给实心强调，仍复用 linkButton 的 48dp 命中区与 14sp 字号。
-        int fg = Ui.color(this, primary ? UiTokens.Role.ON_ACCENT : UiTokens.Role.ACCENT);
-        importButton.setTextColor(fg);
-        android.graphics.drawable.GradientDrawable shape = primary
-                ? Ui.shape(Ui.color(this, UiTokens.Role.ACCENT), UiTokens.radiusDp(UiTokens.Radius.BUTTON), this)
-                : null;
-        importButton.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Ui.color(this, UiTokens.Role.ACCENT) & 0x18FFFFFF),
-                shape, null));
-    }
-
-    /** v3 续读主卡：ACCENT_SOFT 底 + 20dp 圆角 + 小封面 + 元信息 + 唯一青绿主按钮。
-     *  按钮仍走 open(book)，不改阅读页的位置恢复逻辑。 */
+    /** 紧凑续读条：左侧织布缩略封、中间书名与位置、右侧继续阅读，为首屏书架留出更多空间。 */
     private void renderContinueCard(LinearLayout slot, ResolvedContinueReading r, BookStore.Book book) {
-        LinearLayout card = Ui.tokenCard(this, UiTokens.Role.ACCENT_SOFT, UiTokens.Radius.CONTINUE_CARD);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        Ui.pad(card, UiTokens.spacingDp(UiTokens.Spacing.LG));
-        // 封面占位：浅底 + 竖排衬线书名；没有真实封面图时不假装有图。
-        android.widget.FrameLayout cover = new android.widget.FrameLayout(this);
-        cover.setBackground(Ui.shape(Ui.coverTint(this, book.title), UiTokens.radiusDp(UiTokens.Radius.COVER), this));
-        cover.addView(Ui.verticalTitle(this, book.title, 15, Ui.color(this, UiTokens.Role.PRIMARY), 5),
-                new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        TextView mark = Ui.text(this, "OPENLEAF ORIGINAL", 7, Ui.color(this, UiTokens.Role.SECONDARY));
-        mark.setLetterSpacing(0.08f);
-        android.widget.FrameLayout.LayoutParams markParams = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
-        markParams.setMargins(Ui.dp(this, 8), 0, 0, Ui.dp(this, 8));
-        cover.addView(mark, markParams);
-        card.addView(cover, new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 136)));
+        LinearLayout card = Ui.tokenCard(this, UiTokens.Role.ACCENT_SOFT, UiTokens.Radius.CARD);
+        boolean stacked = getResources().getConfiguration().screenWidthDp < 340
+                || getResources().getConfiguration().fontScale > 1.35f;
+        card.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        card.setGravity(stacked ? Gravity.START : Gravity.CENTER_VERTICAL);
+        card.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+
+        if (!stacked) {
+            android.widget.FrameLayout thumb = new android.widget.FrameLayout(this);
+            thumb.setBackground(Ui.shape(Ui.bookclothColor(book.title), 6, this));
+            thumb.setClipToOutline(true);
+            TextView badge = Ui.text(this, displayFormat(book.format), 9, Ui.BOOKCLOTH_INK);
+            badge.setGravity(Gravity.CENTER);
+            badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            thumb.addView(badge, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 48));
+            thumbLp.setMarginEnd(Ui.dp(this, 10));
+            card.addView(thumb, thumbLp);
+        }
+
         LinearLayout info = Ui.column(this);
-        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0, -2, 1);
-        infoParams.leftMargin = Ui.dp(this, 16);
-        card.addView(info, infoParams);
-        info.addView(Ui.text(this, "继续上次的阅读", 11, Ui.color(this, UiTokens.Role.SECONDARY)));
-        TextView heading = Ui.text(this, book.title, 22, Ui.color(this, UiTokens.Role.PRIMARY));
-        heading.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL));
-        heading.setMaxLines(2);
+        card.addView(info, stacked ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1));
+        TextView heading = Ui.text(this, book.title, 15, Ui.color(this, UiTokens.Role.PRIMARY));
+        heading.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD));
+        heading.setSingleLine(true);
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         info.addView(heading);
-        Ui.gap(info, 4);
-        TextView position = Ui.text(this, r.positionText, 12, Ui.color(this, UiTokens.Role.SECONDARY));
-        position.setMaxLines(2);
+        Ui.gap(info, 2);
+        TextView position = Ui.text(this, "上次阅读 · " + r.positionText, 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        position.setSingleLine(true);
+        position.setEllipsize(android.text.TextUtils.TruncateAt.END);
         info.addView(position);
-        Ui.gap(info, 10);
-        // 装饰性进度线：不写具体百分比，避免伪造读数。
-        LinearLayout track = Ui.row(this);
-        View done = new View(this);
-        done.setBackgroundColor(Ui.color(this, UiTokens.Role.ACCENT));
-        View rest = new View(this);
-        rest.setBackgroundColor(Ui.color(this, UiTokens.Role.DIVIDER));
-        track.addView(done, new LinearLayout.LayoutParams(0, Ui.dp(this, 2), 4));
-        track.addView(rest, new LinearLayout.LayoutParams(0, Ui.dp(this, 2), 6));
-        info.addView(track);
-        Ui.gap(info, 12);
-        Button resume = Ui.primaryToken(this, "继续阅读 →", () -> open(book), "继续阅读 " + book.title);
-        info.addView(resume, new LinearLayout.LayoutParams(-1, Ui.dp(this, 44)));
-        card.setContentDescription("继续阅读 " + book.title + "，" + r.positionText);
-        card.setOnClickListener(v -> open(book));
+
+        Button resume = Ui.primaryToken(this, "继续阅读", () -> open(book), "继续阅读 " + book.title);
+        resume.setTextSize(13);
+        resume.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4));
+        resume.setMinHeight(Ui.dp(this, 40));
+        resume.setMinimumHeight(Ui.dp(this, 40));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-2, -2);
+        if (stacked) actionParams.topMargin = Ui.dp(this, 8);
+        else actionParams.setMarginStart(Ui.dp(this, 10));
+        card.addView(resume, actionParams);
         slot.addView(card);
-        Ui.gap(slot, UiTokens.spacingDp(UiTokens.Spacing.LG));
+        Ui.gap(slot, 8);
     }
 
     private static String savedPosition(SharedPreferences reading, BookStore.Book book) {
@@ -1238,11 +1852,15 @@ public final class MainActivity extends Activity {
 
     private void addShelfEmptyState(LinearLayout list, boolean searching, boolean tagsOnly, String filter) {
         boolean allBooks = ALL_BOOKS.equals(folderId);
-        boolean emptyLibrary = allBooks && !searching && !favoritesOnly && formatFilter == 0;
-        boolean filterActive = favoritesOnly || tagsOnly || formatFilter > 0 || !allBooks;
+        boolean emptyLibrary = allBooks && !searching && !favoritesOnly && formatFilter == 0 && selectedShelfTag.isEmpty();
+        boolean filterActive = favoritesOnly || tagsOnly || formatFilter > 0 || !allBooks || !selectedShelfTag.isEmpty();
         // 条件串只用于展示，判断一律取自真实状态；双零时两组条件同时可见，不归咎于某一个。
         StringBuilder conditions = new StringBuilder();
         if (favoritesOnly) conditions.append("珍藏");
+        if (!selectedShelfTag.isEmpty()) {
+            if (conditions.length() > 0) conditions.append("、");
+            conditions.append("标签：").append(selectedShelfTag);
+        }
         if (formatFilter > 0) {
             if (conditions.length() > 0) conditions.append("、");
             conditions.append(formatFilterLabel());
@@ -1270,22 +1888,22 @@ public final class MainActivity extends Activity {
             cta = "修改关键词"; desc = "聚焦搜索框以修改搜索词"; action = this::focusSearchInput;
         } else if (emptyLibrary) {
             title = "从本地文件开始阅读";
-            message = "导入本地书籍后即可在这里继续阅读；本地导入不需要插件，离线也能使用。";
-            cta = "导入文件"; desc = "导入本地书籍"; action = this::pickFiles;
+            message = "导入本地书籍后即可在这里继续阅读；本地导入不需要扩展包，离线也能使用。";
+            cta = "导入本机书籍"; desc = cta; action = this::openLocalBookImport;
         } else if (filterActive) {
             title = "没有符合筛选条件的书籍";
             message = "已应用：" + shownConditions + "；关键词与合集范围会保留。";
             cta = "清除筛选"; desc = "清除筛选条件，保留关键词"; action = this::clearFiltersKeepKeyword;
         } else {
             title = folderId == null ? "还没有来源文件夹" : "此文件夹为空";
-            message = folderId == null ? "可通过导入菜单扫描文件夹后阅读。"
+            message = folderId == null ? "可通过「导入本机书籍」扫描文件夹后阅读。"
                     : "当前层没有直接归档的书籍或子文件夹；可导入文件或返回上层。";
             cta = "清除筛选"; desc = "清除筛选条件，保留关键词"; action = this::clearFiltersKeepKeyword;
         }
         // SURFACE 卡 + 58dp ACCENT_SOFT 图标底；次级文字只放 SURFACE（4.88:1），不碰 SOFT。
         LinearLayout panel = Ui.tokenCard(this, UiTokens.Role.SURFACE, UiTokens.Radius.CARD);
         int pad = UiTokens.spacingDp(UiTokens.Spacing.LG);
-        panel.setPadding(pad, pad, pad, pad);
+        Ui.pad(panel, pad);
         TextView icon = Ui.text(this, "▤", 25, Ui.color(this, UiTokens.Role.ACCENT));
         icon.setGravity(Gravity.CENTER);
         icon.setBackground(Ui.shape(Ui.color(this, UiTokens.Role.ACCENT_SOFT),
@@ -1306,7 +1924,6 @@ public final class MainActivity extends Activity {
         if (emptyLibrary) {
             panel.addView(Ui.secondaryToken(this, cta, action, desc));
         } else {
-            applyImportButtonStyle(false);
             panel.addView(Ui.primaryToken(this, cta, action, desc));
             if (searching && filterActive) {
                 Ui.gap(panel, UiTokens.spacingDp(UiTokens.Spacing.SM));
@@ -1329,7 +1946,9 @@ public final class MainActivity extends Activity {
         ancestorLabels.add(ROOT_LABEL);
         // 标签查询以 #tag 形式存在 query 中，属于筛选需清掉；纯文字关键词必须原样保留。
         if (searchKey(query).trim().startsWith("#")) query = "";
+        selectedShelfTag = "";
         formatFilter = 0; // 格式也是筛选，清除时一并复位；排序与布局不动。
+        statusFilter = 0;
         bookPage = 0;
         clearForScopeChange();
         show();
@@ -1353,9 +1972,13 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.bottomMargin = Ui.dp(this, 8);
         list.addView(row, params);
-        TextView icon = Ui.text(this, "▤", 18, Ui.color(this, UiTokens.Role.ACCENT));
-        icon.setGravity(Gravity.CENTER);
-        row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 44)));
+        LinearLayout preview = Ui.column(this);
+        preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        preview.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        LinearLayout.LayoutParams previewSize = new LinearLayout.LayoutParams(Ui.dp(this, 64), -2);
+        previewSize.setMarginEnd(Ui.dp(this, 10));
+        row.addView(preview, previewSize);
+        populateFolderPreview(preview, folder, false);
         LinearLayout info = Ui.column(this);
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         TextView name = Ui.text(this, folder.name, 16, Ui.color(this, UiTokens.Role.PRIMARY));
@@ -1364,16 +1987,271 @@ public final class MainActivity extends Activity {
         info.addView(name);
         info.addView(Ui.micro(this, folder.bookCount + " 本（当前层）"));
         row.addView(Ui.text(this, "›", 20, Ui.color(this, UiTokens.Role.SECONDARY)));
-        row.setContentDescription("打开文件夹 " + folder.name + "，" + folder.bookCount + " 本，当前层");
-        row.setOnClickListener(v -> enterFolder(folder));
-        if (!BookStore.UNCLASSIFIED.equals(folder.id)) row.setOnLongClickListener(v -> {
-            new AlertDialog.Builder(this).setTitle(folder.name).setItems(new String[]{"重命名", "删除文件夹"}, (d, which) -> {
-                Intent intent = new Intent(this, OrganizeBooksActivity.class).putExtra("action", which == 0 ? "rename" : "delete")
-                        .putExtra("folderId", folder.id).putExtra("folderName", folder.name);
-                startActivityForResult(intent, REQUEST_ORGANIZE);
-            }).show();
+        bindFolderActions(row, folder);
+    }
+
+    private void addFolderTile(LinearLayout row, BookStore.Folder folder) {
+        LinearLayout tile = shelfTile(row);
+        android.widget.FrameLayout frame = shelfCoverFrame();
+        frame.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
+                Ui.color(this, UiTokens.Role.DIVIDER), 2));
+        frame.setElevation(Ui.dp(this, 3));
+        frame.setClipToOutline(true);
+        LinearLayout preview = Ui.column(this);
+        Ui.pad(preview, 6);
+        preview.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        frame.addView(preview, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        tile.addView(frame, new LinearLayout.LayoutParams(-1, -2));
+        populateFolderPreview(preview, folder, true);
+        Ui.gap(tile, 6);
+        TextView name = Ui.text(this, folder.name, 14, Ui.color(this, UiTokens.Role.PRIMARY));
+        name.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        name.setMinLines(2);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tile.addView(name);
+        tile.addView(Ui.micro(this, folder.bookCount + " 本"));
+        bindFolderActions(tile, folder);
+    }
+
+    private void addCreateFolderTile(LinearLayout row) {
+        LinearLayout tile = shelfTile(row);
+        android.widget.FrameLayout frame = shelfCoverFrame();
+        frame.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SOFT),
+                Ui.color(this, UiTokens.Role.DIVIDER), UiTokens.radiusDp(UiTokens.Radius.COVER)));
+        frame.setClipToOutline(true);
+        TextView plus = Ui.text(this, "＋", 30, Ui.color(this, UiTokens.Role.SECONDARY));
+        plus.setGravity(Gravity.CENTER);
+        plus.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        frame.addView(plus, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        tile.addView(frame, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(tile, 6);
+        TextView label = Ui.text(this, "新建文件夹", 13, Ui.color(this, UiTokens.Role.SECONDARY));
+        label.setSingleLine();
+        tile.addView(label);
+        tile.setContentDescription("新建文件夹");
+        tile.setFocusable(true);
+        tile.setOnClickListener(v -> createFolder());
+    }
+
+    private void bindFolderActions(View view, BookStore.Folder folder) {
+        view.setContentDescription("打开文件夹 " + folder.name + "，" + folder.bookCount + " 本，当前层");
+        view.setFocusable(true);
+        view.setOnClickListener(v -> enterFolder(folder));
+        if (!BookStore.UNCLASSIFIED.equals(folder.id)) bindShelfDrop(view, null, folder);
+        if (!BookStore.UNCLASSIFIED.equals(folder.id)) view.setOnLongClickListener(v -> {
+            showFolderActions(folder.id, folder.name, false);
             return true;
         });
+    }
+
+    private void populateFolderPreview(LinearLayout preview, BookStore.Folder folder, boolean grid) {
+        long request = libraryRequest;
+        for (int i = 0; i < 2; i++) {
+            LinearLayout pair = Ui.row(this);
+            preview.addView(pair, new LinearLayout.LayoutParams(-1, grid ? 0 : -2, grid ? 1 : 0));
+            for (int j = 0; j < 2; j++) {
+                if (grid) addFolderMiniCover(pair, null, request);
+                else addPreviewCover(pair, null, i * 2 + j);
+            }
+        }
+        worker.execute(() -> {
+            if (request != libraryRequest) return;
+            try {
+                List<BookStore.Book> covers = store.folderPreview(folder.id);
+                runOnUiThread(() -> {
+                    if (request != libraryRequest || !preview.isAttachedToWindow() || isDestroyed()) return;
+                    for (int i = 0; i < 2; i++) {
+                        LinearLayout pair = (LinearLayout) preview.getChildAt(i);
+                        pair.removeAllViews();
+                        for (int j = 0; j < 2; j++) {
+                            int slot = i * 2 + j;
+                            BookStore.Book book = slot < covers.size() ? covers.get(slot) : null;
+                            if (grid) addFolderMiniCover(pair, book, request);
+                            else addPreviewCover(pair, book, slot);
+                        }
+                    }
+                });
+            } catch (java.io.IOException | android.database.SQLException failure) {
+                Log.w("OpenLeaf", "Unable to load folder preview", failure);
+            }
+        });
+    }
+
+    private void addFolderMiniCover(LinearLayout pair, BookStore.Book book, long request) {
+        android.widget.FrameLayout mini = new android.widget.FrameLayout(this);
+        int background = book == null ? Ui.color(this, UiTokens.Role.SOFT) : Ui.bookclothColor(book.title);
+        mini.setBackground(new ShelfJacketDrawable(background));
+        mini.setClipToOutline(true);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -1, 1);
+        int gutter = Ui.dp(this, 2);
+        size.setMargins(gutter, gutter, gutter, gutter);
+        pair.addView(mini, size);
+        if (book == null) return;
+        TextView title = Ui.text(this, book.title, 9, Ui.BOOKCLOTH_INK);
+        title.setGravity(Gravity.CENTER);
+        title.setTypeface(android.graphics.Typeface.SERIF);
+        title.setMaxLines(3);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Ui.pad(title, 3);
+        mini.addView(title, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        BookMetadataStore.Card card = cardMetadata.get(book.id);
+        // Small folder thumbnails have a separate budget; they cannot starve regular book covers.
+        if (card == null || card.coverName.isEmpty() || folderCoverDecodesThisPage >= ITEMS_PER_PAGE * 4) return;
+        folderCoverDecodesThisPage++;
+        android.widget.ImageView image = new android.widget.ImageView(this);
+        image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        mini.addView(image, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        worker.execute(() -> {
+            if (request != libraryRequest) return;
+            try {
+                android.graphics.Bitmap bitmap = CoverCache.preview(this, card.coverName, 180);
+                if (bitmap != null) runOnUiThread(() -> {
+                    if (request == libraryRequest && !isDestroyed() && image.isAttachedToWindow()) {
+                        image.setImageBitmap(bitmap);
+                        title.setVisibility(View.INVISIBLE);
+                    }
+                });
+            } catch (Exception failure) {
+                Log.w("OpenLeaf", "Unable to decode folder cover", failure);
+            }
+        });
+    }
+
+    private static int bookProgressPercent(SharedPreferences reading, BookStore.Book book) {
+        if ("pdf".equals(book.format)) {
+            int count = reading.getInt("pdf_count_" + book.id, 0);
+            return count > 0 ? Math.round(100f * (reading.getInt("pdf_page_" + book.id, 0) + 1) / count) : 0;
+        }
+        return Math.max(0, reading.getInt("progress_" + book.id, 0));
+    }
+
+    private void showFolderActions(String id, String name, boolean inside) {
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
+                Ui.color(this, UiTokens.Role.DIVIDER), 22));
+        card.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 14));
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(card).create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+
+        LinearLayout header = Ui.row(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(this, name, 18, Ui.color(this, UiTokens.Role.PRIMARY));
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button renameBtn = capsuleIconButton("✎", () -> {
+            dialog.dismiss();
+            Intent intent = new Intent(this, OrganizeBooksActivity.class).putExtra("action", "rename")
+                    .putExtra("folderId", id).putExtra("folderName", name);
+            startActivityForResult(intent, inside ? REQUEST_CURRENT_FOLDER_ACTION : REQUEST_ORGANIZE);
+        }, "重命名分组 " + name, Ui.color(this, UiTokens.Role.ACCENT));
+        renameBtn.setTextSize(18);
+        header.addView(renameBtn);
+        card.addView(header);
+        Ui.gap(card, 12);
+
+        HorizontalScrollView strip = new HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout booksRow = Ui.row(this);
+        booksRow.addView(Ui.micro(this, "正在读取分组书籍…"));
+        strip.addView(booksRow);
+        card.addView(strip, new LinearLayout.LayoutParams(-1, -2));
+
+        worker.execute(() -> {
+            try {
+                List<BookStore.Book> previewBooks = store.folderPreview(id);
+                SharedPreferences reading = getSharedPreferences("reader", MODE_PRIVATE);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || !dialog.isShowing()) return;
+                    booksRow.removeAllViews();
+                    if (previewBooks.isEmpty()) {
+                        booksRow.addView(Ui.micro(this, "当前分组暂无书籍"));
+                        return;
+                    }
+                    for (BookStore.Book b : previewBooks) {
+                        LinearLayout item = Ui.column(this);
+                        android.widget.FrameLayout cover = new android.widget.FrameLayout(this);
+                        cover.setBackground(Ui.shape(Ui.bookclothColor(b.title), 8, this));
+                        cover.setClipToOutline(true);
+                        TextView ct = Ui.text(this, b.title, 11, Ui.BOOKCLOTH_INK);
+                        ct.setTypeface(android.graphics.Typeface.SERIF);
+                        ct.setGravity(Gravity.CENTER);
+                        ct.setMaxLines(3);
+                        ct.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        Ui.pad(ct, 6);
+                        cover.addView(ct, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                        item.addView(cover, new LinearLayout.LayoutParams(Ui.dp(this, 86), Ui.dp(this, 120)));
+                        Ui.gap(item, 6);
+                        TextView bt = Ui.text(this, b.title, 12, Ui.color(this, UiTokens.Role.PRIMARY));
+                        bt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                        bt.setSingleLine(true);
+                        bt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        item.addView(bt, new LinearLayout.LayoutParams(Ui.dp(this, 86), -2));
+                        int pct = bookProgressPercent(reading, b);
+                        item.addView(Ui.micro(this, pct > 0 ? pct + "%" : "未读"));
+                        item.setFocusable(true);
+                        item.setContentDescription("打开 " + b.title);
+                        item.setOnClickListener(v -> {
+                            dialog.dismiss();
+                            open(b);
+                        });
+                        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-2, -2);
+                        ilp.setMarginEnd(Ui.dp(this, 10));
+                        booksRow.addView(item, ilp);
+                    }
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && dialog.isShowing()) {
+                        booksRow.removeAllViews();
+                        booksRow.addView(Ui.micro(this, "暂时无法读取分组预览"));
+                    }
+                });
+            }
+        });
+
+        Ui.gap(card, 16);
+        LinearLayout footer = Ui.row(this);
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        Button dissolve = Ui.linkButton(this, "解散", () -> {
+            dialog.dismiss();
+            Intent intent = new Intent(this, OrganizeBooksActivity.class).putExtra("action", "delete")
+                    .putExtra("folderId", id).putExtra("folderName", name);
+            startActivityForResult(intent, inside ? REQUEST_CURRENT_FOLDER_ACTION : REQUEST_ORGANIZE);
+        }, "解散分组 " + name);
+        dissolve.setTextColor(Ui.color(this, UiTokens.Role.DANGER));
+        footer.addView(dissolve);
+        if (inside) {
+            Button editBooks = Ui.linkButton(this, "编辑", () -> {
+                dialog.dismiss();
+                organizing = true;
+                show();
+            }, "批量编辑分组书籍");
+            footer.addView(editBooks);
+        } else {
+            Button closeBtn = Ui.linkButton(this, "关闭", dialog::dismiss, "关闭分组预览");
+            footer.addView(closeBtn);
+        }
+        card.addView(footer);
+        dialog.show();
+    }
+
+    private void addPreviewCover(LinearLayout pair, BookStore.Book book, int slot) {
+        String glyph = book == null || book.title.isEmpty() ? "" : book.title.substring(0, book.title.offsetByCodePoints(0, 1));
+        boolean accent = book != null && slot % 3 == 0;
+        TextView cover = Ui.text(this, glyph, 12, Ui.color(this, accent ? UiTokens.Role.ON_ACCENT : UiTokens.Role.PRIMARY));
+        cover.setGravity(Gravity.CENTER);
+        cover.setTypeface(android.graphics.Typeface.SERIF);
+        cover.setBackground(Ui.shape(Ui.color(this, accent ? UiTokens.Role.ACCENT : UiTokens.Role.SOFT), 4, this));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, Ui.dp(this, 22), 1);
+        size.setMargins(0, 0, Ui.dp(this, 3), Ui.dp(this, 3));
+        pair.addView(cover, size);
     }
 
     private static boolean hasMatchingTag(Map<String, List<String>> tags, String id, String filter) {
@@ -1443,7 +2321,7 @@ public final class MainActivity extends Activity {
         BookMetadataStore.Card meta = cardMetadata.get(book.id);
         if (meta != null && meta.favorite) {
             // 星标是装饰色，刻意不随主题变化。
-            TextView star = Ui.text(this, "★", 15, 0xFFBA7517);
+            TextView star = Ui.text(this, "★", 15, 0xFFB86A3B); // 素笺 --accent-warm
             star.setContentDescription("已珍藏");
             titleLine.addView(star);
         }
@@ -1476,69 +2354,125 @@ public final class MainActivity extends Activity {
         card.setOnLongClickListener(v -> { if (organizing) toggleBook(book.id); else showBookMenu(book); return true; });
     }
 
-    private void addBookTile(LinearLayout row, BookStore.Book book, List<String> tags) {
+    private LinearLayout shelfTile(LinearLayout row) {
         LinearLayout tile = Ui.column(this);
-        Ui.pad(tile, 4);
+        tile.setPadding(Ui.dp(this, 7), Ui.dp(this, 4), Ui.dp(this, 7), Ui.dp(this, 8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        lp.bottomMargin = Ui.dp(this, 14);
+        lp.bottomMargin = Ui.dp(this, 18);
         row.addView(tile, lp);
-        android.widget.FrameLayout coverFrame = new android.widget.FrameLayout(this);
-        coverFrame.setBackground(Ui.shape(Ui.coverTint(this, book.title), UiTokens.radiusDp(UiTokens.Radius.COVER), this));
-        // 竖排书名限制在封面内并给底部角标留白：长标题不再压到 OPENLEAF ORIGINAL 上。
-        android.widget.FrameLayout.LayoutParams titleParams =
-                new android.widget.FrameLayout.LayoutParams(-1, -1, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        titleParams.setMargins(Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 28));
-        coverFrame.addView(Ui.verticalTitle(this, book.title, 16, Ui.color(this, UiTokens.Role.PRIMARY), 5),
-                titleParams);
-        TextView mark = Ui.text(this, "OPENLEAF ORIGINAL", 7, 0xFF6B7A6E);
-        mark.setLetterSpacing(0.08f);
-        android.widget.FrameLayout.LayoutParams markParams = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
-        markParams.setMargins(Ui.dp(this, 8), 0, 0, Ui.dp(this, 8));
+        return tile;
+    }
+
+    private android.widget.FrameLayout shelfCoverFrame() {
+        boolean wall = hideBookTitles && !organizing && gridMode;
+        return new android.widget.FrameLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                if (View.MeasureSpec.getMode(widthSpec) == View.MeasureSpec.EXACTLY) {
+                    int height = Math.round(View.MeasureSpec.getSize(widthSpec) * (wall ? 1.60f : 1.40f));
+                    heightSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+    }
+
+    private static boolean hasExactShelfTag(Map<String, List<String>> tags, String bookId, String key) {
+        for (String name : tags.getOrDefault(bookId, Collections.emptyList())) {
+            if (searchKey(name).equals(key)) return true;
+        }
+        return false;
+    }
+
+    private void addBookTile(LinearLayout row, BookStore.Book book, List<String> tags) {
+        LinearLayout tile = shelfTile(row);
+        boolean wall = hideBookTitles && !organizing && gridMode;
+        android.widget.FrameLayout coverFrame = shelfCoverFrame();
+        coverFrame.setBackground(new ShelfJacketDrawable(Ui.bookclothColor(book.title)));
+        coverFrame.setElevation(Ui.dp(this, 3));
+        coverFrame.setClipToOutline(true);
+        // 左侧细书脊高光条，增强实体书封层次感。
+        View spine = new View(this);
+        spine.setBackgroundColor(0x24FFFFFF);
+        spine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        android.widget.FrameLayout.LayoutParams spineLp =
+                new android.widget.FrameLayout.LayoutParams(Ui.dp(this, 3), -1, Gravity.START);
+        spineLp.setMarginStart(Ui.dp(this, 5));
+        coverFrame.addView(spine, spineLp);
+        TextView mark = Ui.text(this, displayFormat(book.format), 9, Ui.BOOKCLOTH_INK_SUB);
+        mark.setGravity(Gravity.CENTER);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        android.widget.FrameLayout.LayoutParams markParams =
+                new android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        markParams.setMargins(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 8), 0);
         coverFrame.addView(mark, markParams);
+        TextView jacketTitle = Ui.text(this, book.title, 13, Ui.BOOKCLOTH_INK);
+        jacketTitle.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL));
+        jacketTitle.setGravity(Gravity.CENTER);
+        jacketTitle.setMaxLines(3);
+        jacketTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        jacketTitle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        android.widget.FrameLayout.LayoutParams titleParams =
+                new android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        titleParams.setMargins(Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 10));
+        coverFrame.addView(jacketTitle, titleParams);
         BookMetadataStore.Card metadata = cardMetadata.get(book.id);
         boolean hasCover = metadata != null && !metadata.coverName.isEmpty();
-        if (hasCover && coverDecodesThisPage < 4) {
+        if (hasCover && coverDecodesThisPage < ITEMS_PER_PAGE) {
             coverDecodesThisPage++;
             final String coverName = metadata.coverName;
             android.widget.ImageView image = new android.widget.ImageView(this);
-            image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            image.setContentDescription(book.title + " 封面");
+            image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            image.setVisibility(View.INVISIBLE);
             coverFrame.addView(image, new android.widget.FrameLayout.LayoutParams(-1, -1));
             long request = libraryRequest;
             worker.execute(() -> {
                 try {
+                    if (request != libraryRequest || isDestroyed()) return;
                     android.graphics.Bitmap bitmap = CoverCache.preview(this, coverName, 420);
                     runOnUiThread(() -> {
-                        if (!isDestroyed() && request == libraryRequest && bitmap != null) image.setImageBitmap(bitmap);
+                        if (!isDestroyed() && request == libraryRequest && image.isAttachedToWindow() && bitmap != null) {
+                            image.setImageBitmap(bitmap);
+                            image.setVisibility(View.VISIBLE);
+                        }
                     });
-                } catch (Exception ignored) { }
+                } catch (Exception failure) { Log.w("OpenLeaf", "Unable to load shelf cover", failure); }
             });
         }
-        boolean wall = hideBookTitles && !organizing && gridMode; // 封面墙：只留封面，不改变长按/点击/批量选择语义
         coverFrame.setContentDescription("打开 " + book.title);
-        tile.addView(coverFrame, new LinearLayout.LayoutParams(-1, Ui.dp(this, wall ? 208 : 150)));
+        tile.addView(coverFrame, new LinearLayout.LayoutParams(-1, -2));
         coverFrame.setOnClickListener(v -> { if (organizing) toggleBook(book.id); else open(book); });
+        coverFrame.setLongClickable(true);
+        coverFrame.setOnLongClickListener(v -> { if (organizing) toggleBook(book.id); else startShelfDrag(v, book); return true; });
+        bindShelfDrop(coverFrame, book, null);
         if (!wall) {
-            Ui.gap(tile, 6);
+            Ui.gap(tile, 4);
             TextView title = Ui.text(this, book.title, 14, Ui.color(this, UiTokens.Role.PRIMARY));
             title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
             title.setSingleLine();
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             tile.addView(title);
+
+            SharedPreferences reading = getSharedPreferences("reader", 0);
+            int progress = bookProgressPercent(reading, book);
+            String status = progress > 0 ? "已读 " + progress + "%" : "未读";
+            LinearLayout statusRow = Ui.row(this);
+            statusRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView progressLabel = Ui.micro(this, status);
+            progressLabel.setSingleLine();
+            progressLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            statusRow.addView(progressLabel, Ui.weight());
+            if (!organizing) {
+                statusRow.addView(shelfBookMenu(book), new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+            }
+            tile.addView(statusRow, new LinearLayout.LayoutParams(-1, -2));
+
             if (metadata != null && !metadata.author.isEmpty()) {
                 TextView author = Ui.text(this, metadata.author, 11, Ui.color(this, UiTokens.Role.SECONDARY));
                 author.setSingleLine();
                 author.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 tile.addView(author);
             }
-            SharedPreferences reading = getSharedPreferences("reader", 0);
-            int progress = reading.getInt("progress_" + book.id, 0);
-            if (book.format.equals("pdf")) {
-                int count = reading.getInt("pdf_count_" + book.id, 0);
-                progress = count > 0 ? Math.round(100f * (reading.getInt("pdf_page_" + book.id, 0) + 1) / count) : 0;
-            }
-            tile.addView(Ui.micro(this, progress > 0 ? "已读 " + progress + "%"
-                    : book.format.toUpperCase(Locale.ROOT) + " · 未读"));
             int pending = ChapterUpdateChecker.pendingCount(this, book.id);
             if (pending > 0) tile.addView(Ui.text(this, "● 有 " + pending + " 章更新", 11, Ui.color(this, UiTokens.Role.ACCENT)));
             addTagPills(tile, tags, Ui.color(this, UiTokens.Role.SECONDARY), 11);
@@ -1554,26 +2488,154 @@ public final class MainActivity extends Activity {
         }
         tile.setContentDescription("打开 " + book.title);
         tile.setOnClickListener(v -> { if (organizing) toggleBook(book.id); else open(book); });
-        tile.setOnLongClickListener(v -> { showBookMenu(book); return true; });
+        tile.setLongClickable(true);
+        tile.setOnLongClickListener(v -> { if (organizing) toggleBook(book.id); else showBookMenu(book); return true; });
+        if (wall) tile.addView(shelfBookMenu(book), new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
     }
 
-    /** 书卡长按菜单：在线书多一项「检查更新」，兑现书源页那句「可在书架中检查更新」。 */
+    private TextView shelfBookMenu(BookStore.Book book) {
+        TextView more = Ui.text(this, "⋯", 20, Ui.color(this, UiTokens.Role.SECONDARY));
+        more.setGravity(Gravity.CENTER);
+        more.setContentDescription("管理书籍 " + book.title);
+        more.setFocusable(true);
+        more.setOnClickListener(v -> showBookMenu(book));
+        return more;
+    }
+
+    private void startShelfDrag(View view, BookStore.Book book) {
+        if (shelfDropRunning) return;
+        view.startDragAndDrop(android.content.ClipData.newPlainText("OpenLeaf book", book.id),
+                new View.DragShadowBuilder(view), new ShelfDrag(book), 0);
+    }
+
+    private void bindShelfDrop(View view, BookStore.Book target, BookStore.Folder folder) {
+        view.setOnDragListener((v, event) -> {
+            if (!(event.getLocalState() instanceof ShelfDrag) || organizing) return false;
+            ShelfDrag drag = (ShelfDrag) event.getLocalState();
+            if (target != null && target.id.equals(drag.book.id)) return false;
+            switch (event.getAction()) {
+                case DragEvent.ACTION_DRAG_STARTED: return !shelfDropRunning;
+                case DragEvent.ACTION_DRAG_ENTERED: v.setAlpha(.65f); return true;
+                case DragEvent.ACTION_DRAG_EXITED:
+                case DragEvent.ACTION_DRAG_ENDED: v.setAlpha(1f); return true;
+                case DragEvent.ACTION_DROP:
+                    v.setAlpha(1f);
+                    if (shelfDropRunning) return false;
+                    if (target != null) promptShelfGroup(drag.book, target);
+                    else addShelfGroupBook(drag.book, folder);
+                    return true;
+                default: return true;
+            }
+        });
+    }
+
+    private void promptShelfGroup(BookStore.Book first, BookStore.Book second) {
+        final String parent = currentArchiveFolder();
+        EditText name = new EditText(this);
+        name.setSingleLine(true); name.setHint("分组名称"); name.setText("新分组"); name.selectAll();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("创建书籍分组")
+                .setMessage("将两本书加入新分组，保留已有分组。")
+                .setView(name).setNegativeButton("取消", null).setPositiveButton("创建", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (shelfDropRunning) return;
+            shelfDropRunning = true;
+            dialog.setCancelable(false);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            String label = name.getText().toString();
+            worker.execute(() -> {
+                try {
+                    String id = store.groupBooks(parent, label, java.util.Arrays.asList(first.id, second.id));
+                    runOnUiThread(() -> {
+                        shelfDropRunning = false;
+                        if (isDestroyed()) return;
+                        dialog.dismiss(); renderShelf(shelfList, false);
+                        Toast.makeText(this, "已创建分组，可在文件夹中查看", Toast.LENGTH_LONG).show();
+                    });
+                } catch (Exception failure) {
+                    Log.w("OpenLeaf", "Unable to create shelf group", failure);
+                    runOnUiThread(() -> {
+                        shelfDropRunning = false;
+                        if (isDestroyed() || !dialog.isShowing()) return;
+                        name.setError(exceptionMessage(failure));
+                        dialog.setCancelable(true);
+                        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    });
+                }
+            });
+        }));
+        dialog.show();
+    }
+
+    private void addShelfGroupBook(BookStore.Book book, BookStore.Folder folder) {
+        shelfDropRunning = true;
+        worker.execute(() -> {
+            String result;
+            try {
+                store.organizeBooks(Collections.singletonList(book.id), folder.id, null, false);
+                result = "已加入分组，原有归属保持不变";
+            } catch (Exception failure) {
+                Log.w("OpenLeaf", "Unable to add book to shelf group", failure);
+                result = "加入失败：" + exceptionMessage(failure);
+            }
+            final String message = result;
+            runOnUiThread(() -> {
+                shelfDropRunning = false;
+                if (isDestroyed()) return;
+                renderShelf(shelfList, false);
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    /** 书卡长按菜单：支持直接进入编辑书籍详情，在线书多一项「检查更新」。 */
     private void showBookMenu(BookStore.Book book){
         boolean online = new OnlineBookStore(this).findByBookId(book.id) != null;
         List<String> items = new ArrayList<>();
+        items.add("编辑书籍详情");
         items.add("阅读");
-        items.add("详情与书评");
+        items.add("加入分组");
+        items.add("与其它书建组");
         if (online) items.add("检查更新");
         items.add("删除");
         new AlertDialog.Builder(this).setTitle(book.title)
                 .setItems(items.toArray(new String[0]), (dialog, which) -> {
                     String action = items.get(which);
-                    if ("阅读".equals(action)) open(book);
-                    else if ("详情与书评".equals(action))
+                    if ("编辑书籍详情".equals(action))
                         startActivity(new Intent(this, BookDetailActivity.class).putExtra("bookId", book.id));
+                    else if ("阅读".equals(action)) open(book);
+                    else if ("加入分组".equals(action)) {
+                        startActivityForResult(new Intent(this, OrganizeBooksActivity.class)
+                                .putExtra("action", "add")
+                                .putStringArrayListExtra("bookIds", new ArrayList<>(Collections.singletonList(book.id))), REQUEST_ORGANIZE);
+                    }
+                    else if ("与其它书建组".equals(action)) pickGroupPartner(book);
                     else if ("检查更新".equals(action)) checkBookUpdates(book);
                     else openDelete(book);
                 }).show();
+    }
+
+    /**
+     * 拖拽成组的显式入口（无障碍/键盘替代）：拖书 A 到书 B 会建组，
+     * 但拖拽是纯指针操作，读屏与键盘用户无法使用。这里选第二本书后
+     * 复用 {@link #promptShelfGroup(BookStore.Book, BookStore.Book)}，
+     * 保证菜单路径与拖拽路径产生完全相同的结果。
+     */
+    private void pickGroupPartner(BookStore.Book first) {
+        List<BookStore.Book> others = new ArrayList<>();
+        for (BookStore.Book b : visibleBooks) if (!b.id.equals(first.id)) others.add(b);
+        if (others.isEmpty()) {
+            Toast.makeText(this, "当前列表没有其它书可选", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] names = new String[others.size()];
+        for (int i = 0; i < others.size(); i++) names[i] = others.get(i).title;
+        new AlertDialog.Builder(this)
+                .setTitle("与哪本书建组：" + first.title)
+                .setMessage("将这两本书加入新分组，保留已有分组。")
+                .setItems(names, (d, which) -> promptShelfGroup(first, others.get(which)))
+                .setNegativeButton("取消", null).show();
     }
 
     /** 真抓一次远端目录，发现新章就给角标并提供「重新解析」。 */
@@ -1635,6 +2697,7 @@ public final class MainActivity extends Activity {
     // ---------- 拖拽批量导入（缺口 3 / Q4）----------
 
     private boolean onDrag(View view, DragEvent event) {
+        if (event.getLocalState() instanceof ShelfDrag) return false;
         switch (event.getAction()) {
             case DragEvent.ACTION_DRAG_STARTED:
                 return true; // 不依赖文件管理器是否填 ClipDescription
@@ -1818,21 +2881,15 @@ public final class MainActivity extends Activity {
         String[] failures = result.getStringArray("failures");
         ArrayList<String> comicStrings = result.getStringArrayList("comics");
 
-        StringBuilder message = new StringBuilder();
-        if (paused) message.append("导入已暂停：新增 ").append(added).append(" 本 · 重复 ")
+        StringBuilder conclusion = new StringBuilder();
+        if (paused) conclusion.append("导入已暂停：新增 ").append(added).append(" 本 · 重复 ")
                 .append(duplicates).append(" 本，可在任务中心查看失败明细");
-        else message.append("导入完成：新增 ").append(added).append(" 本 · 重复 ")
+        else conclusion.append("导入完成：新增 ").append(added).append(" 本 · 重复 ")
                 .append(duplicates).append(" 本 · 失败 ").append(failed).append(" 项");
-        if (comicStrings != null && !comicStrings.isEmpty()) message.append("\n")
+        if (comicStrings != null && !comicStrings.isEmpty()) conclusion.append("\n")
                 .append(comicStrings.size()).append(" 个漫画文件未入库，可在下方逐个打开");
-        LinearLayout content = Ui.column(this);
-        Ui.pad(content, 20);
-        content.addView(Ui.text(this, message.toString(), 14, Ui.INK));
-        if (failures != null && failures.length > 0) {
-            TextView detail = Ui.text(this, "失败明细：\n" + String.join("\n", failures), 12, Ui.MUTED);
-            detail.setTextIsSelectable(true); // 可复制
-            content.addView(detail);
-        }
+
+        List<View> comicEntries = new ArrayList<>();
         if (comicStrings != null) for (final String uriString : comicStrings) {
             final Uri comicUri = Uri.parse(uriString);
             String name = displayNameOf(comicUri);
@@ -1840,10 +2897,72 @@ public final class MainActivity extends Activity {
                     new Intent(this, ComicActivity.class).setData(comicUri)
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
             open.setContentDescription("用漫画阅读器打开 " + name);
-            content.addView(open);
+            comicEntries.add(open);
         }
-        new AlertDialog.Builder(this).setTitle("拖拽导入结果").setView(content)
-                .setPositiveButton("知道了", null).show();
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("拖拽导入结果").create();
+        dialog.setView(importResultCard(conclusion.toString(), added, duplicates, failed,
+                failures == null || failures.length == 0 ? null : String.join("\n", failures),
+                "知道了", () -> dialog.dismiss(), comicEntries));
+        dialog.show();
+    }
+
+    /**
+     * Readest 风格导入结果卡：顶部一句结论，中部「新增 / 重复 / 失败」三个强调色数值块，
+     * 失败时给可滚动、可选中复制的明细，底部一个主色按钮。文案与计数口径由调用方原样传入。
+     */
+    private LinearLayout importResultCard(String conclusion, int added, int duplicates, int failed,
+                                           String failureDetail, String buttonLabel, Runnable onButton,
+                                           List<View> beforeButton) {
+        LinearLayout card = Ui.column(this);
+        Ui.pad(card, 20);
+        card.addView(Ui.text(this, conclusion, 15, Ui.color(this, UiTokens.Role.PRIMARY)));
+        Ui.gap(card, 14);
+        card.addView(importStatRow(added, duplicates, failed));
+        if (failureDetail != null && !failureDetail.isEmpty()) {
+            Ui.gap(card, 14);
+            card.addView(Ui.text(this, "失败明细：", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+            Ui.gap(card, 4);
+            TextView detail = Ui.text(this, failureDetail, 12, Ui.color(this, UiTokens.Role.PRIMARY));
+            detail.setTextIsSelectable(true); // 可复制
+            ScrollView detailScroll = new ScrollView(this);
+            detailScroll.addView(detail);
+            card.addView(detailScroll, new LinearLayout.LayoutParams(-1, Ui.dp(this, 180)));
+        }
+        if (beforeButton != null) for (View entry : beforeButton) {
+            Ui.gap(card, 10);
+            card.addView(entry);
+        }
+        Ui.gap(card, 16);
+        card.addView(Ui.primaryToken(this, buttonLabel, onButton, buttonLabel),
+                new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
+        return card;
+    }
+
+    /** 「新增 / 重复 / 失败」三个等宽数值块：数值用强调角色色，标签保持 SECONDARY。 */
+    private LinearLayout importStatRow(int added, int duplicates, int failed) {
+        LinearLayout row = Ui.row(this);
+        row.addView(importStatBlock("新增", added, UiTokens.Role.ACCENT), Ui.weight());
+        Ui.hgap(row, 8);
+        row.addView(importStatBlock("重复", duplicates, UiTokens.Role.SECONDARY), Ui.weight());
+        Ui.hgap(row, 8);
+        row.addView(importStatBlock("失败", failed, UiTokens.Role.DANGER), Ui.weight());
+        return row;
+    }
+
+    private LinearLayout importStatBlock(String label, int value, UiTokens.Role role) {
+        LinearLayout block = Ui.column(this);
+        block.setGravity(Gravity.CENTER);
+        block.setBackground(Ui.shape(Ui.color(this, UiTokens.Role.SOFT),
+                UiTokens.radiusDp(UiTokens.Radius.SEGMENT_ITEM), this));
+        block.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10));
+        TextView number = Ui.text(this, String.valueOf(value), 20, Ui.color(this, role));
+        number.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        number.setGravity(Gravity.CENTER);
+        block.addView(number);
+        TextView caption = Ui.text(this, label, 11, Ui.color(this, UiTokens.Role.SECONDARY));
+        caption.setGravity(Gravity.CENTER);
+        block.addView(caption);
+        return block;
     }
 
     private String displayNameOf(Uri uri) {
@@ -1870,25 +2989,43 @@ public final class MainActivity extends Activity {
         } catch (Exception invalid) { return false; }
     }
 
-    private void pickFiles() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        intent.setType("*/*");
-        // .olbook may be reported as generic binary or ZIP by document providers.
-        // The importer validates the filename/format independently.
-        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        try { startActivityForResult(intent, 10); }
-        catch (ActivityNotFoundException e) { error("无法打开文件选择器", e); }
-    }
-
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_RECOVERY_FILE) {
+            String target = recoveryTarget;
+            recoveryTarget = null;
+            if (result != RESULT_OK || target == null || data == null || data.getData() == null) return;
+            Uri selected = data.getData();
+            Uri expected = Uri.parse(target);
+            if (android.provider.DocumentsContract.isTreeUri(expected)) {
+                expected = android.provider.DocumentsContract.buildTreeDocumentUri(expected.getAuthority(),
+                        android.provider.DocumentsContract.getTreeDocumentId(expected));
+            }
+            if (!expected.equals(selected)) {
+                Toast.makeText(this, "所选文件或目录与保存目标不一致，已保留恢复记录", Toast.LENGTH_LONG).show();
+                return;
+            }
+            try { getContentResolver().takePersistableUriPermission(selected, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (SecurityException | IllegalArgumentException temporary) {
+                // The temporary read grant can still support this recovery attempt.
+            }
+            recoverPendingWrites(target, true);
+            return;
+        }
+        if (request == REQUEST_CURRENT_FOLDER_ACTION) {
+            if (result == RESULT_OK) parentFolder();
+            return;
+        }
         if(request==REQUEST_ORGANIZE){
             if(result==RESULT_OK){selectedBookIds.clear();bookPage=0;show();}
             return;
         }
-        if (request != 10 || result != RESULT_OK || data == null) return;
+        if (request != REQUEST_LOCAL_IMPORT) return;
+        if (result == FolderImportActivity.RESULT_OTHER_SOURCES) {
+            showExtensionSourceBoundary();
+            return;
+        }
+        if (result != RESULT_OK || data == null) return;
         List<Uri> uris = new ArrayList<>();
         if (data.getClipData() != null) {
             for (int i = 0; i < Math.min(20, data.getClipData().getItemCount()); i++)
@@ -1929,9 +3066,10 @@ public final class MainActivity extends Activity {
             show();
             String summary = (task.stopping ? "已停止 · " : "") + "已添加 " + task.added + " 本，跳过重复 "
                     + task.duplicates + " 本，失败 " + task.failed + " 本";
-            new AlertDialog.Builder(this).setTitle("导入结果")
-                    .setMessage(summary + (task.errors.isEmpty() ? "" : "\n\n" + task.errors))
-                    .setPositiveButton("知道了", null).show();
+            final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("导入结果").create();
+            dialog.setView(importResultCard(summary, task.added, task.duplicates, task.failed,
+                    task.errors.isEmpty() ? null : task.errors, "知道了", () -> dialog.dismiss(), null));
+            dialog.show();
             return;
         }
         if (importDialog == null) {
@@ -1975,33 +3113,45 @@ public final class MainActivity extends Activity {
         titleRow.setGravity(Gravity.BOTTOM);
         titleRow.addView(Ui.hero(this, "媒体"), Ui.weight());
         body.addView(titleRow);
-        body.addView(Ui.subtitle(this, "声音、漫画与来源，都在这里。"));
+        body.addView(Ui.subtitle(this, "本机音视频、离线播放与系统朗读"));
         Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
 
-        // 本地内容入口为主：每个入口都打开真实的内置能力，不做来源聚合假象。
-        body.addView(Ui.sectionTitle(this, "本地内容"));
+        // 本地内容入口为主：按「听、看、管」操作逻辑分组，视频/音乐/漫画/文件各有清晰入口。
+        body.addView(Ui.sectionTitle(this, "本地音视频与漫画"));
         Ui.gap(body, 8);
         LinearLayout localCard = Ui.groupCard(this);
-        localCard.addView(Ui.groupRow(this, "♫", "听书", "当前章节或选中文字，交给系统朗读", () -> startActivity(new Intent(this, TtsActivity.class)), "打开听书"));
+        localCard.addView(Ui.groupRow(this, "♪", "本地音乐库", "目录批量扫描、歌手/专辑/文件夹分组、元数据与歌词", () -> startActivity(new Intent(this, LocalMusicLibraryActivity.class)), "打开本地音乐库"));
         localCard.addView(Ui.rule(this));
-        localCard.addView(Ui.groupRow(this, "▶", "音频", "本地音频播放与播放列表", () -> startActivity(new Intent(this, AudioPlayerActivity.class)), "打开音频播放器"));
+        localCard.addView(Ui.groupRow(this, "▶", "音频播放器", "当前播放队列、5段均衡器 / 响度 / 混响 DSP 与歌词跳转", () -> startActivity(new Intent(this, AudioPlayerActivity.class)), "打开音频播放器"));
         localCard.addView(Ui.rule(this));
-        localCard.addView(Ui.groupRow(this, "▣", "漫画", "CBZ / CBR 与图片目录", () -> startActivity(new Intent(this, ComicActivity.class)), "打开漫画阅读器"));
+        localCard.addView(Ui.groupRow(this, "▷", "播放本机视频", "选择设备文件，保留视频续播、比例与音轨工具", () -> startActivity(MediaSourceActivity.localVideoIntent(this)), "打开本地视频"));
         localCard.addView(Ui.rule(this));
-        localCard.addView(Ui.groupRow(this, "⇧", "本地文件", "从系统文件选择器导入", () -> startActivity(new Intent(this, LocalFilesActivity.class)), "浏览本地文件"));
+        localCard.addView(Ui.groupRow(this, "⇩", "已下载视频", "从本机下载记录中打开，无需配置在线来源", () -> startActivity(MediaSourceActivity.downloadedVideosIntent(this)), "查看已下载视频"));
+        localCard.addView(Ui.rule(this));
+        localCard.addView(Ui.groupRow(this, "▣", "临时打开本地漫画", "选择 CBZ、CBR 或图片目录；已入库漫画在书库管理", () -> startActivity(new Intent(this, ComicActivity.class)), "打开漫画阅读器"));
+        localCard.addView(Ui.rule(this));
+        localCard.addView(Ui.groupRow(this, "⇧", "本地文件管理", "按名称/大小/类型排序浏览，一键导入书库或打开编辑", () -> startActivity(new Intent(this, LocalFilesActivity.class)), "浏览本地文件"));
         body.addView(localCard);
         Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
+        body.addView(Ui.sectionTitle(this, "听书与朗读"));
+        Ui.gap(body, 8);
+        LinearLayout listeningCard = Ui.groupCard(this);
+        listeningCard.addView(Ui.groupRow(this, "♫", "听书（TTS 朗读）", "系统语音朗读文本与定时关闭，与音乐播放器独立运行", () -> startActivity(new Intent(this, TtsActivity.class)), "打开听书"));
+        body.addView(listeningCard);
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
 
-        // 来源为次：只列真实存在的来源入口与边界。
-        body.addView(Ui.sectionTitle(this, "内容来源"));
+        // 在线聚合入口收敛至「探索」页，避免与媒体页重复；保留一键跳转。
+        body.addView(Ui.sectionTitle(this, "在线内容与网页"));
         Ui.gap(body, 8);
         LinearLayout sourceCard = Ui.groupCard(this);
-        sourceCard.addView(Ui.groupRow(this, "⌘", "OPDS 目录 / 漫画源 / 音乐源", "导入 JSON 源，仅静态 HTTPS", () -> startActivity(new Intent(this, CatalogActivity.class)), "浏览 OPDS 目录与媒体源"));
-        sourceCard.addView(Ui.rule(this));
-        sourceCard.addView(Ui.groupRow(this, "≡", "Legado 书源", "导入书源，只在打开时联网", () -> startActivity(new Intent(this, LegadoActivity.class)), "在线搜书"));
+        sourceCard.addView(Ui.groupRow(this, "✦", "前往「探索」查找在线资源", "书源 / 漫画 / 影视 / 音乐 / OPDS 聚合搜索与分类入口", () -> selectDestination(NavDestination.EXPLORE), "前往探索页"));
         body.addView(sourceCard);
         Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
 
+    }
+
+    private void renderWebTools(LinearLayout body) {
+        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
         body.addView(Ui.sectionTitle(this, "网页"));
         Ui.gap(body, 8);
         body.addView(Ui.subtitle(this, "输入 HTTPS 网址阅读静态网页。首版关闭 JavaScript，部分动态网站和登录页面无法使用。"));
@@ -2068,6 +3218,8 @@ public final class MainActivity extends Activity {
         startActivity(new Intent(this, WebActivity.class).putExtra("url", value));
     }
 
+    private String preferenceQuery = "";
+
     private void about() {
         LinearLayout body = content();
         LinearLayout titleRow = Ui.row(this);
@@ -2077,42 +3229,75 @@ public final class MainActivity extends Activity {
         body.addView(Ui.subtitle(this, "阅读、文件与自己的偏好。"));
         Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
 
-        // 阅读与记录：旧「想法」「记录」外开入口迁入，原内容与编辑态不变。
-        body.addView(Ui.sectionTitle(this, "阅读与记录"));
-        Ui.gap(body, 8);
-        LinearLayout readCard = Ui.groupCard(this);
-        readCard.addView(Ui.groupRow(this, "✎", "想法", "摘录与随记", () -> startActivity(new Intent(this, IdeasActivity.class)), "打开想法（阅读与记录）"));
-        readCard.addView(Ui.rule(this));
-        readCard.addView(Ui.groupRow(this, "▤", "阅读记录", "时长与趋势", () -> startActivity(new Intent(this, StatsActivity.class)), "查看阅读记录（阅读与记录）"));
-        body.addView(readCard);
+        LinearLayout searchBar = Ui.row(this);
+        searchBar.setGravity(Gravity.CENTER_VERTICAL);
+        searchBar.setBackground(Ui.pill(this, Ui.color(this, UiTokens.Role.SOFT)));
+        searchBar.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 4), 0);
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        search.setHint("搜索设置和工具");
+        search.setBackground(null);
+        search.setTextSize(15);
+        search.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
+        search.setHintTextColor(Ui.color(this, UiTokens.Role.SECONDARY));
+        search.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        search.setMinimumHeight(Ui.dp(this, 48));
+        searchBar.addView(search, Ui.weight());
+        Button clear = Ui.linkButton(this, "×", () -> search.setText(""), "清空设置搜索");
+        clear.setVisibility(View.INVISIBLE);
+        searchBar.addView(clear);
+        body.addView(searchBar);
         Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
 
-        // 文件与任务：备份恢复与任务中心按任务归位。
-        body.addView(Ui.sectionTitle(this, "文件与任务"));
-        Ui.gap(body, 8);
-        LinearLayout fileCard = Ui.groupCard(this);
-        fileCard.addView(Ui.groupRow(this, "⇩", "书库备份与恢复", "带校验的 .zip 备份", () -> startActivity(new Intent(this, BackupActivity.class)), "备份与恢复书库"));
-        fileCard.addView(Ui.rule(this));
-        fileCard.addView(Ui.groupRow(this, "↻", "任务中心", "导入与下载任务", () -> startActivity(new Intent(this, JobsActivity.class)), "查看导入与下载任务"));
-        body.addView(fileCard);
-        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XL));
+        LinearLayout groups = Ui.column(this);
+        body.addView(groups);
+        TextView noResults = Ui.subtitle(this, "没有找到匹配的设置或工具");
+        noResults.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        noResults.setVisibility(View.GONE);
+        body.addView(noResults);
+        LinearLayout appInfo = Ui.column(this);
+        body.addView(appInfo);
 
-        // 数据与设置：关于文本/版本/许可证留我的；旧「应用插件」转向「扩展」一级目的地。
-        body.addView(Ui.sectionTitle(this, "数据与设置"));
-        Ui.gap(body, 8);
-        LinearLayout settingsCard = Ui.groupCard(this);
-        // DIR-03：方向是真实用户偏好，入口落在「我的 → 数据与设置」，与 reader/theme 正交。
-        settingsCard.addView(Ui.groupRow(this, "◐", "外观与阅读偏好", "三个外观方向，与阅读主题无关", this::showDirectionSettings,
-                "选择外观方向：安静书房、效率工具或内容画廊；只改界面外观，不影响阅读主题"));
-        settingsCard.addView(Ui.rule(this));
-        settingsCard.addView(Ui.groupRow(this, "✧", "应用插件与扩展", "本地 JSON 插件", () -> { tab = NavDestination.EXTENSIONS.id(); show(); }, "打开扩展（原应用插件入口）"));
-        settingsCard.addView(Ui.rule(this));
-        settingsCard.addView(Ui.groupRow(this, "ℹ", "第三方许可与声明", "MIT License", this::showThirdPartyLicenses, "查看第三方许可与声明"));
-        body.addView(settingsCard);
-        Ui.gap(body, UiTokens.spacingDp(UiTokens.Spacing.XXL));
+        PreferenceRow[][] rows = {
+                {
+                        new PreferenceRow("✎", "想法与批注", "摘录、随记与 Markdown 导出", "笔记 标注 导出", () -> startActivity(new Intent(this, IdeasActivity.class))),
+                        new PreferenceRow("▤", "阅读统计与记录", "阅读时长、趋势与数据导出", "统计 导出 CSV Markdown", () -> startActivity(new Intent(this, StatsActivity.class)))
+                }, {
+                        new PreferenceRow("⇅", "整理书库", "批量分组、重命名与整理书籍", "书架 分组 整理", () -> startActivity(new Intent(this, OrganizeBooksActivity.class))),
+                        new PreferenceRow("⇧", "本地文件管理", "按名称/大小/类型浏览本机文件", "文件 导入 目录", () -> startActivity(new Intent(this, LocalFilesActivity.class))),
+                        new PreferenceRow("⇩", "书库备份与恢复", "整库打包备份与跨设备迁移", "数据 备份 迁移 ZIP", () -> startActivity(new Intent(this, BackupActivity.class))),
+                        new PreferenceRow("↻", "保存恢复", "重新授权并核对中断的文件保存", "授权 保存 文件", this::showPendingWrites),
+                        new PreferenceRow("↻", "任务中心", "导入、缓存与下载任务进度", "进度 重试 下载", () -> startActivity(new Intent(this, JobsActivity.class))),
+                        new PreferenceRow("🧹", "缓存占用与清理", "查看真实缓存并安全清理", "存储 空间 缓存 清理", this::showCacheCleanupDialog)
+                }, {
+                        new PreferenceRow("◐", "阅读设置", "亮度、主题与阅读偏好", "主题 亮度 字体 排版", () -> ReaderSettingsUi.showHome(this, this::showDirectionSettings)),
+                        new PreferenceRow("☷", "阅读与显示偏好", "主题外观 · 亮度 · 墨水屏 · 屏幕常亮", "墨水屏 外观 偏好 常亮 亮度", this::showDirectionSettings),
+                        new PreferenceRow("✧", "扩展与 AI", "本地扩展包、AI 翻译/导图与能力插槽", "导入 启用 AI 翻译 导图", () -> selectDestination(NavDestination.EXTENSIONS))
+                }
+        };
+        String[] headings = {"阅读与记录", "文件与任务", "数据与设置"};
+        search.setText(preferenceQuery);
+        String initialQuery = preferenceQuery.trim().toLowerCase(Locale.ROOT);
+        clear.setVisibility(preferenceQuery.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+        noResults.setVisibility(renderPreferenceGroups(groups, headings, rows, initialQuery) ? View.GONE : View.VISIBLE);
+        appInfo.setVisibility(initialQuery.isEmpty() ? View.VISIBLE : View.GONE);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                preferenceQuery = s.toString();
+                String query = preferenceQuery.trim().toLowerCase(Locale.ROOT);
+                clear.setVisibility(s.length() == 0 ? View.INVISIBLE : View.VISIBLE);
+                noResults.setVisibility(renderPreferenceGroups(groups, headings, rows, query) ? View.GONE : View.VISIBLE);
+                appInfo.setVisibility(query.isEmpty() ? View.VISIBLE : View.GONE);
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
 
-        // 关于文本（版本/许可证/边界）原样保留，仅把备份入口路径表述更新为「我的」。
-        body.addView(Ui.text(this, "OPEN SOURCE · OFFLINE FIRST", 11, Ui.color(this, UiTokens.Role.SECONDARY)));
+        // 关于信息显示在未筛选的「我的」页。
+        body = appInfo;
+        body.addView(Ui.text(this, "OFFLINE FIRST", 11, Ui.color(this, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 12);
         TextView brand = Ui.text(this, "青简 OpenLeaf", 30, Ui.color(this, UiTokens.Role.PRIMARY));
         brand.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL));
@@ -2141,42 +3326,193 @@ public final class MainActivity extends Activity {
                 + "\n书源规则变化时可一键重新解析目录（保留进度与已缓存章节）；下载支持可验证时的断点续传，标识不符则明确重下；任务中心可重试失败项。"
                 + "\n仅在主动打开网址或书源时联网。"
                 + "\n\n无障碍\n支持系统大字体；音量键翻页仅在阅读内容聚焦时生效，控件聚焦时交给系统。"
-                + "\n\n开源许可\nMIT License。完整源代码、构建方式与已知限制见项目 README。", 15, Ui.color(this, UiTokens.Role.SECONDARY)));
+                + "\n\n项目文档\n构建方式与已知限制见项目 README。", 15, Ui.color(this, UiTokens.Role.SECONDARY)));
+    }
+
+    private static final class PreferenceRow {
+        final String icon, title, detail, keywords;
+        final Runnable action;
+
+        PreferenceRow(String icon, String title, String detail, String keywords, Runnable action) {
+            this.icon = icon;
+            this.title = title;
+            this.detail = detail;
+            this.keywords = keywords;
+            this.action = action;
+        }
+    }
+
+    private boolean renderPreferenceGroups(LinearLayout target, String[] headings, PreferenceRow[][] groups, String query) {
+        target.removeAllViews();
+        for (int i = 0; i < groups.length; i++) {
+            LinearLayout card = null;
+            for (PreferenceRow row : groups[i]) {
+                String index = (headings[i] + " " + row.title + " " + row.detail + " " + row.keywords).toLowerCase(Locale.ROOT);
+                if (!index.contains(query)) continue;
+                if (card == null) {
+                    target.addView(Ui.sectionTitle(this, headings[i]));
+                    Ui.gap(target, 8);
+                    card = Ui.groupCard(this);
+                    target.addView(card);
+                } else {
+                    card.addView(Ui.rule(this));
+                }
+                card.addView(Ui.groupRow(this, row.icon, row.title, row.detail, row.action, row.title));
+            }
+            if (card != null) Ui.gap(target, UiTokens.spacingDp(UiTokens.Spacing.XL));
+        }
+        return target.getChildCount() > 0;
     }
 
     /**
      * v4 P1-A / DIR-03：外观方向三选一。只写 openleaf_ui/direction 并重建 chrome；
-     * 阅读主题（reader/theme）、阅读位置、书库搜索/筛选/选中、插件启停都不触碰。
+     * 阅读主题（reader/theme）、阅读位置、书库搜索/筛选/选中、扩展包启停都不触碰。
      */
+    private void showCacheCleanupDialog() {
+        File cacheDir = getCacheDir();
+        worker.execute(() -> {
+            long[] breakdown = measureCacheBreakdown(cacheDir);
+            long total = breakdown[0] + breakdown[1] + breakdown[2];
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                String msg = total <= 0
+                        ? "当前暂无可清理缓存。\n（仅统计应用临时缓存目录，不影响本地书籍原件、阅读进度与数据库。）"
+                        : "当前缓存总计：" + formatCacheBytes(total)
+                                + "\n• 漫画解压缓存：" + formatCacheBytes(breakdown[0])
+                                + "\n• 封面与缩略缓存：" + formatCacheBytes(breakdown[1])
+                                + "\n• 其他临时缓存：" + formatCacheBytes(breakdown[2])
+                                + "\n\n清理仅删除临时缓存，不影响本地书籍原件、书架记录、标注与进度。";
+                AlertDialog.Builder b = new AlertDialog.Builder(this)
+                        .setTitle("缓存占用与清理")
+                        .setMessage(msg)
+                        .setNegativeButton("关闭", null);
+                if (total > 0) {
+                    b.setPositiveButton("清理缓存", (d, w) -> worker.execute(() -> {
+                        long freed = clearCacheChildren(cacheDir);
+                        runOnUiThread(() -> {
+                            if (!isDestroyed()) {
+                                android.widget.Toast.makeText(this,
+                                        "已清理 " + formatCacheBytes(freed) + " 缓存",
+                                        android.widget.Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    }));
+                }
+                b.show();
+            });
+        });
+    }
+
+    private static long[] measureCacheBreakdown(File cacheDir) {
+        long[] res = new long[3];
+        if (cacheDir == null || !cacheDir.isDirectory()) return res;
+        File[] children = cacheDir.listFiles();
+        if (children == null) return res;
+        for (File f : children) {
+            long bytes = dirBytes(f);
+            String n = f.getName().toLowerCase(Locale.ROOT);
+            if (n.startsWith("comic")) res[0] += bytes;
+            else if (n.contains("cover") || n.contains("thumb")) res[1] += bytes;
+            else res[2] += bytes;
+        }
+        return res;
+    }
+
+    private static long dirBytes(File f) {
+        if (f == null || !f.exists()) return 0;
+        if (f.isFile()) return f.length();
+        long sum = 0;
+        File[] children = f.listFiles();
+        if (children != null) for (File c : children) sum += dirBytes(c);
+        return sum;
+    }
+
+    private static long clearCacheChildren(File cacheDir) {
+        if (cacheDir == null || !cacheDir.isDirectory()) return 0;
+        long freed = 0;
+        File[] children = cacheDir.listFiles();
+        if (children != null) {
+            for (File c : children) freed += deleteRecursively(c);
+        }
+        return freed;
+    }
+
+    private static long deleteRecursively(File f) {
+        if (f == null || !f.exists()) return 0;
+        long freed = 0;
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) for (File c : children) freed += deleteRecursively(c);
+        } else {
+            freed = f.length();
+        }
+        return f.delete() ? freed : 0;
+    }
+
+    private static String formatCacheBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0));
+    }
+
     private void showDirectionSettings() {
+        SharedPreferences readerPrefs = getSharedPreferences("reader", MODE_PRIVATE);
         LinearLayout list = Ui.column(this);
         Ui.pad(list, 16);
-        final int current = UiPrefs.direction(this);
         final AlertDialog[] dialog = new AlertDialog[1];
-        for (final Direction direction : Direction.values()) {
-            final boolean selected = current == direction.value();
-            Button option = Ui.button(this,
-                    (selected ? "● " : "○ ") + direction.label(),
-                    () -> {
-                        UiPrefs.setDirection(this, direction.value());
-                        if (dialog[0] != null) dialog[0].dismiss();
-                        // 只重建 chrome：tab/query/selection/滚动由 onSaveInstanceState 恢复；
-                        // 插件状态在 openleaf_plugins、阅读位置在各阅读器 prefs，均不受影响。
-                        recreate();
-                    },
-                    "外观方向：" + direction.label() + (selected ? "，当前选中" : "，点按切换"));
-            styleDirectionOption(option, selected);
-            list.addView(option, new LinearLayout.LayoutParams(-1, -2));
-            Ui.gap(list, 8);
-        }
+        Runnable rebuild = () -> {
+            if (dialog[0] != null) dialog[0].dismiss();
+            showDirectionSettings();
+        };
+        boolean eink = readerPrefs.getBoolean(org.openleaf.reader.core.EinkMode.KEY, false);
+        boolean eta = org.openleaf.reader.core.ReaderBehavior.enabled(
+                org.openleaf.reader.core.ReaderBehavior.Option.REMAINING_TIME, readerPrefs::getBoolean);
+        boolean awake = org.openleaf.reader.core.ReaderBehavior.enabled(
+                org.openleaf.reader.core.ReaderBehavior.Option.KEEP_AWAKE, readerPrefs::getBoolean);
+
+        Button einkBtn = Ui.button(this, (eink ? "● " : "○ ") + "墨水屏模式（全局黑白高对比 · 关闭动画）", () -> {
+            readerPrefs.edit().putBoolean(org.openleaf.reader.core.EinkMode.KEY, !eink).apply();
+            Toast.makeText(this, !eink ? "已开启全局墨水屏模式" : "已关闭全局墨水屏模式", Toast.LENGTH_SHORT).show();
+            rebuild.run();
+        });
+        styleDirectionOption(einkBtn, eink);
+        list.addView(einkBtn, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(list, 8);
+
+        Button etaBtn = Ui.button(this, (eta ? "● " : "○ ") + "阅读页脚显示剩余时间（TXT / MD / EPUB）", () -> {
+            readerPrefs.edit().putBoolean(org.openleaf.reader.core.ReaderBehavior.Option.REMAINING_TIME.key, !eta).apply();
+            Toast.makeText(this, !eta ? "已开启剩余阅读时间" : "已关闭剩余阅读时间", Toast.LENGTH_SHORT).show();
+            rebuild.run();
+        });
+        styleDirectionOption(etaBtn, eta);
+        list.addView(etaBtn, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(list, 8);
+
+        Button awakeBtn = Ui.button(this, (awake ? "● " : "○ ") + "阅读时保持屏幕常亮", () -> {
+            readerPrefs.edit().putBoolean(org.openleaf.reader.core.ReaderBehavior.Option.KEEP_AWAKE.key, !awake).apply();
+            Toast.makeText(this, !awake ? "已开启阅读常亮" : "已关闭阅读常亮", Toast.LENGTH_SHORT).show();
+            rebuild.run();
+        });
+        styleDirectionOption(awakeBtn, awake);
+        list.addView(awakeBtn, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(list, 8);
+
+        Button brightBtn = Ui.button(this, "☀ 阅读亮度设置（" + ReaderBrightness.summary(this) + "）", () -> {
+            if (dialog[0] != null) dialog[0].dismiss();
+            ReaderBrightness.showDialog(this);
+        });
+        styleDirectionOption(brightBtn, !ReaderBrightness.isFollowSystem(this));
+        list.addView(brightBtn, new LinearLayout.LayoutParams(-1, -2));
+        Ui.gap(list, 10);
+
         list.addView(Ui.text(this,
-                "方向只改变界面外观，不会切换阅读主题，也不会重置阅读位置、搜索词或插件状态。",
+                "以上偏好对 TXT / MD / EPUB / PDF / 漫画阅读器立即生效，不影响当前阅读进度。",
                 13, Ui.color(this, UiTokens.Role.SECONDARY)));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
-        dialog[0] = new AlertDialog.Builder(this).setTitle("外观与阅读偏好 · 方向")
-                .setView(scroll).setNegativeButton("取消", null).create();
-        PluginScreen.show(dialog[0]);
+        dialog[0] = new AlertDialog.Builder(this).setTitle("阅读与显示偏好")
+                .setView(scroll).setNegativeButton("关闭", null).create();
+        ExtensionPackScreen.show(dialog[0]);
     }
 
     /** 方向选项选中态全部取自方向令牌；文字标记 + 读屏说明保证不靠颜色 alone。 */
@@ -2193,29 +3529,6 @@ public final class MainActivity extends Activity {
             option.setTypeface(android.graphics.Typeface.create(
                     UiTokens.fontFamily(UiTokens.Typography.AUX), android.graphics.Typeface.BOLD));
         }
-    }
-
-    /** T03：关于页三方许可入口，复用已有 AlertDialog/ScrollView，不新增依赖。 */
-    private void showThirdPartyLicenses() {
-        LinearLayout box = Ui.column(this);
-        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16));
-        box.addView(Ui.text(this,
-                "自 0.14.0 起，应用打包以下第三方组件；其余字体、书籍、统计或广告 SDK 仍不打包。"
-                + "\n\nlibmobi（MOBI / PRC / AZW / AZW3 解析）"
-                + "\n许可证：LGPL-3.0-or-later；形态：上游 C 源码经 NDK 编成独立 so，动态链接加载。"
-                + "\n许可证原文与源码/重建/替换说明见 THIRD_PARTY_LICENSES/libmobi-LGPL-3.0.txt、"
-                + "THIRD_PARTY_LICENSES/libmobi-SOURCE-OFFER.md。"
-                + "\nDRM 边界：libmobi 的加密文档能力未被启用，加密文档在解析前被硬拒绝，绝不调用解密接口。"
-                + "\n\nAndroidX Media3（播放器内核 / UI / 媒体会话）"
-                + "\n许可证：Apache-2.0；版本：1.11.1；许可证原文见 THIRD_PARTY_LICENSES/media3-APACHE-2.0.txt。"
-                + "\n\n完整声明总览见项目根目录 THIRD_PARTY_NOTICES.md。"
-                + "\nOpenLeaf 原创代码仍为 MIT，与 LGPL 组件以动态链接 + 独立 so 方式隔离，MIT 主体不被传染；"
-                + "Apache-2.0 组件按 Apache-2.0 条款独立声明，不混入 MIT。",
-                14, Ui.MUTED));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(box);
-        new AlertDialog.Builder(this).setTitle("第三方许可与声明")
-                .setView(scroll).setPositiveButton("知道了", null).show();
     }
 
     private static String exceptionMessage(Exception e) {

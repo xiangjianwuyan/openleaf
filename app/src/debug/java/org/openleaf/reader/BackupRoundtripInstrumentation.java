@@ -118,6 +118,7 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
         stats.addMediaSeconds(ReadingLedger.Kind.COMIC, MEDIA_KEY, "备份漫画", 60, SEGMENT + 1);
 
         prepareSafReferencedBook();
+        preparePdfBookmark(store);
         prepareFolderFixture();
 
         // SAF 书与本地书放进同一个包：保留原 6 个 check 的目标书不变，同时让 SAF 书走真实导出路径。
@@ -173,6 +174,22 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
                 .insert("folders", null, folder) != -1, "文件夹夹具插入失败");
     }
 
+    private String sourcePdfId;
+
+    private void preparePdfBookmark(BookStore store) throws Exception {
+        File pdf = new File(source.getCacheDir(), "backup-bookmark.pdf");
+        java.nio.file.Files.write(pdf.toPath(), PdfInstrumentation.minimalPdf());
+        File pack = new File(source.getCacheDir(), "backup-bookmark.olbook");
+        try (FileOutputStream out = new FileOutputStream(pack)) {
+            TaggedBookPackage.write(out, pdf, "PDF 书签备份样书", "pdf", java.util.Collections.emptyList());
+        }
+        BookStore.ImportResult imported = store.importTagged(Uri.fromFile(pack), null);
+        require(imported != null && imported.book != null, "PDF 样书导入失败");
+        sourcePdfId = imported.book.id;
+        source.getSharedPreferences("reader", 0).edit()
+                .putString(PdfActivity.BOOKMARK_PREFIX + sourcePdfId, "[0]").apply();
+    }
+
     private void manifestShape() throws Exception {
         JSONObject manifest = new JSONObject(new String(readEntry(backup, "manifest.json"), StandardCharsets.UTF_8));
         eq(BackupManifest.SCHEMA_VERSION, manifest.optInt("schemaVersion"),
@@ -197,7 +214,11 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
     }
 
     private void libraryRoundtrip() throws Exception {
-        restoreIntoFreshTarget();
+        LibraryRestore.Preflight plan = restoreIntoFreshTarget();
+        String pdfTarget = plan.bookIdMap.get(sourcePdfId);
+        require(pdfTarget != null && !pdfTarget.equals(sourcePdfId), "PDF 书籍 ID 没有重映射");
+        require("[0]".equals(target.getSharedPreferences("reader", 0)
+                .getString(PdfActivity.BOOKMARK_PREFIX + pdfTarget, null)), "PDF 书签未随备份恢复");
         BookStore store = new BookStore(target);
         BookStore.Book restored = store.find(targetBookId);
         require(restored != null, "恢复后找不到书");

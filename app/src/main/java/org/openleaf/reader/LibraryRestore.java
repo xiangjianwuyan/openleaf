@@ -12,10 +12,14 @@ import org.openleaf.reader.core.ContentContracts;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -110,8 +114,15 @@ public final class LibraryRestore {
         }
 
         // 规划重映射：books.id 与 folders.id
-        Map<String, String> bookMap = planIdMap(buffers.get("data/books.json"), "books", "id");
-        Map<String, String> folderMap = planIdMap(buffers.get("data/folders.json"), "folders", "id");
+        Map<String, String> stableBookIds = new LinkedHashMap<>();
+        for (BackupManifest.Entry entry : entries) {
+            if (entry.kind == BackupManifest.EntryKind.FILE && entry.path.startsWith("files/")) {
+                String name = entry.path.substring("files/".length());
+                stableBookIds.put(stripExtension(name), recoverableBookId(name, entry.sha256));
+            }
+        }
+        Map<String, String> bookMap = planIdMap(buffers.get("data/books.json"), "books", "id", stableBookIds);
+        Map<String, String> folderMap = planIdMap(buffers.get("data/folders.json"), "folders", "id", java.util.Collections.emptyMap());
         return new Preflight(manifest, entries, bookMap, folderMap, issues, buffers);
     }
 
@@ -132,10 +143,56 @@ public final class LibraryRestore {
         }
     }
 
+    private static final Object TRACKED_RESTORE_LOCK = new Object();
+
+    private static File diagnosticsDirectory(Context context) {
+        return new File(context.getFilesDir(), "restore-pending-v1");
+    }
+
+    static int pendingBatchCount(Context context) throws IOException {
+        File directory = diagnosticsDirectory(context);
+        if (!directory.exists()) return 0;
+        String[] batches = directory.list((dir, name) -> name.matches("[0-9a-f]{64}"));
+        if (batches == null) throw new IOException("无法读取恢复批次记录");
+        return batches.length;
+    }
+
+    /** Record an attempt before touching books, SQLite or reader preferences. */
+    int commitTracked(Preflight plan) throws Exception {
+        if (!plan.ok()) throw new IOException("备份未通过校验");
+        // Bind all loaded entries, including legacy sidecars, without storing paths or titles.
+        java.security.MessageDigest batchDigest = java.security.MessageDigest.getInstance("SHA-256");
+        java.security.MessageDigest entryDigest = java.security.MessageDigest.getInstance("SHA-256");
+        for (String name : new java.util.TreeSet<>(plan.payloads.keySet())) {
+            batchDigest.update(entryDigest.digest(name.getBytes(StandardCharsets.UTF_8)));
+            batchDigest.update(entryDigest.digest(plan.payloads.get(name)));
+        }
+        String batch = ContentContracts.hashHex(batchDigest.digest());
+        synchronized (TRACKED_RESTORE_LOCK) {
+            Path checkpoint = diagnosticsDirectory(context).toPath().resolve(batch);
+            Files.createDirectories(checkpoint.getParent());
+            try (java.nio.channels.FileChannel record = java.nio.channels.FileChannel.open(checkpoint,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE)) {
+                record.force(true);
+            }
+            int restored = commit(plan);
+            // A failure or process exit leaves this record. A successful retry clears only its own batch.
+            try {
+                Files.delete(checkpoint);
+            } catch (IOException error) {
+                throw new IOException("数据已写入，但无法清除未完成批次记录。可重试同一份备份。", error);
+            }
+            return restored;
+        }
+    }
+
     /** 提交恢复：调用方须先 preflight 且 ok()==true。返回恢复的书籍数。 */
     public int commit(Preflight plan) throws Exception {
         SQLiteDatabase db = database.getWritableDatabase();
         int restoredBooks = 0;
+        List<Path> createdBooks = new ArrayList<>();
+        boolean commitRequested = false;
+        JSONArray readerPrefs = null;
         db.beginTransaction();
         try {
             // 1) 书文件落盘：把备份的 files/<sourceId> 写到新 UUID 文件，books.file 重映射
@@ -156,8 +213,13 @@ public final class LibraryRestore {
                 byte[] bytes = plan.payloads.get(e.path);
                 if (bytes == null) throw new IOException("书文件载荷缺失：" + e.path);
                 String fileName = targetBookId + extensionOf(archiveName);
-                File dest = new File(bookDir, fileName);
-                try (FileOutputStream out = new FileOutputStream(dest)) { out.write(bytes); }
+                if (fileName.isEmpty() || fileName.equals(".") || fileName.equals("..")
+                        || fileName.startsWith(RESTORE_PART_PREFIX)
+                        || fileName.indexOf('/') >= 0 || fileName.indexOf('\\') >= 0) {
+                    throw new IOException("备份中的书文件名无效");
+                }
+                Path dest = new File(bookDir, fileName).toPath();
+                writeOrReuseBook(dest, bytes, e.sha256, createdBooks);
                 newFileNames.put(sourceBookId, fileName);
             }
 
@@ -190,8 +252,8 @@ public final class LibraryRestore {
                 JSONObject section = new JSONObject(new String(payload, StandardCharsets.UTF_8));
                 JSONArray rows = section.optJSONArray("rows");
                 if (rows == null) continue;
-                // 阅读位置在 prefs 里而不是数据库表，单独按重映射后的书 id 写回
-                if ("reader_prefs".equals(table)) { restoreReaderPrefs(rows, plan); continue; }
+                // Validate the payload here, but defer preference writes until SQLite commits.
+                if ("reader_prefs".equals(table)) { readerPrefs = rows; continue; }
                 // folders.parent_id 自引用：父先子后，避免自引用外键失败
                 List<JSONObject> sequence = "folders".equals(table) ? orderByParent(rows) : null;
                 if (sequence != null) {
@@ -202,8 +264,24 @@ public final class LibraryRestore {
                 // 合并式恢复到「已读过同一本书」的设备上会让分列合计大于总时长。
                 // 先把备份覆盖到的 (book_id, day) 的本地会话清掉，两张表在同样这些日子上保持一致。
                 if ("reading_sessions".equals(table)) purgeOverlappingSessions(db, rows, plan, mediaIds);
+                // v0.75.0 — ephemeral audio/video shadows are device-owned:
+                // never restore them from a backup; they are rebuilt from the
+                // local music library and video download index on next sync.
+                if ("media_items".equals(table)) {
+                    int skipped = 0;
+                    for (int i = 0; i < rows.length(); i++) {
+                        if (org.openleaf.reader.core.MediaShadowPolicy.isEphemeralShadowPath(
+                                rows.getJSONObject(i).optString("path", ""))) skipped++;
+                    }
+                    if (skipped > 0) {
+                        plan.issues.add(new BackupManifest.Issue("data/media_items.json",
+                                "跳过 " + skipped + " 条设备本地音频/视频影子记录（恢复后自动重建）", false));
+                    }
+                }
                 for (int i = 0; i < rows.length(); i++) {
                     JSONObject row = rows.getJSONObject(i);
+                    if ("media_items".equals(table) && org.openleaf.reader.core.MediaShadowPolicy
+                            .isEphemeralShadowPath(row.optString("path", ""))) continue;
                     // 修复既有备份恢复 787：reading_time.book_id 有 REFERENCES books(id)，
                     // 旧备份可能残留"书已删但统计行仍在"的悬挂 FK。跳过这些行并给用户可见提示，
                     // 否则 FOREIGN KEY 约束让整次恢复回滚（v5/v6 均如此）。
@@ -218,13 +296,87 @@ public final class LibraryRestore {
                 }
             }
 
-            // 3) 进度锚点：按 bookIdMap 迁移 per-book 键
-            restoreProgress(plan.bookIdMap);
             db.setTransactionSuccessful();
+            commitRequested = true;
         } finally {
-            db.endTransaction();
+            try {
+                // No success was requested. Clean this attempt's files before another restore can reuse them.
+                if (!commitRequested) {
+                    for (Path created : createdBooks) {
+                        try { Files.deleteIfExists(created); }
+                        catch (IOException | SecurityException cleanupFailure) {
+                            android.util.Log.w("OpenLeafRestore", "Could not remove a file created by the failed restore", cleanupFailure);
+                        }
+                    }
+                }
+            } finally {
+                // If commit was requested but its outcome is unknown, leave its files intact.
+                db.endTransaction();
+            }
         }
+        // endTransaction must return successfully before publishing independent reader state.
+        // A process exit here can still defer preference restoration until a later retry.
+        if (readerPrefs != null) restoreReaderPrefs(readerPrefs, plan);
+        restoreProgress(plan.bookIdMap);
         return restoredBooks;
+    }
+
+    private void writeOrReuseBook(Path dest, byte[] bytes, String sha256, List<Path> created) throws IOException {
+        // Restores targeting this library are serialized by its SQLite write transaction.
+        Path pending = restorePartPath(dest);
+        if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
+            requireMatchingBook(dest, bytes.length, sha256);
+            discardRestorePart(pending);
+            return;
+        }
+        discardRestorePart(pending);
+        try {
+            try (java.nio.channels.FileChannel file = java.nio.channels.FileChannel.open(pending,
+                    StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                OutputStream out = java.nio.channels.Channels.newOutputStream(file);
+                int prefix = Math.min(bytes.length / 2, 65536);
+                if (prefix > 0) {
+                    out.write(bytes, 0, prefix);
+                    stage("正在写入恢复书籍文件");
+                }
+                out.write(bytes, prefix, bytes.length - prefix);
+                file.force(true);
+            }
+            // Same-directory rename is atomic. Check existing files while the library write transaction is held;
+            // never pass REPLACE_EXISTING or replace a known destination.
+            if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
+                requireMatchingBook(dest, bytes.length, sha256);
+            } else {
+                Files.move(pending, dest, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                created.add(dest);
+            }
+        } finally {
+            discardRestorePart(pending);
+        }
+    }
+
+    private static final String RESTORE_PART_PREFIX = ".openleaf-restore-v1-";
+
+    static Path restorePartPath(Path dest) {
+        String key = ContentContracts.hashHex(dest.getFileName().toString().getBytes(StandardCharsets.UTF_8));
+        return dest.resolveSibling(RESTORE_PART_PREFIX + key + ".part");
+    }
+
+    private static void discardRestorePart(Path pending) throws IOException {
+        if (!Files.exists(pending, LinkOption.NOFOLLOW_LINKS)) return;
+        if (!Files.isRegularFile(pending, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("恢复暂存路径不是普通文件");
+        }
+        Files.delete(pending);
+    }
+
+    private static void requireMatchingBook(Path dest, int size, String sha256) throws IOException {
+        if (Files.isRegularFile(dest, LinkOption.NOFOLLOW_LINKS) && Files.size(dest) == size) {
+            try (InputStream in = Files.newInputStream(dest)) {
+                if (sha256.equalsIgnoreCase(ContentContracts.hashHex(in))) return;
+            }
+        }
+        throw new IOException("已有同名书文件但内容不同，已中止恢复");
     }
 
     /**
@@ -293,6 +445,15 @@ public final class LibraryRestore {
         if ("books".equals(table)) {
             String sourceId = row.optString("id", "");
             String fileName = newFileNames.get(sourceId);
+            String targetId = values.getAsString("id");
+            if (fileName != null && targetId != null) {
+                try (Cursor existing = db.query("books", new String[]{"sha256"}, "id=?",
+                        new String[]{targetId}, null, null, null)) {
+                    if (existing.moveToFirst() && !row.optString("sha256", "").equals(existing.getString(0))) {
+                        throw new IOException("恢复书籍编号与现有书籍冲突");
+                    }
+                }
+            }
             if (fileName != null) values.put("file", fileName);
             else if (!values.containsKey("file")) values.put("file", sourceId + ".txt");
             // order_index 无默认值，缺失时显式赋值
@@ -356,7 +517,16 @@ public final class LibraryRestore {
     }
 
     /** 规划 id 映射：复用 sha256 去重命中的目标 id，否则生成新 id。 */
-    private Map<String, String> planIdMap(byte[] payload, String table, String idColumn) {
+    private static String recoverableBookId(String archiveName, String sha256) {
+        String hash = ContentContracts.hashHex(("openleaf-restore-book-v1\n" + sha256.toLowerCase(java.util.Locale.ROOT)
+                + "\n" + archiveName).getBytes(StandardCharsets.UTF_8));
+        return hash.substring(0, 8) + "-" + hash.substring(8, 12) + "-" + hash.substring(12, 16)
+                + "-" + hash.substring(16, 20) + "-" + hash.substring(20, 32);
+    }
+
+    /** 优先按现有书籍摘要去重；有文件的条目使用可重试的目标编号。 */
+    private Map<String, String> planIdMap(byte[] payload, String table, String idColumn,
+                                        Map<String, String> stableIds) {
         Map<String, String> mapping = new LinkedHashMap<>();
         if (payload == null) return mapping;
         try {
@@ -385,6 +555,7 @@ public final class LibraryRestore {
                         try { if (c.moveToFirst()) target = c.getString(0); } finally { c.close(); }
                     }
                 }
+                if (target == null) target = stableIds.get(sourceId);
                 mapping.put(sourceId, target == null ? UUID.randomUUID().toString() : target);
             }
         } catch (Exception ignored) { /* 映射规划失败时留空，写库时保底用原 id */ }
@@ -395,7 +566,7 @@ public final class LibraryRestore {
      * 把备份里的阅读位置写回目标设备，并按 bookIdMap 换成目标书 id。
      * 目标已有同名键时跳过：恢复是追加式合并，不该覆盖用户在这台设备上更新的进度。
      */
-    private void restoreReaderPrefs(JSONArray rows, Preflight plan) {
+    private void restoreReaderPrefs(JSONArray rows, Preflight plan) throws PreferenceWriteException {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_READER, Context.MODE_PRIVATE);
         SharedPreferences.Editor editor = prefs.edit();
         for (int i = 0; i < rows.length(); i++) {
@@ -421,15 +592,15 @@ public final class LibraryRestore {
                 editor.putString(key, value);
             }
         }
-        editor.apply();
+        requirePreferenceCommit(editor);
     }
 
     /** 迁移 per-book 进度键：把 source_<id> 复制到 source_<target>，值不变。 */
-    private void restoreProgress(Map<String, String> bookIdMap) {
+    private void restoreProgress(Map<String, String> bookIdMap) throws PreferenceWriteException {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_READER, Context.MODE_PRIVATE);
         String[] suffixes = {"anchor_", "chapter_", "offset_", "bottom_", "lineFraction_",
                 "progress_", "text_layout_version_", "opened_", "pdf_page_", "pdf_count_",
-                "epub_chapter_", "epub_scroll_", "epubCfi_"};
+                "epub_chapter_", "epub_scroll_", "epubCfi_", EpubActivity.BOOKMARK_PREFIX, PdfActivity.BOOKMARK_PREFIX};
         SharedPreferences.Editor editor = prefs.edit();
         for (Map.Entry<String, String> entry : bookIdMap.entrySet()) {
             String sourceId = entry.getKey(), targetId = entry.getValue();
@@ -440,7 +611,18 @@ public final class LibraryRestore {
                 copyPref(prefs, editor, from, to);
             }
         }
-        editor.apply();
+        requirePreferenceCommit(editor);
+    }
+
+    static final class PreferenceWriteException extends IOException {
+        PreferenceWriteException() {
+            super("书籍文件和数据库已恢复，但阅读偏好未能确认写入。请重试同一份备份。");
+        }
+    }
+
+    private static void requirePreferenceCommit(SharedPreferences.Editor editor) throws PreferenceWriteException {
+        // Flush even if no keys were added: a failed write may already be visible in memory.
+        if (!editor.commit()) throw new PreferenceWriteException();
     }
 
     private static void copyPref(SharedPreferences prefs, SharedPreferences.Editor editor, String from, String to) {

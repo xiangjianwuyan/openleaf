@@ -11,7 +11,7 @@ import java.util.Map;
 /**
  * 在线书统一入库与章节缓存策略（纯 JVM，无 Android 依赖）。
  *
- * 借鉴 LightRead（AGPL）的导入逐项结果与 LightRead/Venera 的缓存分层思想，
+ * 借鉴 LightRead的导入逐项结果与 LightRead/Venera 的缓存分层思想，
  * 由 OpenLeaf 自行实现。核心：sourceId+remoteKey 稳定标识 + 规则版本绑定 +
  * 用户主动保存(retained)与自动预取(可 LRU 清理)分离。
  */

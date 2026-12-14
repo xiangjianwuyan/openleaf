@@ -1,6 +1,8 @@
 # 青简 OpenLeaf
 
-以本地电子书为中心的开源 Android 阅读器原型。原生 Java + Android 系统控件，无广告、账号、统计 SDK 或第三方运行时依赖。暂定中文名“青简”，可自行更换。许可证为 MIT。
+以本地电子书为中心的开源 Android 阅读器原型。原生 Java + Android 系统控件，无广告、账号、统计 SDK 或第三方运行时依赖。暂定中文名“青简”，可自行更换。
+
+> 当前测试版：**0.72.0**（Android versionCode 84）。仅为本地版本更新记录，未发布到应用商店。
 
 ## 想学习这个项目
 
@@ -24,15 +26,15 @@
 >
 > **0.46.0 开发版（历史，UI 优化第 1 批：地基）**。三项零交互变更的一致性补齐：①**语义色令牌按主题分档映射**（`ThemePalette` 新增 surface/accent/onAccent/selectedContainer 角色 API，4 档含 AMOLED 逐一对比度走查，最低 6.57:1 远超 4.5 门槛——令牌非固定 ARGB，避免 AMOLED 档不可读）②**主题档位名单一源化**（ReaderActivity 与 EpubActivity 共 3 处写死数组收敛到 `ThemePalette.presetName()`）③**无障碍 desc 全量补齐**（MainActivity 44 处、音频播放/退出按钮）。书架为固定 Ui 全局色、不随主题，其装饰色加注释归位而非强接主题映射；EPUB 边框色取主题字色、复用现成 `cssColor()` 保证 CSS 合法。DB/清单/manifest/.so/依赖块均不变。
 >
-> **0.45.0 开发版（历史，S 级借鉴续：本地音频睡眠定时）**。复用 TTS 的 `SpeechText.SleepTimer` 纯实例状态机（无 static 可变字段，音频侧 new 独立实例即与 TTS 天然隔离，TTS 文件零改动）；音频播放器加「睡眠 15/30 分 / 关闭」与倒计时文案，独立 ticker 不受 isPlaying 守卫影响、切后台/锁屏继续计时；抽公共 `pausePlayback()`（pause+abandonFocus+清 `pausedByFocus`）到点归一暂停，并防三个竞态：焦点恢复续播、自动切歌又响一声、ticker 守卫失效。core `AudioSleepTimerTest` 6 checks（含双实例隔离）。功能形态借鉴 Alger（MIT 口径）的「定时播放」，自有 Java 实现、零新依赖；DB/清单/manifest/.so/依赖块均不变。
+> **0.45.0 开发版（历史，S 级借鉴续：本地音频睡眠定时）**。复用 TTS 的 `SpeechText.SleepTimer` 纯实例状态机（无 static 可变字段，音频侧 new 独立实例即与 TTS 天然隔离，TTS 文件零改动）；音频播放器加「睡眠 15/30 分 / 关闭」与倒计时文案，独立 ticker 不受 isPlaying 守卫影响、切后台/锁屏继续计时；抽公共 `pausePlayback()`（pause+abandonFocus+清 `pausedByFocus`）到点归一暂停，并防三个竞态：焦点恢复续播、自动切歌又响一声、ticker 守卫失效。core `AudioSleepTimerTest` 6 checks（含双实例隔离）。功能形态借鉴 Alger的「定时播放」，自有 Java 实现、零新依赖；DB/清单/manifest/.so/依赖块均不变。
 >
-> **0.44.0 开发版（历史，S 级借鉴续：页脚剩余时间 + 能力降级文案）**。两项纯 UI / 纯 core：①**阅读页脚「本章剩余字数 + 预计时间」**（按 `LazyChapterBook.Section.charCount` 与章内偏移估算，纯 JVM `ReadingPace` 换算，默认 400 字/分钟，复用原 progress TextView 不新增 View）②**音频能力降级明示**（音效面板常驻说明，三态 SUPPORTED/DEGRADED/BYPASSED，守住 0dB 位透明契约、非 PCM 不误报、`OL-AudioChain` 帧日志不变）。「无下一章提示」经研发核实已存在（`ReaderActivity.move()` 与 `ComicActivity.next()` 均有 Toast），判定无需改动。功能形态借鉴 liseur(MIT) / spotifast(MIT) 的事实性设计，自有 Java 实现，零新依赖；DB/清单/manifest/.so/依赖块均不变。
+> **0.44.0 开发版（历史，S 级借鉴续：页脚剩余时间 + 能力降级文案）**。两项纯 UI / 纯 core：①**阅读页脚「本章剩余字数 + 预计时间」**（按 `LazyChapterBook.Section.charCount` 与章内偏移估算，纯 JVM `ReadingPace` 换算，默认 400 字/分钟，复用原 progress TextView 不新增 View）②**音频能力降级明示**（音效面板常驻说明，三态 SUPPORTED/DEGRADED/BYPASSED，守住 0dB 位透明契约、非 PCM 不误报、`OL-AudioChain` 帧日志不变）。「无下一章提示」经研发核实已存在（`ReaderActivity.move()` 与 `ComicActivity.next()` 均有 Toast），判定无需改动。功能形态借鉴 liseur / spotifast 的事实性设计，自有 Java 实现，零新依赖；DB/清单/manifest/.so/依赖块均不变。
 >
 > **0.43.0 开发版（历史，S 级借鉴：排版三态 + 插队倍速 + 64 段频谱）**。四项源自第三批 14 项目对标：①**漫画排版三态**（单页 / 双页封面独占 / 全双页，算法下沉 `ComicSlots` 纯 JVM 并修正页码标签口径，借鉴 Komga/Houdoku 的封面偏移事实性设计）②**队列 Play next 插队**（插入到当前曲目之后，shuffle 两态均不丢）③**播放倍速**（0.75×–2× 五档，Media3 `setPlaybackSpeed`，每曲重建后重施）④**64 段对数频谱 + low/mid/high 三色**（FFT 1024→2048，采样率从硬编码 48000 改为 Media3 真实值，借鉴 spotify-player 的分带事实性设计）。功能形态只借鉴事实性设计，实现为 OpenLeaf 自有 Java，零代码复制、零新依赖；DB/清单/manifest/.so/依赖块均不变。
 >
-> **0.42.0 开发版（历史，阅读界面精修）**。三项纯 UI：①**AMOLED 纯黑主题档**（ThemePalette 第 4 档 #000000，liseur "OLED Black" 与 baca. "AMOLED Dark" 两批对标共同指向）②**沉浸式阅读**（下滑隐藏工具栏/底栏，上滑或停 1.2s 恢复，默认关）③**封面墙**（书架网格隐藏书名只留封面，prefs 持久化）。功能形态借鉴 liseur(MIT)/baca.(MIT)/Folio(MIT) 的事实性设计，实现为 OpenLeaf 自有 Java，零代码复制、零新依赖；DB/清单/manifest/.so/依赖均不变。
+> **0.42.0 开发版（历史，阅读界面精修）**。三项纯 UI：①**AMOLED 纯黑主题档**（ThemePalette 第 4 档 #000000，liseur "OLED Black" 与 baca. "AMOLED Dark" 两批对标共同指向）②**沉浸式阅读**（下滑隐藏工具栏/底栏，上滑或停 1.2s 恢复，默认关）③**封面墙**（书架网格隐藏书名只留封面，prefs 持久化）。功能形态借鉴 liseur/baca./Folio 的事实性设计，实现为 OpenLeaf 自有 Java，零代码复制、零新依赖；DB/清单/manifest/.so/依赖均不变。
 >
-> **0.41.0 开发版（历史，漫画大图缩放）**。漫画阅读页点任意页进入全屏大图：双指缩放、双击 1x/2x 切换、放大后拖动平移、点击关闭还原。功能形态参考什锦铺（ch6vip/novel-sound，GPL-3.0）`comic_image_viewer` 的交互设计，**实现为 OpenLeaf 自有 Java `ZoomImageView`（Matrix + GestureDetector），零代码复制、零新依赖**。阅读主链 `showPage()` 未改，DB/清单/manifest/.so/依赖均不变。
+> **0.41.0 开发版（历史，漫画大图缩放）**。漫画阅读页点任意页进入全屏大图：双指缩放、双击 1x/2x 切换、放大后拖动平移、点击关闭还原。功能形态参考什锦铺（ch6vip/novel-sound）`comic_image_viewer` 的交互设计，**实现为 OpenLeaf 自有 Java `ZoomImageView`（Matrix + GestureDetector），零代码复制、零新依赖**。阅读主链 `showPage()` 未改，DB/清单/manifest/.so/依赖均不变。
 >
 > **0.40.0 开发版（历史，旧备份恢复 787 修复）**。此前 v5/v6 备份在含"书已删但统计行残留"的旧数据上恢复必报 `FOREIGN KEY constraint failed (787)`、整次回滚。根因：`reading_time.book_id` 有 `REFERENCES books(id)`，备份里 2 行 book_id 已不在 books 中。修复：恢复写入前按目标 books id（经重映射）过滤悬挂统计行，跳过并给用户非致命提示（Issue），合法统计照常恢复；core `BackupRestoreGuard` 3 checks 锁住规则。DB/清单/manifest/.so/依赖均不变。
 >
@@ -46,7 +48,7 @@
 >
 > **0.35.0 开发版（历史）**。0.35.0 新增：漫画子目录分章（阶段 2-B 补遗）——含 `ch01/`、`ch02/` 等规整子目录的 CBZ 按目录分章，每章独立缓存目录（`sub-<eid>`）+ 独立进度，章末/章首自动切子章；无子目录的 CBZ 与 RAR 保持整包单章行为不变。`subchapters.json` 支持 force-stop 冷启动恢复。`ComicChapters.fromEntryNames` core 算法（0.34 已就位）本版接入 UI。DB/清单/manifest/.so/依赖均不变。
 >
-> **0.34.0 开发版（历史）**。0.34.0 新增：阶段 2-B 下半场——漫画跨章连读（同书库 comic 书按标题自然序成系列，翻到章末自动进下一章；缓存按稳定章节 ID 命名并保留当前±1，不再打开新章就删光旧章页；force-stop 后从缓存秒开并恢复进度）；CBR/RAR 支持（core 章节推断 `ComicChapters` + 缓存策略 `ChapterCache`，Android 层 `RarArchive` 走 junrar 7.5.3，Apache-2.0，`THIRD_PARTY_NOTICES.md` 已审计；ZIP/CBZ 路径不变，7z 仍后置）。debug APK 因 junrar 由约 7.39MB 增至约 7.51MB。DB/清单/manifest/.so 不变。
+> **0.34.0 开发版（历史）**。0.34.0 新增：阶段 2-B 下半场——漫画跨章连读（同书库 comic 书按标题自然序成系列，翻到章末自动进下一章；缓存按稳定章节 ID 命名并保留当前±1，不再打开新章就删光旧章页；force-stop 后从缓存秒开并恢复进度）；CBR/RAR 支持（core 章节推断 `ComicChapters` + 缓存策略 `ChapterCache`，Android 层 `RarArchive` 走 junrar 7.5.3；ZIP/CBZ 路径不变，7z 仍后置）。debug APK 因 junrar 由约 7.39MB 增至约 7.51MB。DB/清单/manifest/.so 不变。
 >
 > **0.33.0 开发版（历史）**。0.33.0 新增：阶段 2-B 上半场——漫画成为书库一等公民（DB v16→v17：`books` 加 `media_type` 默认 `'book'` + `page_count`/`cover_entry` 可空列，文字书旧行逐字不变）；备份清单 v4→v5（v4 仍可读）；CBZ/ZIP 可走既有导入链路进书架（引用模式、SHA-256 去重、页数/封面入库、复用 folders/tags），详情页打开路由到漫画阅读器。跨章连读与 CBR/RAR（junrar）留下一版本。**Q2 采纳路线 1（books 加 media_type，漫画与文字书共用 folders/tags），Q3 采纳先支持 RAR**（本版先给明确提示，下版落地）。
 >
@@ -75,7 +77,7 @@
 | 文件夹批量添加 | TXT / MD / EPUB / PDF、结果勾选、格式筛选、进度与取消、SHA256 内容去重；单次最多发现 10000 个候选 |
 | TXT / MD | UTF-8 / GB18030 / 带 BOM 的 UTF-16，中文章节识别，长章切分 |
 | EPUB | 纯文字与图文双模式：按 OPF spine 顺序，章节选择，内嵌位图、表格、注音及白名单基础 CSS；插图可点开放大查看 |
-| 文字阅读 | 滚动阅读，目录，前后章，14–32 sp 字号，纸白 / 暖纸 / 夜间主题，阅读位置保存；行距 / 段距 / 字距 / 页边距 / 对齐 / 首行缩进可调，简繁一键转换 |
+| 文字阅读 | 滚动阅读，目录，前后章，14–40 sp 字号，纸白 / 暖纸 / 夜间主题，阅读位置保存；行距 / 段距 / 字距 / 页边距 / 对齐 / 首行缩进可调，简繁一键转换；护眼提醒（关 / 30 / 45 / 60 分钟）与命名配色方案（最多 8 条）在可视选项中设置 |
 | 书内查找 | TXT / EPUB / MD 的全书或当前章搜索，字面 / 正则 / 全词 / 附近词四种模式，大小写选项、章节分组折叠、上下文高亮、点击定位与前后匹配 |
 | 阅读位置与标注 | 结构锚点（章节 + 源偏移）+ 按章节字节加权的全书进度；持久书签 / 高亮 / 下划线 / 删除线 / 笔记，5 色可选，按章 / 按时间排序与颜色筛选 |
 | 阅读自动化 | 多档自动翻页（4 / 8 / 15 / 30 / 60 秒），可选音量键翻页；任意操作重置计时，退出暂停 |
@@ -284,13 +286,12 @@ validation/               0.10.2 构建与回归记录
 ## 格式边界
 
 - 单文件最多 512 MiB（EPUB / PDF / TXT / MD / 书包）；TXT / MD 同为 512 MiB，但超过 32 MiB 时导入校验改走流式路径（有界章节窗口，不整本解码）。EPUB 全 ZIP 展开最多 512 MiB、单项最多 24 MiB、最多 30000 个 ZIP 条目和 5000 个章节 / spine 项；重复引用读取预算 512 MiB 独立计。单章文本最多 20000 个 UTF-16 代码单元。导入校验走轻量元数据路径（只解析 container/OPF 与 ZIP 安全，不构建整本章节），TXT / MD / EPUB 打开走流式章节索引，无全本建索引峰值；多章大书在受限堆下可正常打开，但单个接近 24 MiB 的超大 XHTML 条目在解析时仍有单章瞬态内存峰值，此类书建议在内存充裕的设备上阅读。MOBI / AZW3 打开走流式章节索引，Java 侧无全本章节聚合峰值；native 单段解析仍有瞬态峰值，超大文件建议在内存充裕的设备上阅读。
-- EPUB 有两种呈现：**图文版**支持书内嵌 PNG / JPEG / GIF / WebP 位图、表格、注音及白名单基础 CSS，插图可放大查看；**纯文字版**只重排文字。两者都不加载外部图片 / 字体、不执行书内脚本，也不保证还原固定版式、复杂 CSS、原生 SVG、脚注跳转或音视频；不支持 MOBI / AZW 与 DRM 解密。EPUB 详情页会按多级回退自动提取内嵌封面，失败时保留文字占位。书内查找在纯文字版中进行。
+- EPUB 有两种呈现：**图文版**支持书内嵌 PNG / JPEG / GIF / WebP 位图、表格、注音及白名单基础 CSS，插图可放大查看；**纯文字版**只重排文字。两者都不加载外部图片 / 字体、不执行书内脚本，也不保证还原固定版式、复杂 CSS、原生 SVG、脚注跳转或音视频；不支持 MOBI / AZW 与 DRM 解密。EPUB 详情页会按多级回退自动提取内嵌封面，失败时保留文字占位。书内查找在纯文字版与图文版均可进行（共用四模式匹配内核，图文版结果按 CFI 跳回正文并高亮）。
 - EPUB XHTML 必须是可解析 XML。允许简单 HTML5 doctype，并在本地剥离已识别的 W3C XHTML 标准 DTD 声明，不联网加载；自定义外部 DTD、未知命名实体或损坏 XHTML 的文件可能被拒绝。细节见 [解析器说明](core-tests/README.md)。
 - TXT / MD 打开走流式章节索引；EPUB / MOBI 打开时一次性建立章节索引（此阶段仍有短暂内存峰值），随后正文写入私有缓存并按需加载，阅读与搜索阶段只保留少量章节；接近格式上限的大书仍建议在内存充足的设备上打开。
 - PDF 不支持密码、文字选择、搜索、批注或手势缩放；使用系统 PdfRenderer，并未实现隔离进程渲染。纵向滚动位置只在配置变更（如旋转）时恢复，冷启动仅恢复页号。仅在受信任文档上试用原型。
 - 网站依赖 JavaScript、登录或明文 HTTP 时可能不可用。在线书源仅支持静态 HTTPS GET 与声明式规则，不支持脚本、登录、DRM 或分段正文。应用不自带内容、盗版书源，也不绕过网站访问权限。
-- TXT / MD / EPUB 已支持书内全文查找（四种模式）与临时搜索高亮；书籍详情勾选的「珍藏」可在书架按「★ 珍藏」集中筛选。纯文字阅读页支持持久书签 / 高亮 / 下划线 / 删除线 / 笔记，5 色与排序筛选；图文模式（WebView）暂不支持持久标注。排版参数、简繁转换、阅读统计、自动翻页与音量键翻页均在纯文字阅读页可用。**未实现**云同步、TTS 听书、自动更新或无障碍专项适配。
-- 排版 / 统计 / 多色标注等能力借鉴自 Koodo Reader、KOReader、LightRead、Anx Reader、legado 等开源阅读器的**功能设计**，均以 OpenLeaf 自有 Java 代码独立实现，不复制其源码；简繁单字表来自 foliate-js（MIT）并保留署名。详见 [多项目本地阅读-合规借鉴与复刻报告](多项目本地阅读-合规借鉴与复刻报告.md)。
+- TXT / MD / EPUB 已支持书内全文查找（四种模式）与临时搜索高亮；书籍详情勾选的「珍藏」可在书架按「★ 珍藏」集中筛选。纯文字与图文（WebView）阅读页均支持持久高亮 / 划线 / 写批注，5 色可选；两页共用同一张标注表，TXT 侧可读到 EPUB 标注。图文页长按文字选「高亮 / 划线 / 写批注」即可添加，溢出菜单「本书标注」可跳回位置、改色、改样式、编辑笔记或删除，标注按 CFI 结构锚点在翻页与改排版后重渲染。纯文字页另有书签、删除线与排序筛选；但图文阅读器顶栏溢出菜单同样提供「全书搜索」，与纯文字版共用四模式（字面/正则/全词/附近词）、大小写开关、命中上限 10000 与命中高亮/上一个下一个导航，搜索结果按 CFI 锚点跳回正文。排版参数、简繁转换、自动翻页与音量键翻页在纯文字与图文阅读页均可用（两页共享同一排版意图，切换页面后设置保留）；阅读统计是应用级入口，两页都能查看。TTS 听书（前台服务、睡眠定时）与在线书检查更新已实现；**未实现**云同步，无障碍专项适配仍待补。
 - 尚需真机检查 Android 8 / 15、系统字号放大、横屏、后台回收、不同文件选择器和 PDF 大文件。
 
 ## 后续建议
@@ -298,14 +299,18 @@ validation/               0.10.2 构建与回归记录
 1. 先在真机验证导入—阅读—退出—恢复主流程，修复兼容性问题。
 2. 继续拆分 Activity 与数据层；引入分章缓存，减少大书内存占用。
 3. 接入系统 TTS 听书（语速 / 音调 / 定时关闭 / 原文跟随），前台服务与断点续听。
-4. 换用成熟 EPUB 排版引擎前，评估许可证、字体与第三方声明。
+4. 换用成熟 EPUB 排版引擎前，验证字体兼容性、重排与位置恢复。
 5. 在取得内容授权的前提下，扩展 Legado 规则子集并设计可审计的网络正文适配接口。
 6. 可选：离线中文重点词标注、原生占位符页面模板、WebDAV 整库同步（借鉴报告中的后续梯队）。
 
-研究其他开源阅读器及后续改进建议见 [阅读器项目研究笔记](docs/research/reader-projects-2026-11-20.md)。Ciallo-Reader、DZMeBookRead、legado-E（阅读 Sigma）和 Anx Reader 的参考方向、已核验出处及复用许可边界，见 [补充研究笔记](docs/research/additional-readers-2026-11-20.md)。
+研究其他开源阅读器及后续改进建议见 [阅读器项目研究笔记](docs/research/reader-projects-2026-11-20.md)。Ciallo-Reader、DZMeBookRead、legado-E（阅读 Sigma）和 Anx Reader 的参考方向、已核验出处，见 [补充研究笔记](docs/research/additional-readers-2026-11-20.md)。
 
-## 开源
+## 致谢
 
-所有原创代码与示例内容按 [MIT License](LICENSE) 提供。系统组件和构建工具保留各自许可，见 [第三方说明](THIRD_PARTY_NOTICES.md)。尚未创建公共远程仓库或发布到应用商店。
+感谢 Koodo Reader、KOReader、LightRead、Anx Reader、Legado 等项目提供阅读交互与架构方面的参考。简繁单字表来自 [foliate-js](https://github.com/johnfactotum/foliate-js)，转换逻辑由 OpenLeaf 实现。
+
+感谢 [VeneraX](https://github.com/Kyosee/VeneraX/releases) 的离线漫画缓存与 CBZ 导出设计，为 OpenLeaf 的章节缓存和封面处理提供参考。
+
+尚未创建公共远程仓库或发布到应用商店。
 
 贡献方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。请勿提交书籍原文、密钥、签名文件或个人数据。

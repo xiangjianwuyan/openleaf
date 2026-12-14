@@ -116,8 +116,11 @@ public final class IndexCrossEntryInstrumentation extends Instrumentation {
         prefs.edit().remove("chapter_rule_override_" + bookId).remove("text_encoding_" + bookId).apply();
         TextIndexSpec current = TextIndexRegistry.current(ctx, bookId);
         require(current != null, "current spec 不应为 null");
+        int expectedMode = prefs.getInt("chapter_rule_mode", 0);
+        int expectedPresets = expectedMode == ChapterRule.Mode.COMBO.ordinal()
+                ? (prefs.getInt("chapter_rule_presets", 0) & ChapterRule.PRESETS_ALL) : 0;
         TextIndexSpec expected = TextIndexSpec.of(bookId, null, 0,
-                prefs.getInt("chapter_rule_mode", 0), prefs.getString("chapter_rule_custom", ""));
+                expectedMode, prefs.getString("chapter_rule_custom", ""), expectedPresets);
         require(current.specId().equals(expected.specId()),
                 "旧书无 override/SHA 时应等于全局规则 + AUTO");
 
@@ -180,7 +183,7 @@ public final class IndexCrossEntryInstrumentation extends Instrumentation {
         require(!TextIndexRegistry.stillValid(ctx, null), "null claimed 应失效");
         TextIndexSpec changed = TextIndexSpec.of(bookId,
                 "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                current.encoding, current.ruleMode, current.ruleCustom);
+                current.encoding, current.ruleMode, current.ruleCustom, current.rulePresets);
         require(!changed.specId().equals(current.specId()), "SHA 变化应改变 specId");
         require(!TextIndexRegistry.stillValid(ctx, changed), "过期 claimed 必须被拒绝");
         require(TextIndexRegistry.stillValid(ctx, current), "同 spec 应有效");

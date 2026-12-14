@@ -99,7 +99,7 @@ public final class BookSearchActivity extends Activity {
     }
 
     private void build(){
-        LinearLayout root=Ui.column(this);Ui.mount(this,root);root.setBackgroundColor(0xFFF3F3F1);
+        LinearLayout root=Ui.column(this);Ui.mount(this,root);root.setBackgroundColor(Ui.color(this,org.openleaf.reader.core.UiTokens.Role.BACKGROUND));
         LinearLayout header=Ui.column(this);Ui.pad(header,14);root.addView(header);
         LinearLayout nav=Ui.row(this);nav.addView(Ui.button(this,"返回",this::finish));
         nav.addView(Ui.title(this,"书内查找",21),Ui.weight());header.addView(nav);
@@ -170,11 +170,15 @@ public final class BookSearchActivity extends Activity {
                 BookStore store=new BookStore(this);BookStore.Book record=store.find(bookId);
                 LazyChapterBook parsed;
                 try(BookAccess access=store.open(record)){
-                    if(spec==null)parsed=LazyChapterBook.open(access.file,record.format,getCacheDir());
+                    String searchSha=store.sourceUri(record)==null?null:store.storedHash(bookId);
+                    String searchIdentity=searchSha!=null?(bookId+":"+searchSha)
+                            :(bookId+":"+access.file.length()+":"+access.file.lastModified());
+                    if(spec==null)parsed=LazyChapterBook.openCached(access.file,record.format,getCacheDir(),
+                            ChapterRule.conservative(),null,0L,searchIdentity);
                     else{
                         ChapterRule rule=TextIndexRegistry.ruleOf(spec);
                         Charset charset=TextIndexRegistry.charsetOf(spec,access.file);
-                        parsed=LazyChapterBook.open(access.file,record.format,getCacheDir(),rule,charset);
+                        parsed=LazyChapterBook.openCached(access.file,record.format,getCacheDir(),rule,charset,0L,searchIdentity);
                     }
                 }
                 main.post(()->{if(isDestroyed()){parsed.close();return;}book=parsed;currentChapter=Math.max(0,Math.min(currentChapter,book.size()-1));
@@ -212,7 +216,7 @@ public final class BookSearchActivity extends Activity {
                     active=found.hits.isEmpty()?-1:Math.max(0,Math.min(active,found.hits.size()-1));
                     Set<Integer> chapters=new HashSet<>();for(BookSearch.Hit hit:found.hits)chapters.add(hit.chapter);
                     status.setText(found.hits.isEmpty()?"没有找到匹配内容":
-                        "找到 "+found.hits.size()+" 处 · "+chapters.size()+" 章"+(found.truncated?"（结果超过10000处，仅显示前10000处）":"")+" · 点击结果跳到正文");
+                        "找到 "+BookSearch.formatHitCount(found.hits.size(), found.truncated)+" 处 · "+chapters.size()+" 章 · 点击结果跳到正文");
                     flatten();navigationState();
                 });
             }catch(CancellationException ignored){}
@@ -282,11 +286,11 @@ public final class BookSearchActivity extends Activity {
             label.setPadding(Ui.dp(BookSearchActivity.this,18),Ui.dp(BookSearchActivity.this,12),Ui.dp(BookSearchActivity.this,18),Ui.dp(BookSearchActivity.this,12));
             if(row.header){
                 label.setTextSize(16);label.setTypeface(Typeface.DEFAULT,Typeface.BOLD);label.setMaxLines(2);
-                label.setBackgroundColor(0xFFE6E6E3);
+                label.setBackgroundColor(Ui.color(BookSearchActivity.this,org.openleaf.reader.core.UiTokens.Role.SOFT));
                 label.setText((collapsed.contains(row.chapter)?"▸ ":"▾ ")+book.meta(row.chapter).title+"  ·  "+row.count+"处");
             }else{
                 label.setTextSize(17);label.setTypeface(Typeface.DEFAULT,Typeface.NORMAL);label.setMaxLines(4);label.setLineSpacing(Ui.dp(BookSearchActivity.this,4),1.15f);
-                label.setBackground(Ui.shape(row.hitIndex==active?0xFFFFF3DC:Color.WHITE,12,BookSearchActivity.this));
+                label.setBackground(Ui.shape(row.hitIndex==active?Ui.statusBackground(BookSearchActivity.this,org.openleaf.reader.core.UiTokens.Status.WARN):Ui.color(BookSearchActivity.this,org.openleaf.reader.core.UiTokens.Role.SURFACE),12,BookSearchActivity.this));
                 label.setText(highlight(result.hits.get(row.hitIndex)));
             }
             return label;
