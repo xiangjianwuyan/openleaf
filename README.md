@@ -1,6 +1,6 @@
 # 青简 OpenLeaf
 
-以本地电子书为中心的开源 Android 阅读器原型。原生 Java + Android 系统控件，无广告、账号、统计 SDK 或第三方运行时依赖。暂定中文名“青简”，可自行更换。
+以本地电子书为中心的开源 Android 阅读器原型。阅读与媒体功能由 Android 原生代码实现，部分界面使用 React Native。第三方依赖见 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
 > 当前测试版：**0.72.0**（Android versionCode 84）。仅为本地版本更新记录，未发布到应用商店。
 
@@ -66,7 +66,7 @@
 >
 > 详情页支持 200–300 字书评，随 `.olbook` 与标签共同导入导出；导出可填写分享者署名。导入遇到书评冲突时，外来书评不会覆盖本地书评，而是按「分享者 — 书 — 书评」移入书架的「想法」区。在线书源见 [Legado 书源说明](LEGADO.md)，音乐和漫画源配置见 [媒体源接口说明](SOURCES.md)。下方个别段落仍描述旧版「复制到书库」行为，已在对应条目中逐条标注；以本节与代码为准。
 
-后续默认使用 **MuMu 模拟器**测试，不操作真实手机。实例选择、运行命令和结果见 [模拟器测试说明](TESTING.md)。
+设备回归建议在独立模拟器中进行，使用可公开的样本。参见[调试版隔离回归测试](#调试版隔离回归测试)。
 
 ## 已实现
 
@@ -107,12 +107,7 @@
 
 当前搜索范围是已经导入的一本流式文本书籍；不是书架标题搜索（在书架搜索框），也不是「发现」页的在线书源搜书，暂不支持 PDF 文本层搜索 / OCR。搜索结果预览和取消不写阅读位置，只有明确点击结果返回正文后，正常阅读进度才随页面位置保存。
 
-核心回归：
-
-```sh
-javac -encoding UTF-8 --release 17 -d core-tests/build app/src/main/java/org/openleaf/reader/core/BookParser.java app/src/main/java/org/openleaf/reader/core/BookSearch.java core-tests/BookSearchTest.java
-java -cp core-tests/build BookSearchTest
-```
+搜索回归由 `core-tests/BookSearchTest.java` 覆盖，可按[运行与构建](#运行与构建)中的步骤执行全部核心测试。
 
 ## 书架自主整理
 
@@ -200,41 +195,50 @@ java -cp core-tests/build BookSearchTest
 调试 APK 中包含可选的原生 Instrumentation 测试与受系统权限保护的合成 DocumentsProvider，不随 release 版本编译。不读取个人目录，所有数据库、书籍和阅读进度样本使用独立 Context / 缓存路径：
 
 ```sh
-adb shell am instrument -w org.openleaf.reader/org.openleaf.reader.BulkImportInstrumentation
+adb shell am instrument -w org.openleaf.reader.w05comparenew/org.openleaf.reader.BulkImportInstrumentation
 ```
 
 测试覆盖嵌套目录、文档 ID 环和去重、坏子目录、扫描取消、深度与候选上限、1050 个候选、1050 本真实入库、旧 JSON / 备份迁移、坏索引拒绝、内容去重和取消清理；另含六项归档回归：目录层级、多目录共用书籍与进度、同名不同来源隔离、SQLite v1→v2 升级、非法相对路径拒绝、删除与取消后的关联一致性。是否已在设备实际通过，以验证记录为准。
 
 ## 运行与构建
 
-要求 JDK 17、Android SDK Platform 35、Build Tools 35.0.0、Gradle 8.13，最低 Android 8.0（API 26）。AGP 固定为 8.13.2，compile / target SDK 为 35。
+使用 JDK 17、Android SDK Platform 36、Build Tools 35.0.0。项目固定使用 Gradle 8.13 和 AGP 8.13.2。编译 SDK 为 36，目标 SDK 为 35，最低支持 Android 8.0（API 26）。
 
 ### Android Studio
 
 1. 用 Android Studio 打开本目录（含 `settings.gradle`）。
-2. 设置 Gradle JDK 为 17；通过 SDK Manager 安装 Android SDK Platform 35 和 Build Tools 35.0.0。
+2. 设置 Gradle JDK 为 17，通过 SDK Manager 安装 Android SDK Platform 36 和 Build Tools 35.0.0。
 3. 完成 Gradle Sync，选择 API 26 或更高版本的设备运行 `app`。
 
-首次同步需要网络访问 Google Maven 和 Maven Central。`local.properties` 可配置本机 `sdk.dir`，不要提交该文件。AGP 在 Windows 上默认拒绝包含非 ASCII 字符的项目路径；建议将项目放在 `C:\dev\openleaf` 等路径。当前中文工作区可在命令行追加 `-Pandroid.overridePathCheck=true --no-watch-fs`；这仅跳过路径预检查，仍应以实际构建结果为准。
+首次同步需要网络访问 Google Maven 和 Maven Central。`local.properties` 可配置本机 `sdk.dir`，不要提交该文件。如果 Windows 中文路径导致 AAPT2 处理资源失败，可将兼容的 AAPT2 放在纯英文路径中，在 Gradle 命令末尾追加 `-Pandroid.aapt2FromMavenOverride=<aapt2.exe 的绝对路径>`。如果测试进程无法加载 GradleWorkerMain，优先检查 `GRADLE_USER_HOME` 所在路径。
 
 ### 命令行
 
-先设置 `JAVA_HOME` 和 `ANDROID_HOME`，并将对应工具加入当前终端 PATH。在本目录运行：
+设置 `JAVA_HOME` 和 `ANDROID_HOME`，在项目根目录执行下列命令。Windows PowerShell 中请用 `.\gradlew.bat` 替换 `./gradlew`。Wrapper 首次运行会下载并校验 Gradle，无需全局安装。
 
 ```sh
-./gradlew --no-daemon assembleDebug lintDebug
+./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
 ```
 
-项目已包含 Gradle Wrapper，首次运行会下载固定版本并校验 SHA256，无需全局安装 Gradle。Windows 使用 `gradlew.bat`；已安装 Gradle 8.13 时，也可用 `gradle` 代替 `./gradlew`。调试安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。调试签名仅适合开发；正式发布需要自行配置签名，仓库不含密钥。
+默认调试包按 arm64-v8a、armeabi-v7a、x86 和 x86_64 分开生成，位于 `app/build/outputs/apk/debug/`。选择与模拟器或设备架构匹配的 APK。使用 `-PlocalReaderQa` 时生成通用调试包，插桩命令中的应用 ID 相应改为 `org.openleaf.reader.localreaderqa`。
 
-纯 Java 解析器测试不依赖 Android SDK：
+纯 Java 核心测试只需 Python 3 和 JDK，不依赖 Android SDK。Windows 可使用 `python` 替换 `python3`。运行结果保存在 `build/core-baseline/results.json`，其中列出需要 Android 环境的排除项。
 
 ```sh
-javac -encoding UTF-8 --release 17 -d core-tests/build app/src/main/java/org/openleaf/reader/core/BookParser.java core-tests/BookParserTest.java
-java -Xmx512m -cp core-tests/build BookParserTest
+python3 validation/run-core-tests.py
 ```
 
-GitHub Actions 已配置核心测试、Android 构建、Lint 及 APK 构件上传；该工作流须在你的 GitHub 仓库推送后实际运行，其配置存在不代表已经通过远程验证。
+仓库包含 `app/src/main/assets/index.android.bundle`。修改 `rn-shell/` 后请用 Node.js 22 和 npm 执行下列命令，再构建 Android 应用。Gradle 不会自动刷新这个文件。
+
+```sh
+npm ci
+npm test
+npm run bundle:android
+```
+
+正式签名需要通过构建环境提供 `OPENLEAF_KEYSTORE_PATH`（密钥库绝对路径）、`OPENLEAF_STORE_PASSWORD`、`OPENLEAF_KEY_ALIAS` 和 `OPENLEAF_KEY_PASSWORD`。任一项为空时 release 构建不签名。请勿提交签名文件和口令。调试包仅供开发使用。
+
+GitHub Actions 会检查核心和界面测试、重新打包前端、运行 Android 构建与检查，并收集调试 APK。实际结果见对应提交的工作流记录。
 
 ## 代码结构
 
@@ -270,7 +274,7 @@ app/src/main/
   assets/welcome.txt       原创示例内容
 core-tests/               纯 Java 测试及边界说明
 examples/                 媒体源 JSON 示例与本地协议测试服务
-validation/               0.10.2 构建与回归记录
+validation/               核心测试脚本与回归样本
 .github/workflows/        持续集成配置
 ```
 
@@ -287,7 +291,7 @@ validation/               0.10.2 构建与回归记录
 
 - 单文件最多 512 MiB（EPUB / PDF / TXT / MD / 书包）；TXT / MD 同为 512 MiB，但超过 32 MiB 时导入校验改走流式路径（有界章节窗口，不整本解码）。EPUB 全 ZIP 展开最多 512 MiB、单项最多 24 MiB、最多 30000 个 ZIP 条目和 5000 个章节 / spine 项；重复引用读取预算 512 MiB 独立计。单章文本最多 20000 个 UTF-16 代码单元。导入校验走轻量元数据路径（只解析 container/OPF 与 ZIP 安全，不构建整本章节），TXT / MD / EPUB 打开走流式章节索引，无全本建索引峰值；多章大书在受限堆下可正常打开，但单个接近 24 MiB 的超大 XHTML 条目在解析时仍有单章瞬态内存峰值，此类书建议在内存充裕的设备上阅读。MOBI / AZW3 打开走流式章节索引，Java 侧无全本章节聚合峰值；native 单段解析仍有瞬态峰值，超大文件建议在内存充裕的设备上阅读。
 - EPUB 有两种呈现：**图文版**支持书内嵌 PNG / JPEG / GIF / WebP 位图、表格、注音及白名单基础 CSS，插图可放大查看；**纯文字版**只重排文字。两者都不加载外部图片 / 字体、不执行书内脚本，也不保证还原固定版式、复杂 CSS、原生 SVG、脚注跳转或音视频；不支持 MOBI / AZW 与 DRM 解密。EPUB 详情页会按多级回退自动提取内嵌封面，失败时保留文字占位。书内查找在纯文字版与图文版均可进行（共用四模式匹配内核，图文版结果按 CFI 跳回正文并高亮）。
-- EPUB XHTML 必须是可解析 XML。允许简单 HTML5 doctype，并在本地剥离已识别的 W3C XHTML 标准 DTD 声明，不联网加载；自定义外部 DTD、未知命名实体或损坏 XHTML 的文件可能被拒绝。细节见 [解析器说明](core-tests/README.md)。
+- EPUB XHTML 必须是可解析 XML。允许简单 HTML5 doctype，并在本地剥离已识别的 W3C XHTML 标准 DTD 声明，不联网加载。自定义外部 DTD、未知命名实体或损坏 XHTML 的文件可能被拒绝。相关用例见 [BookParserTest](core-tests/BookParserTest.java)。
 - TXT / MD 打开走流式章节索引；EPUB / MOBI 打开时一次性建立章节索引（此阶段仍有短暂内存峰值），随后正文写入私有缓存并按需加载，阅读与搜索阶段只保留少量章节；接近格式上限的大书仍建议在内存充足的设备上打开。
 - PDF 不支持密码、文字选择、搜索、批注或手势缩放；使用系统 PdfRenderer，并未实现隔离进程渲染。纵向滚动位置只在配置变更（如旋转）时恢复，冷启动仅恢复页号。仅在受信任文档上试用原型。
 - 网站依赖 JavaScript、登录或明文 HTTP 时可能不可用。在线书源仅支持静态 HTTPS GET 与声明式规则，不支持脚本、登录、DRM 或分段正文。应用不自带内容、盗版书源，也不绕过网站访问权限。
@@ -302,8 +306,6 @@ validation/               0.10.2 构建与回归记录
 4. 换用成熟 EPUB 排版引擎前，验证字体兼容性、重排与位置恢复。
 5. 在取得内容授权的前提下，扩展 Legado 规则子集并设计可审计的网络正文适配接口。
 6. 可选：离线中文重点词标注、原生占位符页面模板、WebDAV 整库同步（借鉴报告中的后续梯队）。
-
-研究其他开源阅读器及后续改进建议见 [阅读器项目研究笔记](docs/research/reader-projects-2026-11-20.md)。Ciallo-Reader、DZMeBookRead、legado-E（阅读 Sigma）和 Anx Reader 的参考方向、已核验出处，见 [补充研究笔记](docs/research/additional-readers-2026-11-20.md)。
 
 ## 致谢
 

@@ -45,10 +45,10 @@ def main():
     sources += tests
     dependencies = [Path('app/libs/re2j-1.8.jar'), Path('app/libs/jsoup-1.24.1.jar')]
     for dependency in dependencies:
-        if not dependency.is_file():
+        if not (root / dependency).is_file():
             parser.error(f'Missing test dependency: {dependency}')
     relative_classes = classes.relative_to(root).as_posix()
-    classpath = ';'.join(d.as_posix() for d in dependencies)
+    classpath = os.pathsep.join(d.as_posix() for d in dependencies)
     compile_args = ['-encoding', 'UTF-8', '--release', '17', '-cp', classpath, '-d', relative_classes]
     compile_args += [p.relative_to(root).as_posix() for p in sources]
     argfile = output / 'javac.args'

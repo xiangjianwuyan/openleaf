@@ -945,7 +945,7 @@ public final class MediaSourceActivity extends Activity {
             Uri selected=data.getData();int granted=data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION;
             if(granted==0){showVideoFolderHome();status.setText("系统未授予目录读取权限，请重新选择。");return;}
             try{
-                getContentResolver().takePersistableUriPermission(selected,granted);
+                getContentResolver().takePersistableUriPermission(selected,Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 String previous=getSharedPreferences(VIDEO_FOLDER_PREFS,MODE_PRIVATE).getString(VIDEO_TREE_URI,null);
                 if(!getSharedPreferences(VIDEO_FOLDER_PREFS,MODE_PRIVATE).edit().putString(VIDEO_TREE_URI,selected.toString()).commit())
                     throw new IOException("无法保存目录授权状态");
