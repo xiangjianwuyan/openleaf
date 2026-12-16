@@ -1,0 +1,142 @@
+name: Android checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 1'
+permissions:
+  contents: read
+jobs:
+  classify:
+    name: Classify changed files
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.classify.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test classification and required checks
+        run: python -m unittest discover -s validation -p 'test_classify_change_types.py'
+      - name: Select checks
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          OPENLEAF_GATE_SHADOW: ${{ vars.OPENLEAF_GATE_SHADOW }}
+        run: python validation/classify_change_types.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: change-classification
+          path: build/change-gate/classification.json
+          if-no-files-found: error
+
+  core:
+    name: JVM core tests
+    needs: classify
+    if: >-
+      ${{ !cancelled() && (needs.classify.result != 'success' ||
+      !contains(fromJSON('["docs","android","rn+android"]'), needs.classify.outputs.mode)) }}
+    runs-on: ubuntu-latest
+    outputs:
+      tests: ${{ steps.tests.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # DigestExportTest compiles NotePackage against org.json in android.jar.
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0'
+      - name: Run shared core test discovery
+        id: tests
+        run: python validation/run-core-tests.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-test-evidence
+          path: |
+            build/core-baseline/results.json
+            build/core-baseline/logs/
+          if-no-files-found: error
+
+  app:
+    name: React Native and Android checks
+    needs: classify
+    if: >-
+      ${{ !cancelled() && (needs.classify.result != 'success' ||
+      !contains(fromJSON('["docs","core"]'), needs.classify.outputs.mode)) }}
+    runs-on: ubuntu-latest
+    env:
+      RUN_RN: ${{ needs.classify.result != 'success' || !contains(fromJSON('["android","core+android"]'), needs.classify.outputs.mode) }}
+    outputs:
+      rn: ${{ steps.rn.outcome }}
+      gradle: ${{ steps.gradle.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: env.RUN_RN == 'true'
+        with:
+          node-version: '^22.13.0'
+          cache: npm
+      - name: Test React Native, typecheck and bundle for this build
+        id: rn
+        if: env.RUN_RN == 'true'
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+          npm run bundle:android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;27.0.12077973 cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Android, run unit tests and lint
+        id: gradle
+        run: |
+          test -s app/src/main/assets/index.android.bundle
+          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
+          python3 validation/check-rn-apk.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openleaf-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  required-checks:
+    name: Required checks
+    needs: [classify, core, app]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: validation/require_checks.py
+          sparse-checkout-cone-mode: false
+      - name: Enforce selected checks
+        env:
+          CHECK_RESULTS: ${{ toJSON(needs) }}
+        run: python3 validation/require_checks.py
+      - name: Reject a cancelled workflow even if skips matched the plan
+        if: cancelled()
+        run: exit 1

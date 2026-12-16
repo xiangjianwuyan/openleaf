@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="OpenLeaf EPUB optimization checks" />
+    <!-- Deliberately targets only the isolated -PlocalReaderQa debug application. -->
+    <instrumentation
+        android:name="org.openleaf.reader.EpubOptimizationInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true"
+        android:handleProfiling="false" />
+    <instrumentation
+        android:name="org.openleaf.reader.LocalFilesInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.ShelfOptimizationInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true"
+        android:handleProfiling="false" />
+    <instrumentation
+        android:name="org.openleaf.reader.RealEpubLayoutInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true"
+        android:handleProfiling="false" />
+    <instrumentation
+        android:name="org.openleaf.reader.PendingWriteReliabilityInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.StatsReliabilityInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.AudioFocusReliabilityInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.AiReaderCancellationInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.TxtTypographyInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.OpdsRestartInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.BackupReadbackInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.QingjianNavInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.VeneraCacheInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+</manifest>

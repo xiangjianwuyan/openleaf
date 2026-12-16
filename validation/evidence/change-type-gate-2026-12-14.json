@@ -1,0 +1,700 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-14",
+  "workspace": {
+    "path": "OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": "sha256:b650903a2d1eda07c663b20fcd5fde00b1c4735b77cc2880dfb0f142a8fe3e7b",
+    "gateFileSha256": {
+      ".github/workflows/android.yml": "8a3fcdb9153cb83c0499a1b431740e6ae18dc3499ae9946ee4550ee4c14bfb43",
+      "AGENTS.md": "1440cc3cdb73744fbd1f3107663a738d41ebfedd6f36ec27990a824c41d14f2d",
+      "CONTRIBUTING.md": "6ebe4c137fa6e4ad2a2054abef017bc5d26a9ec72d2e0876853cf02261103cda",
+      "DEVELOPMENT_WORKFLOW.md": "aadd2038f3b8302892091573703417a1fa5108c274b2a2d630ea08ac9aee1181",
+      "README.md": "53e7682246c23df54c50bd925e2a2104f3a56e2489d74d11bd08731431831fc4",
+      "package.json": "95f93bfb550700ff4b4a7a379f1ed431a398fc61f82896e33c05afc5033426ce",
+      "skills/openleaf-build-pipeline/SKILL.md": "451e163b82910f06d2294a14270eb0dff78c3e428266132a3ddba92b96c21eca",
+      "skills/openleaf-change-intake/SKILL.md": "28bab3c9aa237cb421bdfb42272932e806d4770875952091476f490707d21979",
+      "skills/openleaf-core-regression/SKILL.md": "3fcb68813554121f5921fae32a4732cd6c61c760f72eadbf9179de3810291a05",
+      "skills/openleaf-device-gate/SKILL.md": "70628bfc01bdbf50ac56edf3f1ce4503818f967bc131897b884605675f939bad",
+      "skills/openleaf-evidence-ledger/SKILL.md": "5ab3e3e650f4e25f41b4e34ee9fcbd77f76f77fcc4ec86713b4a43b8166a72ed",
+      "validation/classify_change_types.py": "f20b4826c0f404b56ac3f932a2ffb842c54d7ddcabec99b68919a49e06e329ac",
+      "validation/evidence-template.json": "92a2430065d81695d343225d474dd93685f2498bea898f9d6653ecb769411898",
+      "validation/require_checks.py": "fac3458897cb30bec882dd5f28f0559df9466cf77053c917a7e397061617c1c0",
+      "validation/run-core-tests.py": "71f6125921c601abc30dc93aa7109759889db571b2208ce70889bd47a1b1f899",
+      "validation/test_classify_change_types.py": "d5e1fb13f33ad13171aa37a40c1708b592269d130e782d0fa468c8447b246a4a",
+      "报告/README.md": "73a644b6578f433d32b96662477e318fdaeddfdf68724fc161f679516876cb92"
+    },
+    "buildFileSha256": {
+      "app/build.gradle": "2d1da8e725e49586e06854c96aaf174135f3b71c8b23b27509496a67bc0fe078",
+      "package-lock.json": "2b54ca7ac10334ed92bf3f2c85e44408d7da0030d1ace46184939058538d8285",
+      "gradle/wrapper/gradle-wrapper.properties": "032a71c92fc7f3c1cadf8880f0554b71aa6beb411f97ac253aa93932cb3784d5",
+      "app/src/main/assets/index.android.bundle": "c6e0093b6926b7efa99c58e3a30d0b6a03e3a0816959f855492b4e09a0c7ce65"
+    },
+    "androidSnapshot": {
+      "path": "build/gate-b/s",
+      "manifestSha256": "ef81e923da0badd021c4c31bb5848ae3bd028f20ee5cb8a0ed860f0b2629a27a",
+      "verifiedFiles": 385,
+      "laterDifferences": [
+        "app/src/debug/AndroidManifest.xml",
+        "app/src/debug/java/org/openleaf/reader/MediaSourceInstrumentation.java",
+        "app/src/main/java/org/openleaf/reader/ExploreComics.java",
+        "app/src/main/java/org/openleaf/reader/ExtensionPackActivity.java",
+        "app/src/main/java/org/openleaf/reader/ExtensionPackBoundary.java",
+        "app/src/main/java/org/openleaf/reader/ExtensionPackManifest.java",
+        "app/src/main/java/org/openleaf/reader/MediaSourceActivity.java",
+        "app/src/main/java/org/openleaf/reader/MediaSourceClient.java",
+        "app/src/main/java/org/openleaf/reader/SourceSearchIntent.java",
+        "app/src/main/java/org/openleaf/reader/VeneraSandbox.java",
+        "app/src/test/java/org/openleaf/reader/ExploreSourceProtocolTest.java"
+      ]
+    }
+  },
+  "change": {
+    "goal": "按路径选择 CI 验证范围，让本地与 CI 共用 core、RN 和 Android 检查入口。",
+    "expected": "识别已知路径并取并集。没有可信差异就跑全量。汇总拒绝错误分类、任务取消、失败和意外跳过。",
+    "actual": "两份工作流通过本地自测及表达式模拟。补丁在干净 Git 基线上通过应用与反向检查。仅本地交付。",
+    "rootCauseEvidence": "原工作流没有稳定汇总项。DigestExportTest、LocalBookImportContractTest 和 RN smoke.test.cjs 直接读取原生输入，单按模块目录分类会漏检。",
+    "files": [
+      ".github/workflows/android.yml",
+      "AGENTS.md",
+      "CONTRIBUTING.md",
+      "DEVELOPMENT_WORKFLOW.md",
+      "README.md",
+      "package.json",
+      "skills/openleaf-build-pipeline/SKILL.md",
+      "skills/openleaf-change-intake/SKILL.md",
+      "skills/openleaf-core-regression/SKILL.md",
+      "skills/openleaf-device-gate/SKILL.md",
+      "skills/openleaf-evidence-ledger/SKILL.md",
+      "validation/classify_change_types.py",
+      "validation/evidence-template.json",
+      "validation/require_checks.py",
+      "validation/run-core-tests.py",
+      "validation/test_classify_change_types.py",
+      "报告/README.md"
+    ]
+  },
+  "environment": {
+    "os": "Windows 11",
+    "jdk": "Temurin 21.0.13.1 (--release 17 for core)",
+    "node": "v22.24.0",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": "",
+    "npm": "11.20.0",
+    "python": "3.13.0",
+    "agp": "9.2.1",
+    "buildTools": "37.0.0",
+    "packages": {
+      "react-native": "0.88.2",
+      "react": "19.3.0",
+      "typescript": "6.0.3",
+      "@react-native-community/cli": "20.2.0"
+    },
+    "ci": "ubuntu-latest / Temurin 17 / Python 3.12 / Node ^22.13.0",
+    "ndk": "27.0.12077973",
+    "cmake": "3.22.1"
+  },
+  "commands": [
+    "python -B -m unittest discover -s validation -p 'test_classify_change_types.py' -v",
+    "actionlint .github/workflows/android.yml",
+    "node build/gate-b/expressions/final.mjs ../../..",
+    "python -B validation/classify_change_types.py --event pull_request --base 77cb2e83c05754385fc92bda0dfe401a6fdc2dab --head 8f162be873593c1dcf2c30893e6d910765c2c64e --evidence build/gate-b/real-diff-final.json (Git workspace)",
+    "git rev-list --parents HEAD (Git workspace)",
+    "python validation/run-core-tests.py --output-dir build/gate-b/core",
+    "npm ci --offline --no-audit --no-fund",
+    "npm test",
+    "npm run typecheck",
+    "npm run bundle:android",
+    "python -B validation/run-core-tests.py --output-dir build/gate-b/core-refresh",
+    "./gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain --max-workers=2",
+    "./gradlew.bat --no-daemon '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=GBK' :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain --max-workers=2 --continue",
+    "./gradlew.bat --no-daemon '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=GBK' :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain --max-workers=2 --continue",
+    "./gradlew.bat --no-daemon '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=GBK' :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain --max-workers=2 --continue",
+    "./gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain --max-workers=2 --continue",
+    "python -B validation/check-rn-apk.py build/gate-b/s/app/build/outputs/apk/debug",
+    "git apply --check --whitespace=error-all openleaf-change-gate-8f162be.patch",
+    "git apply --whitespace=error-all openleaf-change-gate-8f162be.patch",
+    "git apply --reverse --check --whitespace=error-all openleaf-change-gate-8f162be.patch",
+    "python validation/run-core-tests.py (clean patch)",
+    ".\\gradlew.bat --no-daemon --continue \"-Pandroid.aapt2FromMavenOverride=$localAapt\" '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=GBK' :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain (clean patch)"
+  ],
+  "checks": [
+    {
+      "id": "GATE",
+      "name": "分类、Git 差异与汇总自测",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/tests-final.log"
+      ]
+    },
+    {
+      "id": "YAML",
+      "name": "actionlint 1.7.12 与本地 Actions 表达式模拟",
+      "status": "PASS",
+      "passed": 15,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/expressions-final.json",
+        "build/gate-b/expressions/final.mjs"
+      ],
+      "allowed": 6,
+      "blocked": 9,
+      "method": "@actions/expressions, actual YAML conditions, outputs, toJSON(needs), actual require_checks.py. Simulated always() and cancelled(), success of selected job steps."
+    },
+    {
+      "id": "HISTORY",
+      "name": "Git 副本可达提交按第一父提交回放",
+      "status": "PASS",
+      "passed": 71,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "asset/01_GitHub代码库/OpenLeaf-0.72.0/build/gate-b/history-replay-final.json",
+        "asset/01_GitHub代码库/OpenLeaf-0.72.0/build/gate-b/real-diff-final.json"
+      ],
+      "selectionCounts": {
+        "full": 66,
+        "core": 1,
+        "docs": 4
+      },
+      "rootCommits": 2,
+      "emptyDiffs": 1,
+      "comparisonErrors": 0,
+      "pullRequestComparison": {
+        "mode": "full",
+        "core": true,
+        "rn": true,
+        "android": true,
+        "full": true,
+        "reason": "Shared, cross-layer or unknown path changed.",
+        "paths": [
+          ".github/workflows/android.yml",
+          "CONTRIBUTING.md",
+          "README.md",
+          "app/src/main/java/org/openleaf/reader/MediaSourceActivity.java",
+          "gradlew",
+          "validation/run-core-tests.py"
+        ],
+        "event": "pull_request",
+        "base": "77cb2e83c05754385fc92bda0dfe401a6fdc2dab",
+        "head": "8f162be873593c1dcf2c30893e6d910765c2c64e"
+      }
+    },
+    {
+      "id": "CORE-INITIAL",
+      "name": "主源码首次全量 core",
+      "status": "PASS",
+      "passed": 148,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/core/results.json"
+      ],
+      "excluded": {
+        "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+      }
+    },
+    {
+      "id": "CORE",
+      "name": "JVM core 自动发现",
+      "status": "PASS",
+      "passed": 149,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/core-refresh/results.json",
+        "build/gate-b/core-refresh/logs/"
+      ],
+      "excluded": {
+        "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+      }
+    },
+    {
+      "id": "NPM",
+      "name": "Node 22 隔离目录离线安装",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/npm22/result.json",
+        "build/gate-b/npm22/install.log"
+      ],
+      "packages": 464
+    },
+    {
+      "id": "RN",
+      "name": "npm test",
+      "status": "PASS",
+      "passed": 47,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/npm22/test.log"
+      ]
+    },
+    {
+      "id": "TS",
+      "name": "TypeScript --noEmit",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/npm22/typecheck.log"
+      ]
+    },
+    {
+      "id": "BUNDLE",
+      "name": "Metro 生成结果与源码 bundle 一致",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/npm22/bundle.log",
+        "build/gate-b/npm22/result.json"
+      ],
+      "artifact": {
+        "path": "app/src/main/assets/index.android.bundle",
+        "bytes": 1081025,
+        "sha256": "C6E0093B6926B7EFA99C58E3A30D0B6A03E3A0816959F855492B4E09A0C7CE65",
+        "matchesSource": true
+      }
+    },
+    {
+      "id": "JVM",
+      "name": "Windows 中文路径下 GradleWorkerMain 无法加载",
+      "status": "FAIL",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/gradle.log",
+        "build/gate-b/worker-codepage.json"
+      ]
+    },
+    {
+      "id": "LINT-INITIAL",
+      "name": "MediaSourceActivity.java 使用了不符合约束的常量",
+      "status": "FAIL",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/pre-fix-lint-results-debug.txt",
+        "build/gate-b/gradle-final.log"
+      ]
+    },
+    {
+      "id": "LINT-FIX",
+      "name": "并行迁移改用 Intent.FLAG_GRANT_READ_URI_PERMISSION 后回归",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/gradle-verified.log"
+      ]
+    },
+    {
+      "id": "PREFAB",
+      "name": "原生构建阶段 CXX1429",
+      "status": "FAIL",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/gradle-native.log"
+      ]
+    },
+    {
+      "id": "Debug",
+      "name": "临时 ASCII 盘符下构建隔离快照",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/gradle-current.log",
+        "build/gate-b/gradle-artifacts-current.json",
+        "build/gate-b/gradle-inputs-current.json",
+        "build/gate-b/gradle-run-current.json"
+      ]
+    },
+    {
+      "id": "JUnit",
+      "name": "Gradle 单元测试",
+      "status": "PASS",
+      "passed": 33,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/gradle-current.log",
+        "build/gate-b/gradle-artifacts-current.json",
+        "build/gate-b/gradle-inputs-current.json",
+        "build/gate-b/gradle-run-current.json"
+      ],
+      "suites": 8,
+      "skipped": 0
+    },
+    {
+      "id": "Lint",
+      "name": "lintDebug",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/gradle-current.log",
+        "build/gate-b/gradle-artifacts-current.json",
+        "build/gate-b/gradle-inputs-current.json",
+        "build/gate-b/gradle-run-current.json"
+      ],
+      "errors": 0,
+      "warnings": 294
+    },
+    {
+      "id": "APK",
+      "name": "四个 ABI 的 Debug APK 内置 bundle 与对应源码一致",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/s/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk",
+        "build/gate-b/s/app/build/outputs/apk/debug/app-x86_64-debug.apk",
+        "build/gate-b/s/app/build/outputs/apk/debug/app-x86-debug.apk",
+        "build/gate-b/s/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk"
+      ]
+    },
+    {
+      "id": "PATCH",
+      "name": "独立基线应用、反向检查、逐文件比对并排除用户应用改动",
+      "status": "PASS",
+      "passed": 17,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/patch-result.json",
+        "../交付/OpenLeaf-8f162be/openleaf-change-gate-8f162be.patch"
+      ]
+    },
+    {
+      "id": "PATCH-GATE",
+      "name": "干净补丁门禁自测",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/apply-w3qceqsv/tests.log"
+      ]
+    },
+    {
+      "id": "PATCH-CORE",
+      "name": "干净补丁默认 core 入口",
+      "status": "PASS",
+      "passed": 146,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/apply-w3qceqsv/source/build/core-baseline/results.json"
+      ],
+      "excluded": {
+        "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+      }
+    },
+    {
+      "id": "PATCH-NPM",
+      "name": "隔离的基线 RN 输入和补丁 package.json，Node 22 离线安装",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "asset/01_GitHub代码库/OpenLeaf-0.72.0/build/gate-b/npm22-head/result.json"
+      ],
+      "packages": 550
+    },
+    {
+      "id": "PATCH-RN",
+      "name": "基线 RN 测试",
+      "status": "PASS",
+      "passed": 39,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "asset/01_GitHub代码库/OpenLeaf-0.72.0/build/gate-b/npm22-head/result.json"
+      ]
+    },
+    {
+      "id": "PATCH-TS",
+      "name": "基线类型检查",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "asset/01_GitHub代码库/OpenLeaf-0.72.0/build/gate-b/npm22-head/result.json"
+      ]
+    },
+    {
+      "id": "PATCH-BUNDLE",
+      "name": "基线 Metro bundle 与 HEAD 原件相同",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "asset/01_GitHub代码库/OpenLeaf-0.72.0/build/gate-b/npm22-head/result.json"
+      ],
+      "artifact": {
+        "path": "app/src/main/assets/index.android.bundle",
+        "bytes": 1183759,
+        "sha256": "48707235A984DBA5EAEA6DC6379CCBA898EF2B3E9E25CB8228513E8106A9A183",
+        "matchesHead": true,
+        "matchesWorkingTree": false
+      }
+    },
+    {
+      "id": "PATCH-APK",
+      "name": "干净补丁构建和 APK 校验",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/apply-w3qceqsv/android-evidence.json",
+        "build/gate-b/apply-w3qceqsv/gradle.log"
+      ],
+      "bundleSha256": "48707235a984dba5eaea6dc6379ccba898ef2b3e9e25cb8228513e8106a9a183",
+      "aaptSha256": "1f02121ed78cf80865c1dfae460d227021bc64338f307591a6a8686f0e100233"
+    },
+    {
+      "id": "PATCH-JUNIT",
+      "name": "干净补丁 Android 单元测试",
+      "status": "PASS",
+      "passed": 33,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/apply-w3qceqsv/android-evidence.json",
+        "build/gate-b/apply-w3qceqsv/gradle.log"
+      ],
+      "suites": 8,
+      "skipped": 0
+    },
+    {
+      "id": "PATCH-LINT",
+      "name": "干净补丁 Android Lint",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/apply-w3qceqsv/android-evidence.json",
+        "build/gate-b/apply-w3qceqsv/gradle.log"
+      ],
+      "errors": 0,
+      "warnings": 292
+    },
+    {
+      "id": "ACTIONS",
+      "name": "远端 GitHub Actions",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [],
+      "reason": "本地交付，未推送或更改分支保护。"
+    },
+    {
+      "id": "DEVICE",
+      "name": "设备及 ADR-003 体验门禁",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [],
+      "reason": "工作流变更，本轮未做设备验收。"
+    },
+    {
+      "id": "PATCH-README",
+      "name": "在独立本地 Git 克隆中执行说明内的应用代码，仅替换目录输入",
+      "status": "PASS",
+      "passed": 17,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/gate-b/readme-proof.json"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/gate-b/s/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "7cea483fe535d123b7e9298c4557432080efd2a92416464f40d32b9883855663",
+      "bytes": 33915371,
+      "bundleSha256": "c6e0093b6926b7efa99c58e3a30d0b6a03e3a0816959f855492b4e09a0c7ce65",
+      "source": "parallel-rn-migration",
+      "nativeModuleSha256": "33ee720f7a992b00cafd4066660f81ea3ed246d0299e7d46f95974d5208b1dc6"
+    },
+    {
+      "path": "build/gate-b/s/app/build/outputs/apk/debug/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "20b79bd1007266f5b8e064d980ea3bcd9de34764ec8198b1a13a5a7d400ed61b",
+      "bytes": 46015696,
+      "bundleSha256": "c6e0093b6926b7efa99c58e3a30d0b6a03e3a0816959f855492b4e09a0c7ce65",
+      "source": "parallel-rn-migration",
+      "nativeModuleSha256": "3de1de0de8247dbde00bbbc1844080c34601311005d470064b431114e93c9d05"
+    },
+    {
+      "path": "build/gate-b/s/app/build/outputs/apk/debug/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "d7ec063ccb1b61f3143ef17f179ad871eb5e97566d5733fcdeb7441c862e52da",
+      "bytes": 46778839,
+      "bundleSha256": "c6e0093b6926b7efa99c58e3a30d0b6a03e3a0816959f855492b4e09a0c7ce65",
+      "source": "parallel-rn-migration",
+      "nativeModuleSha256": "880fcffb40f16de6e57fb2d6b7197f359abe778b367a21ed2f3a509cefe2efa3"
+    },
+    {
+      "path": "build/gate-b/s/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "d72e9a5a28863fdf1c2245d4c2ec6f8983b1b445dd82d9f06fea961468e416d7",
+      "bytes": 46642695,
+      "bundleSha256": "c6e0093b6926b7efa99c58e3a30d0b6a03e3a0816959f855492b4e09a0c7ce65",
+      "source": "parallel-rn-migration",
+      "nativeModuleSha256": "6785f862ccd9b2a9a6e0a71c339af1bb0f3b2cdcdd6cb3c40b1a9dbe9f2c7047"
+    },
+    {
+      "path": "build/gate-b/apply-w3qceqsv/source/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "25eecdcd87b433dbe8209a4f7a835c6e9da3cc1164f9c659c30c29e8abc000b7",
+      "bytes": 29315715,
+      "bundleSha256": "48707235a984dba5eaea6dc6379ccba898ef2b3e9e25cb8228513e8106a9a183",
+      "source": "clean-patch"
+    },
+    {
+      "path": "build/gate-b/apply-w3qceqsv/source/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "7a17266c9da98e3da5670f557708649efae5ce01c4e4ee3dcd26387899734231",
+      "bytes": 39374237,
+      "bundleSha256": "48707235a984dba5eaea6dc6379ccba898ef2b3e9e25cb8228513e8106a9a183",
+      "source": "clean-patch"
+    },
+    {
+      "path": "build/gate-b/apply-w3qceqsv/source/app/build/outputs/apk/debug/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "595ca2fff55113ded75fab8d425918f268e3405efaea6508d4d7d6de29afc844",
+      "bytes": 39381739,
+      "bundleSha256": "48707235a984dba5eaea6dc6379ccba898ef2b3e9e25cb8228513e8106a9a183",
+      "source": "clean-patch"
+    },
+    {
+      "path": "build/gate-b/apply-w3qceqsv/source/app/build/outputs/apk/debug/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "73f4b11e4c3022bbafc18daa9e025e5a05ddd106ab330e1c34cbe59d058faa7e",
+      "bytes": 39032329,
+      "bundleSha256": "48707235a984dba5eaea6dc6379ccba898ef2b3e9e25cb8228513e8106a9a183",
+      "source": "clean-patch"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "本地使用 Windows 和 JDK 21。CI 配置为 Ubuntu 和 JDK 17，尚未执行托管工作流。",
+    "npm ci 在隔离目录中使用本地缓存，未验证在线下载。",
+    "CatalogProtocolTest.java 依赖 Android runtime 和 org.json，沿用排除规则，未计入 JVM 通过数。",
+    "仅构建 Debug。未运行 instrumentation、设备交互或 ADR-003 体验验收。",
+    "71 个提交的回放按各提交的第一父提交计算，不能推算真实 PR 或 CI 节省时间。",
+    "主源码 Android 结果对应隔离快照。并行开发后发生变化的已记录输入见 androidSnapshot.laterDifferences。RN 0.88.2 及其工具链调整单独归档，不进入 Git 补丁。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false,
+    "releaseSigned": false,
+    "scope": "工作流和门禁补丁。应用版本 0.72.0 (84)，不含并行迁移。"
+  },
+  "patch": {
+    "base": "8f162be873593c1dcf2c30893e6d910765c2c64e",
+    "path": "../交付/OpenLeaf-8f162be/openleaf-change-gate-8f162be.patch",
+    "sha256": "21e03d02698bc76cbff2b8b8e786c0aaa2c448b7bb6a9d9c4fc69686afe39baa",
+    "size": 68155,
+    "files": [
+      ".github/workflows/android.yml",
+      "AGENTS.md",
+      "CONTRIBUTING.md",
+      "DEVELOPMENT_WORKFLOW.md",
+      "README.md",
+      "package.json",
+      "skills/openleaf-build-pipeline/SKILL.md",
+      "skills/openleaf-change-intake/SKILL.md",
+      "skills/openleaf-core-regression/SKILL.md",
+      "skills/openleaf-device-gate/SKILL.md",
+      "skills/openleaf-evidence-ledger/SKILL.md",
+      "validation/classify_change_types.py",
+      "validation/evidence-template.json",
+      "validation/require_checks.py",
+      "validation/run-core-tests.py",
+      "validation/test_classify_change_types.py",
+      "报告/README.md"
+    ],
+    "check": true,
+    "applied": true,
+    "reverseCheck": true,
+    "matchingFiles": 17,
+    "workingMediaExcluded": true,
+    "originalIndexUnchanged": true,
+    "excludedWorkingFiles": [
+      "rn-shell/src/screens/MediaScreen.tsx",
+      "app/src/main/assets/index.android.bundle"
+    ],
+    "branch": "release-0.72.0-review",
+    "appliedFileSha256": {
+      ".github/workflows/android.yml": "3ad5cdf2f95451ef04cb53cba14b5d0ce34537c107789bc5c841cfe5e8b3a927",
+      "AGENTS.md": "6694387bae3abb79b2d25fe4279217cec2bd55ed068dda4eafef5777bfd82183",
+      "CONTRIBUTING.md": "6fb9c383678a14f69b6b58ae6ab2307c3332c7489ebd05d93fc58d0e1b4142d0",
+      "DEVELOPMENT_WORKFLOW.md": "65afe37a6d3468b0d8986c973f266b62fb2c2da797004b26838b650ffce691fa",
+      "README.md": "9d7b2c1d58fd72cf1ac96539cdb67ba612637dfec8b93b310dfb45435e54791b",
+      "package.json": "e44c5c0dce846807b03c15d009c9a262c33b82f3e5cf50264e9c650f8bf3650f",
+      "skills/openleaf-build-pipeline/SKILL.md": "29098361c9714393f6860d1084eda7570b925ba1747138c294a4846f7dc14e2f",
+      "skills/openleaf-change-intake/SKILL.md": "55b666f42e2cd97858643754ea5af8469790c7107a002577301b901fbc7d41ee",
+      "skills/openleaf-core-regression/SKILL.md": "38c72ef6e75f434e619953b23426d1b2db92360f558534c48ea6167a2ca04cea",
+      "skills/openleaf-device-gate/SKILL.md": "7a399a7e9c41f2de63f65cdc5d43dba3b6d6855e129c9b429e54b6ad28e7284d",
+      "skills/openleaf-evidence-ledger/SKILL.md": "5ab3e3e650f4e25f41b4e34ee9fcbd77f76f77fcc4ec86713b4a43b8166a72ed",
+      "validation/classify_change_types.py": "f20b4826c0f404b56ac3f932a2ffb842c54d7ddcabec99b68919a49e06e329ac",
+      "validation/evidence-template.json": "92a2430065d81695d343225d474dd93685f2498bea898f9d6653ecb769411898",
+      "validation/require_checks.py": "fac3458897cb30bec882dd5f28f0559df9466cf77053c917a7e397061617c1c0",
+      "validation/run-core-tests.py": "71f6125921c601abc30dc93aa7109759889db571b2208ce70889bd47a1b1f899",
+      "validation/test_classify_change_types.py": "d5e1fb13f33ad13171aa37a40c1708b592269d130e782d0fa468c8447b246a4a",
+      "报告/README.md": "529eadc497f255a5c9f32b7a6bdc5abc33886abd1db3d95dc8b3d1bbf9cfd52d"
+    }
+  }
+}

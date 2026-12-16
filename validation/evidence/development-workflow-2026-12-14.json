@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-14",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": ""
+  },
+  "change": {
+    "goal": "统一 OpenLeaf 开发流程，固化核心规则并将重复流程制作成项目 Skills。",
+    "expected": "提供按变更类型选择验证层的主流程、五个有效 Skill、可复用证据字段和一致的设备规则。",
+    "actual": "新增主流程与项目规则、五个 Skills、证据模板；更新贡献指南、测试说明、学习路径和 README 入口。",
+    "rootCauseEvidence": "流程规则分散在 CONTRIBUTING.md、TESTING.md、ADR、验证脚本和交接单；主源码副本无 Git 元数据。可见浅历史显示 2026-12-14 的版本准备提交后，23 分钟内又修订 CI、构建说明和测试 runner。",
+    "files": [
+      "AGENTS.md",
+      "DEVELOPMENT_WORKFLOW.md",
+      "CONTRIBUTING.md",
+      "TESTING.md",
+      "LEARNING_PATH.md",
+      "README.md",
+      "skills/openleaf-change-intake/SKILL.md",
+      "skills/openleaf-core-regression/SKILL.md",
+      "skills/openleaf-build-pipeline/SKILL.md",
+      "skills/openleaf-device-gate/SKILL.md",
+      "skills/openleaf-evidence-ledger/SKILL.md",
+      "validation/evidence-template.json",
+      "validation/evidence/development-workflow-2026-12-14.json",
+      "报告/开发流程与Skills建设报告-2026-12-14.md"
+    ]
+  },
+  "environment": {
+    "os": "Windows PowerShell",
+    "jdk": "",
+    "node": "",
+    "gradle": "",
+    "androidCompileSdk": "36 (from app/build.gradle)",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": ""
+  },
+  "commands": [
+    "python <skill-creator>/scripts/quick_validate.py <each OpenLeaf/skills/openleaf-*>",
+    "python -c \"import json; json.load(open('OpenLeaf/validation/evidence-template.json', encoding='utf-8'))\"",
+    "Python relative-Markdown-link check over README.md, CONTRIBUTING.md, TESTING.md, LEARNING_PATH.md, AGENTS.md, DEVELOPMENT_WORKFLOW.md, and five SKILL.md files"
+  ],
+  "checks": [
+    {
+      "id": "SKILLS-01",
+      "name": "Validate project Skill structure and frontmatter",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "All five skills/openleaf-*/SKILL.md passed quick_validate.py."
+      ]
+    },
+    {
+      "id": "DOCS-01",
+      "name": "Parse evidence template JSON",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "Python json.load accepted validation/evidence-template.json."
+      ]
+    },
+    {
+      "id": "DOCS-02",
+      "name": "Check local Markdown links in workflow entry documents",
+      "status": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "No missing relative links in seven project entry documents and five Skill files."
+      ]
+    },
+    {
+      "id": "APP-01",
+      "name": "Run application tests and build",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "This change only modifies workflow documentation and Skill files."
+      ]
+    },
+    {
+      "id": "DEVICE-01",
+      "name": "Run Android device acceptance",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "No application behavior changed."
+      ]
+    }
+  ],
+  "artifacts": [],
+  "fixtures": [],
+  "limitations": [
+    "The active source workspace has no .git metadata. A separate shallow review snapshot exists, but it is not a complete history of development or PR review.",
+    "No application tests, Gradle build, APK generation, or device tests were run because the change is documentation-only.",
+    "At the time of this documentation-only round, CI still used a hand-maintained core test list and had no RN/TypeScript/bundle checks. The follow-up is recorded in ci-alignment-2026-12-14.json."
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

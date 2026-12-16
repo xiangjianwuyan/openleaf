@@ -1,0 +1,6 @@
+<resources>
+    <!-- Android 15+ only: opt out of enforced edge-to-edge for the RN shell theme. -->
+    <style name="RnShellTheme" parent="BaseRnShellTheme">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "date": "",
+  "workspace": {
+    "path": "",
+    "gitAvailable": false,
+    "commitOrSnapshotId": ""
+  },
+  "change": {
+    "goal": "",
+    "expected": "",
+    "actual": "",
+    "rootCauseEvidence": "",
+    "files": []
+  },
+  "environment": {
+    "os": "",
+    "jdk": "",
+    "node": "",
+    "gradle": "",
+    "androidCompileSdk": "",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": ""
+  },
+  "commands": [],
+  "checks": [
+    {
+      "id": "",
+      "name": "",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": ""
+    }
+  ],
+  "fixtures": [],
+  "limitations": [],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

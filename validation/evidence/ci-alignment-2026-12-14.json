@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-14",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": ""
+  },
+  "change": {
+    "goal": "统一本地与 CI 的 core 测试发现逻辑，并把 RN/npm、TypeScript 和 Android bundle 检查加入 CI。",
+    "expected": "CI 直接调用本地 core runner；RN 单测、TypeScript、bundle、Android build/lint 使用明确的锁定环境和共享 npm 脚本。",
+    "actual": "CI 已改为调用自动发现 runner，增加 npm ci、RN 单测、typecheck、Android bundle 和 Android build/lint；runner 修复了 Linux classpath 分隔符，并支持隔离本轮输出目录。",
+    "rootCauseEvidence": "原 CI 手写测试清单覆盖范围小于本地 core-tests/*Test.java 自动发现结果；runner javac classpath 硬编码分号，Linux 下不能正确分隔依赖；CI 原先未配置 Node、TypeScript 或 bundle 步骤。",
+    "files": [
+      ".github/workflows/android.yml",
+      "validation/run-core-tests.py",
+      "package.json",
+      "DEVELOPMENT_WORKFLOW.md",
+      "CONTRIBUTING.md",
+      "skills/openleaf-core-regression/SKILL.md",
+      "skills/openleaf-build-pipeline/SKILL.md",
+      "validation/evidence/development-workflow-2026-12-14.json"
+    ]
+  },
+  "environment": {
+    "os": "Windows PowerShell",
+    "jdk": "Temurin 21.0.13.1; CI is configured for Temurin 17",
+    "node": "v26.13.1; npm 11.20.0; CI is configured for Node 22",
+    "gradle": "Wrapper 8.13",
+    "androidCompileSdk": "36",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": ""
+  },
+  "commands": [
+    "python validation/run-core-tests.py --output-dir build/core-workflow-final",
+    "npm test",
+    "npm run typecheck",
+    "npx --no-install react-native bundle --platform android --dev false --entry-file rn-shell/index.js --bundle-output build/rn-bundle-verify/index.android.bundle --assets-dest build/rn-bundle-verify/res",
+    "node -e \"parse .github/workflows/android.yml and verify shared core, typecheck, and bundle steps\"",
+    "python -m py_compile validation/run-core-tests.py",
+    ".\\gradlew.bat --no-daemon :app:assembleDebug :app:lintDebug --console=plain"
+  ],
+  "checks": [
+    {
+      "id": "CORE-01",
+      "name": "Shared automatic core test discovery and execution",
+      "status": "PASS",
+      "passed": 148,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/core-workflow-final/results.json",
+        "build/core-workflow-final/logs/",
+        "CatalogProtocolTest.java remains explicitly excluded because it requires Android runtime and org.json."
+      ]
+    },
+    {
+      "id": "RN-01",
+      "name": "React Native npm tests",
+      "status": "PASS",
+      "passed": 40,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "npm test output: tests 40, pass 40, fail 0."
+      ]
+    },
+    {
+      "id": "TS-01",
+      "name": "TypeScript no-emit check",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "npm run typecheck completed with exit code 0."
+      ]
+    },
+    {
+      "id": "BUNDLE-01",
+      "name": "React Native Android bundle generation",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "Metro generated build/rn-bundle-verify/index.android.bundle (1,185,319 bytes); app source assets were not overwritten."
+      ]
+    },
+    {
+      "id": "CI-CONFIG-01",
+      "name": "Parse CI YAML and verify shared check steps",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "Node yaml parser accepted .github/workflows/android.yml and found the shared core runner, npm typecheck, and Android bundle steps.",
+        "python -m py_compile accepted validation/run-core-tests.py."
+      ]
+    },
+    {
+      "id": "ANDROID-01",
+      "name": "Local Gradle assembleDebug and lintDebug",
+      "status": "FAIL",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "The build failed at :app:processDebugResources while AAPT compiled PNG resources from dependency AARs (React Android, AppCompat, AndroidX Core). The local log also reported SDK XML version 4 against a tool that supports through version 3; the exact cause was not isolated."
+      ]
+    },
+    {
+      "id": "CI-RUN-01",
+      "name": "Remote GitHub Actions execution",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "The workspace has no Git metadata and no remote Actions run was triggered."
+      ]
+    },
+    {
+      "id": "DEVICE-01",
+      "name": "Android device acceptance",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "No application behavior changed and no device acceptance was requested."
+      ]
+    }
+  ],
+  "artifacts": [],
+  "fixtures": [],
+  "limitations": [
+    "The local Gradle resource compilation failure remains unresolved; the workflow must be observed on its Ubuntu runner before treating the full Android CI lane as passing.",
+    "Remote GitHub Actions was not run from this workspace because it has no Git metadata.",
+    "Core verification ran on Windows with JDK 21; CI is configured for JDK 17. Both compile with --release 17, but the configured CI execution has not yet been observed.",
+    "No device validation was performed."
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

@@ -1,0 +1,362 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-15",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": "sha256:3247162131c49704081171d172ff296515cca031eaed9a038cee39f9e8f1cffe",
+    "snapshotAt": "2026-12-15T11:15:05+08:00",
+    "checkedAt": "2026-12-15T11:29:43+08:00",
+    "includedFiles": 896,
+    "manifest": "build/status-1215/verified-inputs.json",
+    "differencesAgainstWorkspace": []
+  },
+  "change": {
+    "goal": "核对项目进度、成熟度与后续计划，统一含报告字样的文件存放位置。",
+    "expected": "明确原始记录、当前验证与未验收项。",
+    "actual": "独立副本自动检查通过。并行设备日志单列。未操作设备或更改产品源码。",
+    "rootCauseEvidence": "阶段性接口和测试夹具不同步。独立副本初次漏拷 app/lint.xml，补齐项目原配置重跑后通过。首次测试服务退出超时原因未定。",
+    "files": [
+      "../AGENTS.md",
+      "AGENTS.md",
+      "报告/README.md",
+      "报告/项目工作总结报告-2026-12-15.md",
+      "validation/evidence/project-status-2026-12-15.json",
+      "../交付/OpenLeaf-8f162be/README.md",
+      "../交付/OpenLeaf-8f162be/SHA256SUMS",
+      "报告/变更门禁补丁验证报告-8f162be-2026-12-15.md"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "Temurin 21.0.13.1",
+    "node": "26.13.1",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": "",
+    "npm": "11.20.0",
+    "python": "3.13.0",
+    "reactNative": "0.88.2",
+    "typescript": "6.0.3"
+  },
+  "commands": [
+    "python validation/classify_change_types.py --event local --evidence build/status-1215/classification.json",
+    "python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "python validation/run-core-tests.py --output-dir build/core",
+    "npm.cmd ci --offline --no-fund --no-audit",
+    "npm.cmd test",
+    "npm.cmd run typecheck",
+    "python validation/test-rn-picker-contract.py",
+    "npm.cmd run bundle:android -- --max-workers 2",
+    "python validation/build-android-windows.py",
+    "python validation/check-rn-apk.py",
+    "validation.require_checks.enforce(needs) [local, based on verified outputs]"
+  ],
+  "checks": [
+    {
+      "id": "1",
+      "name": "10:58 Java 分页对象与 Kotlin 数组接口不一致",
+      "status": "FAIL",
+      "passed": null,
+      "failed": null,
+      "evidence": [
+        "build/status-1215/android.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "2",
+      "name": "11:09 旧测试夹具缺 search",
+      "status": "FAIL",
+      "passed": 45,
+      "failed": 4,
+      "evidence": [
+        "build/status-1215/rn2.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "3",
+      "name": "11:12 取消方法和参数契约",
+      "status": "FAIL",
+      "passed": 52,
+      "failed": 2,
+      "evidence": [
+        "build/status-1215/rn3.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "4",
+      "name": "11:15 Core",
+      "status": "PASS",
+      "passed": 149,
+      "failed": 0,
+      "evidence": [
+        "build/status-1215/v4/build/core/results.json",
+        "build/status-1215/v4/build/core/logs"
+      ],
+      "note": "{'CatalogProtocolTest.java': 'Uses Android runtime and org.json; run its Android checks separately'}"
+    },
+    {
+      "id": "5",
+      "name": "RN",
+      "status": "PASS",
+      "passed": 54,
+      "failed": 0,
+      "evidence": [
+        "build/status-1215/rn4.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "6",
+      "name": "TypeScript + bundle",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/status-1215/types4.log",
+        "build/status-1215/bundle4.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "7",
+      "name": "Picker",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "evidence": [
+        "build/status-1215/picker4.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "8",
+      "name": "Android 首轮 Fixture.close 超时",
+      "status": "FAIL",
+      "passed": 37,
+      "failed": 1,
+      "evidence": [
+        "build/status-1215/android4.log",
+        "build/status-1215/first-junit"
+      ],
+      "note": ""
+    },
+    {
+      "id": "9",
+      "name": "Android 单测独立重跑",
+      "status": "PASS",
+      "passed": 38,
+      "failed": 0,
+      "evidence": [
+        "build/status-1215/second-junit",
+        "build/status-1215/android4-recheck.log"
+      ],
+      "note": "同一轮 Lint 单列。最终 Gradle 复用此单测结果。"
+    },
+    {
+      "id": "10",
+      "name": "缺少项目 app/lint.xml 的隔离副本",
+      "status": "FAIL",
+      "passed": null,
+      "failed": 152,
+      "evidence": [
+        "build/status-1215/lint-missing-config.xml"
+      ],
+      "note": "全部为 UnsafeOptInUsageError，归类为验证环境问题。"
+    },
+    {
+      "id": "11",
+      "name": "补齐原配置的 Debug 构建和 Lint",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/status-1215/gradle-final.log",
+        "build/status-1215/v4/app/build/reports/lint-results-debug.xml"
+      ],
+      "note": "295 warnings"
+    },
+    {
+      "id": "12",
+      "name": "APK 内 bundle 和启动库检查",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "evidence": [
+        "build/status-1215/apk-final.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "13",
+      "name": "本地分类及汇总",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "evidence": [
+        "build/status-1215/gate.log",
+        "build/status-1215/classification.json",
+        "build/status-1215/local-gate.json"
+      ],
+      "note": ""
+    },
+    {
+      "id": "14",
+      "name": "独立验证副本设备验收、远端 CI、发布",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "15",
+      "name": "用户原始异常书、ol037 旧备份回放",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "evidence": [],
+      "note": "缺失原始样本"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/status-1215/v4/app/src/main/assets/index.android.bundle",
+      "sha256": "9adfa6838e47f74d95e86d2bb02d7da0eb6ff4166ec03c66eac1ebb7e8d468f6",
+      "packageName": "",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "size": 1083101
+    },
+    {
+      "path": "build/status-1215/v4/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "sha256": "63e19fbbbd4db47f4b2a34d9fa88171cf37c05bda347192d657120b65ced484c",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "size": 46643847
+    },
+    {
+      "path": "build/status-1215/v4/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk",
+      "sha256": "c583ef111ac4a81f0b631159cd32d9905006099c51d7fd1f8c9fe2172143076c",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "size": 33916523
+    },
+    {
+      "path": "build/status-1215/v4/app/build/outputs/apk/debug/app-x86-debug.apk",
+      "sha256": "5b2e68f010d4116fdf0ee298b2dadea66ac20104be4c7ed57e178c271e662229",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "size": 46779991
+    },
+    {
+      "path": "build/status-1215/v4/app/build/outputs/apk/debug/app-x86_64-debug.apk",
+      "sha256": "6dfeba44bce69c48f3e591a1b8418f4946fba5e03fbdddb039beb25933258bf9",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "size": 46016848
+    },
+    {
+      "path": "build/explore-20261215/candidate.apk",
+      "sha256": "69e3e8d05a2ac8e90360160f99af84f31dcdebf5a0e00855d2eeec7b7f4f887e",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "size": 134337207
+    },
+    {
+      "path": "build/explore-20261215/qa-standard.apk",
+      "sha256": "60b38fbf4df2451ea0697fcc24e6d1fcb58b3d5e1d94886d868c840f73a4422e",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "size": 132854701
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "qa-fixtures/OpenLeafLocatorQA/OpenLeaf QA Album.cue",
+      "sha256": "cd271c3e966d56cfb3728464c549c17ef09d896cc9f06dcda2fcb477ad8cdfe7",
+      "usage": "仅复核本地文件摘要"
+    },
+    {
+      "path": "qa-fixtures/OpenLeafLocatorQA/OpenLeaf QA Album.wav",
+      "sha256": "8fad0ba0790f01a620cd9e9805de6a0b05247fa25ac124c8f604a7753dd5c9c5",
+      "usage": "仅复核本地文件摘要"
+    }
+  ],
+  "limitations": [
+    "主副本无 Git 历史。独立 Git 副本为 8f162be。",
+    "未以本次调试 APK 运行设备测试。设备记录对应并行 QA 包。",
+    "不按汇总将故障或临时快照的数量相加。",
+    "未验证个人原书、真实在线服务或跨 OEM 稳定性。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "parallelQA": {
+    "package": "org.openleaf.reader.localreaderqa",
+    "api": 32,
+    "source": "另一路已有验收记录，本轮只读核对",
+    "matchingManifestEntries": 22,
+    "readerOpenReturn": 6,
+    "mediaSourceChecks": 22,
+    "evidence": [
+      {
+        "path": "build/explore-20261215/smoke-instrument.log",
+        "sha256": "fd24931bfaaebbcd131f1a30fb47bc075f4453709170f7efd15cb41ae284a66d"
+      },
+      {
+        "path": "build/explore-20261215/media-instrument.log",
+        "sha256": "811d6654afe7e5d99c457a5c325e7bd3e7ad6424e974d2477c8603d4f1f9b098"
+      },
+      {
+        "path": "build/explore-20261215/candidate-device.txt",
+        "sha256": "363c4daea7ca6f783b7fa6d168f27f280b86b988cd44d0f284e1b7744b77a586"
+      },
+      {
+        "path": "build/explore-20261215/changes.json",
+        "sha256": "a6a9db61067124be5a5b297bb4e0b2ecc83fe1acdf29e9817910c4db9466236c"
+      },
+      {
+        "path": "build/explore-20261215/candidate-feed-music-B.json",
+        "sha256": "ddeefa318f58d8d7cb7c2349583ebc0efc38d0f5b84807265c8c074a90a93a9c"
+      },
+      {
+        "path": "build/explore-20261215/candidate-feed-video-B.json",
+        "sha256": "f78c1fdf9a099bac23dddaff455d0489b40b3f7ff992681e09fc447dc64631c2"
+      },
+      {
+        "path": "build/explore-20261215/candidate-search-music-B.json",
+        "sha256": "f60023bc1c28b19816f37b1b2ce2b7e690ae74ac33e5710a101517e174525ac9"
+      },
+      {
+        "path": "build/explore-20261215/candidate-search-video-B.json",
+        "sha256": "638769d960d6f00c16a97ee8eaffd30840c202f5930644772c4e6693ca6bfcfa"
+      }
+    ]
+  },
+  "externalSourceManifest": "build/status-1215/primary-sources.json",
+  "delivery": {
+    "archive": "../交付/OpenLeaf-8f162be-local.zip",
+    "archiveSha256": "6eb380ecd786f92da61cf13a0dbb19226820e477aa37cc9f0e8a262046d2efa3",
+    "movedFrom": "../交付/OpenLeaf-8f162be/验证报告.md",
+    "movedTo": "报告/变更门禁补丁验证报告-8f162be-2026-12-15.md",
+    "reportSha256": "8c2a04f75b90728f7acd991cd660a99afa12fdf7765f5d5454e5a8ca53dbf177",
+    "directoryChecksums": "../交付/OpenLeaf-8f162be/SHA256SUMS",
+    "note": "保留原封存 ZIP。工作区副本的验证报告归档并修正相对链接，补丁和 verification.json 与 ZIP 逐字节相同。"
+  }
+}
