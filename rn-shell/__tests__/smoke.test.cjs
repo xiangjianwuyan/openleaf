@@ -68,12 +68,30 @@ test('native openNative whitelist covers every screen exposed by RN entry points
     assert.match(bridge, new RegExp(`"${s}"`), `bridge missing screen ${s}`);
   }
 });
-test('video entries route distinctly and the Media video tab has no duplicate header action', () => {
+test('audio empty state stays audio-only and keeps music and TTS paths', () => {
+  const media = read('rn-shell/src/screens/MediaScreen.tsx');
+  const audioStart = media.indexOf("{tab === 'audio' ? <>");
+  const audioEnd = media.indexOf("{tab === 'video' ? (", audioStart);
+  const audioBlock = media.slice(audioStart, audioEnd);
+  assert.doesNotMatch(audioBlock, /已下载视频|downloadedVideos/);
+  assert.match(audioBlock, /styles\.audioEmpty/);
+  assert.match(audioBlock, /accessibilityLabel="打开本地音乐库"[\s\S]*openNativeScreen\('localMusic'\)/);
+  assert.match(audioBlock, /setTab\('tts'\)/);
+  assert.match(audioBlock, /从书库开始朗读/);
+  const headerStart = media.indexOf('<PageHeader');
+  const header = media.slice(headerStart, media.indexOf('/>', headerStart));
+  assert.match(header, /label: '添加音频'[\s\S]*openNativeScreen\('audioPlayer'\)/);
+});
+
+test('video sources share one panel, retain their distinct routes, and avoid a duplicate header action', () => {
   const media = read('rn-shell/src/screens/MediaScreen.tsx');
   const videoBlock = media.slice(media.indexOf("{tab === 'video' ? ("), media.indexOf("{isTts ? <>", media.indexOf("{tab === 'video' ? (")));
-  assert.match(videoBlock, /title="选择视频文件"[\s\S]*openNativeScreen\('video'\)/);
-  assert.match(videoBlock, /title="本地文件夹"[\s\S]*openNativeScreen\('videoFolders'\)/);
-  assert.match(videoBlock, /title="已下载视频"[\s\S]*openNativeScreen\('downloadedVideos'\)/);
+  assert.match(videoBlock, /styles\.videoEmpty/);
+  assert.match(videoBlock, /styles\.videoSourcePanel/);
+  assert.match(videoBlock, /视频来源/);
+  assert.match(videoBlock, /设备文件夹[\s\S]*openNativeScreen\('videoFolders'\)/);
+  assert.match(videoBlock, /离线下载[\s\S]*openNativeScreen\('downloadedVideos'\)/);
+  assert.match(videoBlock, /选择单个视频[\s\S]*openNativeScreen\('video'\)/);
   const header = media.slice(media.indexOf('<PageHeader'), media.indexOf('/>', media.indexOf('<PageHeader')));
   assert.doesNotMatch(header, /tab === 'video'.*打开本机视频/);
   const bridge = read('app/src/main/java/org/openleaf/reader/OpenLeafNativeModule.kt');

@@ -284,7 +284,7 @@ export default function MediaScreen(): React.JSX.Element {
   return (
     <View style={styles.root}>
       <ScrollView ref={scrollRef} style={styles.root} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View ref={contentRef} collapsable={false}>
+        <View ref={contentRef} collapsable={false} style={styles.pageContent}>
         <PageHeader
           title="媒体"
           subtitle={tab === 'video' ? '本机视频与离线下载' : isTts ? '系统朗读' :
@@ -313,11 +313,33 @@ export default function MediaScreen(): React.JSX.Element {
         {renderPlayer()}
         </> : null}
         {!tracks.length && !audio.resumable ? (
-          <Group>
-            <ActionRow icon="Music" title="本地音乐库" detail={overviewFailed ? '读取失败，打开查看' : overview ? '导入音乐与有声书' : '读取中…'} onPress={() => openNativeScreen('localMusic')} />
-            <ActionRow icon="Headphones" title={tts.active ? tts.title || '当前朗读' : '朗读书籍'} detail={tts.active ? tts.chapter || '当前章节' : '从书库选择'} onPress={() => setTab('tts')} />
-            <ActionRow icon="Download" title="已下载视频" detail="离线播放与续播记录" onPress={() => openNativeScreen('downloadedVideos')} />
-          </Group>
+          <View style={styles.audioEmpty}>
+            <View style={[styles.card, styles.audioWelcome, {backgroundColor: p.card, borderColor: p.line}]}>
+              <View style={styles.audioWelcomeHead}>
+                <View style={[styles.audioIconTile, {backgroundColor: p.accentSoft}]}>
+                  <Icon name="Music" size={22} color={p.cloth} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={[styles.audioWelcomeTitle, {color: p.ink, fontFamily: FONTS.serif}]}>从本地曲库开始</Text>
+                  <Text style={[styles.audioWelcomeDetail, {color: p.ink2}]}>
+                    {overviewFailed ? '暂时无法读取曲库，请打开本地音乐库重试。' :
+                      overview ? '导入音乐与有声书，播放后会显示在这里。' : '正在读取曲库…'}
+                  </Text>
+                </View>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="打开本地音乐库"
+                onPress={() => openNativeScreen('localMusic')}
+                style={({pressed}) => [styles.audioWelcomeAction, {backgroundColor: pressed ? p.cloth2 : p.cloth}]}>
+                <Icon name="Plus" size={16} color={p.onAccent} />
+                <Text style={[styles.audioWelcomeActionText, {color: p.onAccent}]}>打开本地音乐库</Text>
+              </Pressable>
+            </View>
+            <Group>
+              <ActionRow icon="Headphones" title={tts.active ? tts.title || '当前朗读' : '从书库开始朗读'}
+                detail={tts.active ? tts.chapter || '正在朗读' : '选择一本书开始听书'}
+                onPress={() => setTab('tts')} />
+            </Group>
+          </View>
         ) : <>
         <View style={styles.sectionHead}>
           <Text style={[styles.sectionTitle, {color: p.ink, fontFamily: FONTS.serif}]}>
@@ -447,11 +469,41 @@ export default function MediaScreen(): React.JSX.Element {
         </> : null}
 
         {tab === 'video' ? (
-          <Group>
-            <ActionRow icon="Film" title="选择视频文件" detail="从设备选择单个视频，播放进度由原生播放器保存" onPress={() => openNativeScreen('video')} />
-            <ActionRow icon="Folder" title="本地文件夹" detail="浏览你授权目录中的视频文件" onPress={() => openNativeScreen('videoFolders')} />
-            <ActionRow icon="Download" title="已下载视频" detail="浏览离线缓存的视频与续播记录" onPress={() => openNativeScreen('downloadedVideos')} />
-          </Group>
+          <View style={styles.videoEmpty}>
+            <View style={[styles.videoSourcePanel, {backgroundColor: p.card, borderColor: p.line}]}>
+              <View style={styles.videoSourceHeading}>
+                <Text style={[styles.videoSourceTitle, {color: p.ink, fontFamily: FONTS.serif}]}>视频来源</Text>
+                <Text style={[styles.videoSourceSubtitle, {color: p.ink2}]}>按视频所在位置打开</Text>
+              </View>
+              <View style={styles.videoSourceGrid}>
+                <Pressable accessibilityRole="button" accessibilityLabel="浏览设备文件夹中的视频"
+                  accessibilityHint="打开你已授权访问的目录"
+                  onPress={() => openNativeScreen('videoFolders')}
+                  style={({pressed}) => [styles.videoSourceCard,
+                    {backgroundColor: pressed ? p.rail : p.paper2, borderColor: p.line}]}>
+                  <Icon name="Folder" size={20} color={p.cloth} />
+                  <Text style={[styles.videoSourceLabel, {color: p.ink}]}>设备文件夹</Text>
+                  <Text style={[styles.videoSourceDetail, {color: p.ink2}]}>浏览已授权目录</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="打开离线下载视频"
+                  accessibilityHint="浏览应用保存的视频和续播记录"
+                  onPress={() => openNativeScreen('downloadedVideos')}
+                  style={({pressed}) => [styles.videoSourceCard,
+                    {backgroundColor: pressed ? p.rail : p.paper2, borderColor: p.line}]}>
+                  <Icon name="Download" size={20} color={p.cloth} />
+                  <Text style={[styles.videoSourceLabel, {color: p.ink}]}>离线下载</Text>
+                  <Text style={[styles.videoSourceDetail, {color: p.ink2}]}>已保存的视频与续播</Text>
+                </Pressable>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="选择单个视频"
+                accessibilityHint="从设备选择一个视频文件播放"
+                onPress={() => openNativeScreen('video')}
+                style={({pressed}) => [styles.videoPickAction, {backgroundColor: pressed ? p.cloth2 : p.cloth}]}>
+                <Icon name="Film" size={17} color={p.onAccent} />
+                <Text style={[styles.videoPickActionText, {color: p.onAccent}]}>选择单个视频</Text>
+              </Pressable>
+            </View>
+          </View>
         ) : null}
 
         {isTts ? <>
@@ -581,8 +633,28 @@ function MiniBtn({icon, label, onPress, danger}: {icon: IconName; label: string;
 const styles = StyleSheet.create({
   root: {flex: 1},
   flex: {flex: 1, minWidth: 0},
-  scroll: {paddingBottom: 24},
+  scroll: {flexGrow: 1, paddingBottom: 24},
+  pageContent: {flexGrow: 1},
   card: {marginHorizontal: 16, borderWidth: 1, borderRadius: 16},
+  audioEmpty: {flex: 1, justifyContent: 'center', gap: 12},
+  audioWelcome: {padding: 16, gap: 14},
+  audioWelcomeHead: {flexDirection: 'row', alignItems: 'flex-start', gap: 12},
+  audioIconTile: {width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center'},
+  audioWelcomeTitle: {fontSize: 16, fontWeight: '700'},
+  audioWelcomeDetail: {fontSize: 12, lineHeight: 18, marginTop: 4},
+  audioWelcomeAction: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 42, borderRadius: 11},
+  audioWelcomeActionText: {fontSize: 13, fontWeight: '600'},
+  videoEmpty: {flex: 1, justifyContent: 'center'},
+  videoSourcePanel: {marginHorizontal: 16, padding: 14, gap: 12, borderWidth: 1, borderRadius: 16},
+  videoSourceHeading: {gap: 3},
+  videoSourceTitle: {fontSize: 17, fontWeight: '700'},
+  videoSourceSubtitle: {fontSize: 12, lineHeight: 18},
+  videoSourceGrid: {flexDirection: 'row', gap: 10},
+  videoSourceCard: {flex: 1, minHeight: 104, padding: 12, gap: 6, borderWidth: 1, borderRadius: 12},
+  videoSourceLabel: {fontSize: 13, fontWeight: '600'},
+  videoSourceDetail: {fontSize: 11, lineHeight: 16},
+  videoPickAction: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 44, borderRadius: 11},
+  videoPickActionText: {fontSize: 13, fontWeight: '600'},
   player: {padding: 16},
   emptyCard: {padding: 22, alignItems: 'center', gap: 10},
   emptyText: {fontSize: 13, lineHeight: 20, textAlign: 'center'},
