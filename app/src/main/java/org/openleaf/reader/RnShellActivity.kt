@@ -2,11 +2,14 @@ package org.openleaf.reader
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.ViewGroup
 import android.widget.ProgressBar
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -35,6 +38,27 @@ class RnShellActivity : ReactActivity() {
         // React recreates this tree from app data. Saving its native views can exceed Binder's limit.
         val content = findViewById<ViewGroup>(android.R.id.content)
         content?.getChildAt(0)?.isSaveFromParentEnabled = false
+        if (content != null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            applicationInfo.targetSdkVersion >= 35
+        ) {
+            applySystemBarInsets(content)
+        }
+    }
+
+    /**
+     * Android 16 起强制 edge-to-edge；将实时系统栏和刘海安全区留在 RN 内容之外，
+     * 让顶部滚动页头与底部标签始终完整可见，同时保留原始窗口 Insets 供键盘处理。
+     */
+    private fun applySystemBarInsets(content: ViewGroup) {
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val safeInsets = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(safeInsets.left, safeInsets.top, safeInsets.right, safeInsets.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(content)
     }
 
     /** 通知 RN 刷新书库；调用方必须在主线程。 */
