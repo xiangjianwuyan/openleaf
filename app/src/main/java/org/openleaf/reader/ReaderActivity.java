@@ -573,8 +573,7 @@ public final class ReaderActivity extends Activity {
         matchActions.addView(Ui.secondaryToken(this,"结果列表",this::openSearch,"查看搜索结果列表"),Ui.weight());
         matchActions.addView(Ui.secondaryToken(this,"清除",this::clearSearch,"清除搜索结果"),Ui.weight());searchControls.addView(matchActions);
         searchControls.setVisibility(View.GONE);topChrome.addView(searchControls);
-        horizontalPages = supportsPaging()
-                && (style.vertical || prefs.getBoolean("readerHorizontalPages", false));
+        horizontalPages = usesPagedLayout();
         pageIndex = pageAnchor = enterPageDirection = 0;
         readerPages = null;
         readerSelectionActive = false;
@@ -676,6 +675,7 @@ public final class ReaderActivity extends Activity {
             public void onDestroyActionMode(android.view.ActionMode mode) {
                 readerSelectionActive = false;
                 scroll.setSelectionActive(false);
+                if (verticalText != null) verticalText.clearVerticalSelectionAnchor();
             }
         });
         applyTextStyle();
@@ -2153,7 +2153,7 @@ public final class ReaderActivity extends Activity {
                 // Keep this separately so progress does not jump back after reopening.
                 if (bottom) y = Math.max(0, text.getHeight() - scroll.getHeight());
                 if (horizontalPages) {
-                    if (style.vertical && verticalText != null) {
+                    if (verticalReadingEnabled() && verticalText != null) {
                         int count = verticalText.verticalPageCount();
                         int pageHeight = Math.max(1, scroll.getHeight());
                         int[] bottoms = new int[count];
@@ -2176,7 +2176,10 @@ public final class ReaderActivity extends Activity {
                     showPageFrame(layout);
                     int enterDirection = enterPageDirection;
                     enterPageDirection = 0;
-                    if (enterDirection != 0) scroll.enter(enterDirection, EinkMode.motionLevel(einkMode, pageMotion));
+                    if (enterDirection != 0) {
+                        int motionDirection = verticalReadingEnabled() ? -enterDirection : enterDirection;
+                        scroll.enter(motionDirection, EinkMode.motionLevel(einkMode, pageMotion));
+                    }
                 } else {
                     enterPageDirection = 0;
                     scroll.scrollTo(0, y);
@@ -2306,7 +2309,7 @@ public final class ReaderActivity extends Activity {
         int line = layout.getLineForVertical(y);
         int current = layout.getLineStart(line);
         if (horizontalPages && readerPages == null) return;
-        if (style.vertical && verticalText != null) {
+        if (verticalReadingEnabled() && verticalText != null) {
             pageIndex = Math.max(0, Math.min(verticalText.verticalPageCount() - 1, pageIndex));
             current = verticalText.verticalOffsetForPage(pageIndex);
             pendingLineFraction = 0;
@@ -2351,9 +2354,26 @@ public final class ReaderActivity extends Activity {
 
     private boolean supportsPaging() { return isTextFormat() && !onlineBook; }
 
+    /** MOBI-family reflowable text also uses the native vertical grid; fixed-layout and online views do not. */
+    private boolean supportsVerticalReading() {
+        String format = currentRecord == null ? "" : currentRecord.format;
+        return !onlineBook && org.openleaf.reader.core.ReaderFormatCapabilities
+                .supportsNativeVerticalText(format);
+    }
+
+    private boolean verticalReadingEnabled() {
+        return style != null && style.vertical && supportsVerticalReading();
+    }
+
+    /** Keep the old horizontal-page preference scoped to TXT/MD while allowing vertical MOBI paging. */
+    private boolean usesPagedLayout() {
+        return (supportsPaging() && prefs.getBoolean("readerHorizontalPages", false))
+                || verticalReadingEnabled();
+    }
+
     private void syncPageScrollRange() {
         // Allow the final short page to start at its own line rather than clamping to the previous page.
-        int reserve = horizontalPages && !style.vertical ? scroll.getHeight() : 0;
+        int reserve = horizontalPages && !verticalReadingEnabled() ? scroll.getHeight() : 0;
         // Fullscreen and chrome visibility never change text coordinates.
         int top = 0;
         if (scrollContent.getPaddingBottom() != reserve || scrollContent.getPaddingTop() != top) {
@@ -2374,7 +2394,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showPageFrame(Layout layout) {
-        if (style.vertical && verticalText != null) {
+        if (verticalReadingEnabled() && verticalText != null) {
             verticalText.setVerticalPage(pageIndex);
             pageAnchor = verticalText.verticalOffsetForPage(pageIndex);
             scroll.scrollTo(0, 0);
@@ -2403,7 +2423,7 @@ public final class ReaderActivity extends Activity {
     private boolean turnPage(int direction) {
         if (!horizontalPages || restoring || readerSelectionActive || readerPages == null || book == null)
             return false;
-        int pageCount = style.vertical && verticalText != null
+        int pageCount = verticalReadingEnabled() && verticalText != null
                 ? verticalText.verticalPageCount() : readerPages.count();
         int next = pageIndex + direction;
         int motion = EinkMode.motionLevel(einkMode, pageMotion);
@@ -2419,7 +2439,7 @@ public final class ReaderActivity extends Activity {
         } else {
             scroll.preparePaperTurn(motion, paperColor);
             pageIndex = next;
-            if (style.vertical && verticalText != null) {
+            if (verticalReadingEnabled() && verticalText != null) {
                 pageAnchor = verticalText.verticalOffsetForPage(next);
                 verticalText.setVerticalPage(next);
                 showPageFrame(text.getLayout());
@@ -2429,7 +2449,7 @@ public final class ReaderActivity extends Activity {
                 pageAnchor = layout.getLineStart(readerPages.firstLine(next));
                 showPageFrame(layout);
             }
-            scroll.enter(direction, motion);
+            scroll.enter(verticalReadingEnabled() ? -direction : direction, motion);
             save();
             noteInteraction();
         }
@@ -2438,7 +2458,7 @@ public final class ReaderActivity extends Activity {
 
     private void setHorizontalPages(boolean next) {
         if (book == null || !supportsPaging() || restoring) return;
-        boolean effective = next || style.vertical;
+        boolean effective = (supportsPaging() && next) || verticalReadingEnabled();
         prefs.edit().putBoolean("readerHorizontalPages", next).apply();
         if (horizontalPages == effective) return;
         save();
@@ -3950,7 +3970,7 @@ public final class ReaderActivity extends Activity {
         applyBodyFont();
         appliedFontSettingsKey = fontSettingsKey();
         if (verticalText != null) {
-            verticalText.setVerticalStyle(style.vertical, style.lineSpacingMultiplier(),
+            verticalText.setVerticalStyle(verticalReadingEnabled(), style.lineSpacingMultiplier(),
                     style.letterSpacingEm(), style.align, style.indentChars(),
                     style.paraSpacingSp(fontSize) >= fontSize ? 1 : 0);
             if (scroll != null) verticalText.setVerticalViewportHeight(scroll.getHeight());
@@ -4454,8 +4474,7 @@ public final class ReaderActivity extends Activity {
         }
         editor.apply();
         syncTypography();
-        boolean nextPaged = supportsPaging()
-                && (style.vertical || prefs.getBoolean("readerHorizontalPages", false));
+        boolean nextPaged = usesPagedLayout();
         if (horizontalPages != nextPaged) {
             horizontalPages = nextPaged;
             readerPages = null;
@@ -4652,8 +4671,8 @@ public final class ReaderActivity extends Activity {
                 || style.convert != next.convert() || style.vertical != next.vertical()
                 || style.stylePreset != next.preset()
                 || !fontSettingsKey().equals(appliedFontSettingsKey);
-        boolean nextPaged = supportsPaging()
-                && (next.vertical() || prefs.getBoolean("readerHorizontalPages", false));
+        boolean nextPaged = (supportsPaging() && prefs.getBoolean("readerHorizontalPages", false))
+                || (supportsVerticalReading() && next.vertical());
         boolean pagingChanged = horizontalPages != nextPaged;
         if (typographyChanged || pagingChanged) {
             stopScrollPage();
@@ -4814,11 +4833,14 @@ public final class ReaderActivity extends Activity {
         Button immersive = settingsItemButton("", () -> { }, "沉浸阅读");
         LinearLayout zones = Ui.column(this);
         Runnable refresh = () -> {
-            ReaderTapZones.bind(zones, horizontalPages);
-            mode.setText("阅读方式：" + (horizontalPages ? "左右分页" : "滚动"));
-            mode.setEnabled(supportsPaging());
+            boolean vertical = verticalReadingEnabled();
+            ReaderTapZones.bind(zones, horizontalPages, vertical);
+            mode.setText("阅读方式：" + (vertical ? "竖排右到左" : horizontalPages ? "左右分页" : "滚动"));
+            mode.setEnabled(supportsPaging() && !vertical);
             // A11Y-1: 禁用态也要让 TalkBack 读出原因，不能只靠下方灰色说明文字。
-            mode.setContentDescription(supportsPaging()
+            mode.setContentDescription(vertical
+                    ? "阅读方式：竖排右到左分页；关闭竖排后可切换滚动或横排分页"
+                    : supportsPaging()
                     ? "阅读方式：" + (horizontalPages ? "左右分页" : "滚动") + "，点击切换"
                     : "阅读方式不可用：左右分页仅适用于本地 TXT / MD，当前格式不支持");
             motion.setText(horizontalPages ? "翻页动画：" + PAGE_MOTIONS[pageMotion] : "翻页动画（仅左右分页）");
@@ -4831,12 +4853,15 @@ public final class ReaderActivity extends Activity {
             immersive.setContentDescription("沉浸阅读：" + (immersiveEnabled ? "开" : "关")
                     + "，点击切换；也可短按屏幕中部随时进入全屏");
         };
-        mode.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("阅读方式")
+        mode.setOnClickListener(v -> {
+            if (verticalReadingEnabled()) return;
+            new AlertDialog.Builder(this).setTitle("阅读方式")
                 .setSingleChoiceItems(new String[]{"滚动", "左右分页"}, horizontalPages ? 1 : 0, (d, selected) -> {
                     setHorizontalPages(selected == 1);
                     refresh.run();
                     d.dismiss();
-                }).setNegativeButton("取消", null).show());
+                }).setNegativeButton("取消", null).show();
+        });
         motion.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("翻页动画")
                 .setSingleChoiceItems(PAGE_MOTIONS, pageMotion, (d, selected) -> {
                     pageMotion = selected;
@@ -4929,7 +4954,7 @@ public final class ReaderActivity extends Activity {
         float fraction = horizontalPages ? xFraction : yFraction;
         int direction = ReaderTapZones.direction(fraction);
         if (direction == 0) toggleFullscreen();
-        else if (horizontalPages) turnPage(direction);
+        else if (horizontalPages) turnPage(verticalReadingEnabled() ? -direction : direction);
         else scrollPage(direction);
     }
 

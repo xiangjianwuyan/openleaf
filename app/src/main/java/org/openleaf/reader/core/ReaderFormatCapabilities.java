@@ -3,10 +3,9 @@ package org.openleaf.reader.core;
 import java.util.Locale;
 
 /**
- * ReaderFormatCapabilities：阅读器 core 格式能力策略。
- *
- * <p>把纯文本重排、文本分章/编码覆盖与原生文档结构分开判定，避免将 TXT 规则套到
- * EPUB 的 XHTML、MOBI 的原生章节或 PDF/漫画固定版式上。</p>
+ * 文件名：ReaderFormatCapabilities.java
+ * 所属模块：Android / reader.core 格式能力
+ * 文件职责：集中判断编码、分章、段落修复和本地竖排可用的阅读格式边界。
  */
 public final class ReaderFormatCapabilities {
     private ReaderFormatCapabilities() { }
@@ -26,6 +25,11 @@ public final class ReaderFormatCapabilities {
         return supportsTextEncodingAndChapterRules(kind)
                 || "mobi".equals(kind) || "prc".equals(kind)
                 || "azw".equals(kind) || "azw3".equals(kind);
+    }
+
+    /** ReaderActivity 可用原生竖排网格呈现的可重排文本，不含独立 WebView 的 EPUB。 */
+    public static boolean supportsNativeVerticalText(String format) {
+        return supportsTextViewParagraphReflow(format);
     }
 
     private static String normalize(String format) {

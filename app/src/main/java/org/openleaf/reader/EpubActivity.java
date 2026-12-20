@@ -161,7 +161,8 @@ public final class EpubActivity extends Activity {
         dialoguePalette = Math.max(0, Math.min(DIALOGUE_PALETTE_NAMES.length - 1,
                 prefs.getInt("epubDialoguePalette_" + id, 0)));
         savedCfi = prefs.getString("epubCfi_" + id, "");
-        paged = prefs.getBoolean("epub_paged", true);
+        // EPUB 竖排按屏宽翻页；禁用分页会把书写方向切到 WebView 的另一条滚动轴。
+        paged = initialTypography.vertical() || prefs.getBoolean("epub_paged", true);
         pageIndex = Math.max(0, prefs.getInt("epub_page_" + id, 0));
         if (state != null) {
             chapter = state.getInt("chapter", chapter); scrollY = state.getInt("scroll", scrollY);
@@ -485,7 +486,8 @@ public final class EpubActivity extends Activity {
                 awaitFonts(view, page, myGeneration, () -> view.postVisualStateCallback(myGeneration, new WebView.VisualStateCallback() {
                     @Override public void onComplete(long token) {
                         if (web != view || token != myGeneration || currentPage != page) return;
-                        view.evaluateJavascript(EpubPageLayout.bootstrap(paged, imagePage, myGeneration), ignored -> {
+                        view.evaluateJavascript(EpubPageLayout.bootstrap(paged, imagePage, myGeneration,
+                                renderedTypography != null && renderedTypography.vertical()), ignored -> {
                             if (web != view || myGeneration != generation || currentPage != page) return;
                             int seekY = target;
                             if (seekFraction >= 0) {
@@ -1362,7 +1364,7 @@ public final class EpubActivity extends Activity {
         else {
             // With the book's own layout, let its page geometry decide; the shared margin tier yields.
             css += EpubPageLayout.css(paged,
-                    originalLayout ? 20 : typography.sideMarginDp(), originalLayout);
+                    originalLayout ? 20 : typography.sideMarginDp(), originalLayout, typography.vertical());
             // Intent rules come after the layout rules so the shared tiers win over base CSS.
             css += TypographyCss.build(typography, originalLayout);
         }
@@ -1823,11 +1825,14 @@ public final class EpubActivity extends Activity {
         });
         Button mode = Ui.button(this, pageModeLabel(), () -> {});
         mode.setOnClickListener(v -> {
+            // 竖排页依赖从右向左分页，只有切回横排后才开放连续滚动模式。
+            if (currentTypography().vertical()) return;
             paged = !paged;
             prefs.edit().putBoolean("epub_paged", paged).apply();
             mode.setText(pageModeLabel());
             requestStyleReload();
         });
+        mode.setEnabled(!currentTypography().vertical());
         advanced.addView(mode);
         Button lineControl = layoutControl("行距", "line", new String[]{"紧凑", "原样", "宽松"});
         Button paraControl = layoutControl("段距", "paragraph", new String[]{"紧凑", "原样", "宽松"});
@@ -1845,6 +1850,17 @@ public final class EpubActivity extends Activity {
         advanced.addView(indentControl);
         advanced.addView(intentControl("简繁", TypographyIntent.CONVERT,
                 new String[]{"原文", "简转繁", "繁转简"}));
+        Button vertical = Ui.button(this,
+                "排版方向：" + (currentTypography().vertical() ? "竖排" : "横排"), () -> {});
+        vertical.setOnClickListener(v -> {
+            int next = currentTypography().vertical() ? 0 : 1;
+            updateTypography(TypographyIntent.VERTICAL, next, () -> {
+                vertical.setText("排版方向：" + (next == 0 ? "横排" : "竖排"));
+                mode.setEnabled(next == 0);
+                mode.setText(pageModeLabel());
+            });
+        });
+        advanced.addView(vertical);
         advanced.addView(intentControl("排版预设", TypographyIntent.PRESET,
                 new String[]{"自定义", "紧凑", "标准", "宽松", "小说", "漫画"}));
         advanced.addView(intentControl("自动翻页", TypographyIntent.AUTOTURN,
@@ -1888,7 +1904,10 @@ public final class EpubActivity extends Activity {
         return control;
     }
 
-    private String pageModeLabel() { return paged ? "翻页：左右分页" : "翻页：上下滚动"; }
+    private String pageModeLabel() {
+        if (currentTypography().vertical()) return "翻页：竖排右到左";
+        return paged ? "翻页：左右分页" : "翻页：上下滚动";
+    }
 
     private void changeFont(int delta, Runnable refresh) {
         int next = Math.max(TypographyIntent.FONT_MIN, Math.min(TypographyIntent.FONT_MAX, font + delta));
@@ -1936,6 +1955,10 @@ public final class EpubActivity extends Activity {
         if (field == TypographyIntent.PRESET) intent.applyPreset(value);
         else intent.set(field, value);
         intent.writeTo(new PrefsIntStore(prefs, prefs.edit()));
+        if (field == TypographyIntent.VERTICAL && intent.vertical() && !paged) {
+            paged = true;
+            prefs.edit().putBoolean("epub_paged", true).apply();
+        }
         font = intent.fontSize();
         if (field == TypographyIntent.AUTOTURN) {
             autoTurnIndex = intent.autoTurnIndex();
@@ -1948,12 +1971,16 @@ public final class EpubActivity extends Activity {
     /** Apply global changes once; this book's layout exceptions are already merged by currentTypography(). */
     private void syncSharedTypography() {
         TypographyIntent next = currentTypography();
+        if (next.vertical() && !paged) {
+            paged = true;
+            prefs.edit().putBoolean("epub_paged", true).apply();
+        }
         if (autoTurnIndex != next.autoTurnIndex()) {
             autoTurnIndex = next.autoTurnIndex();
             if (readerResumed) scheduleAutoTurn();
         }
         if (renderedTypography == null || !pageReady || turning || styleReloading) return;
-        for (int field = TypographyIntent.FONT; field <= TypographyIntent.CONVERT; field++) {
+        for (int field = TypographyIntent.FONT; field <= TypographyIntent.VERTICAL; field++) {
             if (renderedTypography.get(field) != next.get(field)) {
                 requestStyleReload();
                 return;

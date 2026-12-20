@@ -1,6 +1,11 @@
+/**
+ * 文件名：VerticalTextGridTest.java
+ * 所属模块：core-tests / 竖排网格
+ * 文件职责：验证竖排分页顺序、段首缩进和 UTF-16 源偏移映射。
+ */
 import java.lang.reflect.Method;
 
-/** The native vertical layout keeps source offsets intact while flowing columns right-to-left. */
+/** 验证原生竖排网格按右到左分页且不改变源文本坐标。 */
 public final class VerticalTextGridTest {
     private static int passed, failed;
 
@@ -77,7 +82,10 @@ public final class VerticalTextGridTest {
 
     private static void paragraphsStartAtIndentedColumn() throws Exception {
         Object grid = grid("甲乙\n丙丁", 4, 3, 1, 0);
+        Object firstParagraph = cell(grid, 0);
         Object nextParagraph = cell(grid, 3);
+        check(cellValue(firstParagraph, "row") == 1,
+                "the first paragraph applies the configured first-line indent");
         check(cellValue(nextParagraph, "column") == 1 && cellValue(nextParagraph, "row") == 1,
                 "a paragraph break advances to a new column and applies first-line indent");
         check(number(grid, "pageForOffset", 2) == 0,

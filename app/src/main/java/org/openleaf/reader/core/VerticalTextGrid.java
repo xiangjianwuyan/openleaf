@@ -4,12 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Source-offset-preserving grid for a basic top-to-bottom, right-to-left text layout.
+ * 文件名：VerticalTextGrid.java
+ * 所属模块：Android / reader.core 排版策略
+ * 文件职责：把原文码点映射到自上而下、列自右向左的分页网格，并保留 UTF-16 源偏移。
  *
- * <p>Cells are logical Unicode code points. A caller supplies the number of rows and
- * columns that fit on one screen; rendering, font metrics, and touch handling remain
- * platform-specific. Newlines start a fresh column and apply the requested first-line
- * indent. No source text is inserted or rewritten.</p>
+ * <p>调用方提供一页可容纳的行列数；字体测量、绘制和触摸仍由 Android 视图负责。
+ * 网格不改写正文，首段和换行后的新段都从配置的缩进位置开始。</p>
  */
 public final class VerticalTextGrid {
     public static final class Cell {
@@ -54,7 +54,7 @@ public final class VerticalTextGrid {
         int gap = Math.max(0, Math.min(columns - 1, paragraphGapColumns));
         Cell[] byUnit = new Cell[text.length()];
         List<Cell> cells = new ArrayList<Cell>();
-        int page = 0, column = 0, row = 0;
+        int page = 0, column = 0, row = indent;
 
         for (int offset = 0; offset < text.length();) {
             int codePoint = text.codePointAt(offset);

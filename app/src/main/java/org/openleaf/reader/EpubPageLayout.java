@@ -1,6 +1,10 @@
 package org.openleaf.reader;
 
-/** Trusted reader code, evaluated by the host after sanitized book content has loaded. */
+/**
+ * 文件名：EpubPageLayout.java
+ * 所属模块：Android / EPUB 阅读器
+ * 文件职责：生成受信任的阅读页布局 CSS 与页内脚本，统一处理横排、基础竖排和分页锚点。
+ */
 final class EpubPageLayout {
     private EpubPageLayout() { }
 
@@ -9,6 +13,14 @@ final class EpubPageLayout {
     static String css(boolean paged, int sideMargin) { return css(paged, sideMargin, false); }
 
     static String css(boolean paged, int sideMargin, boolean originalLayout) {
+        return css(paged, sideMargin, originalLayout, false);
+    }
+
+    /**
+     * 生成当前 EPUB 阅读模式的基础页面几何；竖排仍使用横向滚动轴完成右到左分页。
+     * @param vertical 是否使用 vertical-rl；调用方保证竖排启用时分页模式也已启用
+     */
+    static String css(boolean paged, int sideMargin, boolean originalLayout, boolean vertical) {
         // Shared intent uses the text reader's 12-64dp tiers; the old 8-32 clamp silently ate 40/48/64.
         int margin = Math.max(12, Math.min(64, sideMargin));
         int gap = 2 * margin;
@@ -21,6 +33,19 @@ final class EpubPageLayout {
                     ? "html{overflow-x:hidden;overflow-y:auto;}body{box-sizing:border-box;margin:0;padding:20px " + margin + "px 40px;}"
                     : "html{overflow-x:hidden;overflow-y:auto;}body{box-sizing:border-box;max-width:42em;margin:0 auto;padding:20px " + margin + "px 40px;}")
                 + "#epub-content{padding-bottom:1em;}";
+        if (vertical) {
+            // 竖排的每一页仍占一个屏宽；column-width 对应纵向文字的行高（物理屏高）。
+            return shared
+                    + "html{height:100%;writing-mode:vertical-rl!important;overflow-x:auto;overflow-y:hidden;touch-action:none;}"
+                    + "body{box-sizing:border-box;width:100%;height:100%;margin:0;padding:16px " + margin + "px;max-width:none;writing-mode:vertical-rl!important;}"
+                    + "#epub-content{box-sizing:border-box;width:100%;height:100%;column-width:calc(100vh - 32px);"
+                    + "column-gap:" + gap + "px;column-fill:auto;writing-mode:vertical-rl!important;text-orientation:mixed!important;}"
+                    + "#epub-content .epub-body{background-attachment:fixed!important;}"
+                    + (originalLayout ? "#epub-content img{max-width:100%;}"
+                        : "#epub-content img{max-height:calc(100vh - 8em);width:auto;}")
+                    + "#epub-content figure{break-inside:avoid;max-width:100%;}"
+                    + "#epub-content table{overflow:visible;}#epub-content pre{white-space:pre-wrap;}";
+        }
         return shared
                 // overflow:hidden would make the document non-scrollable here, so scrollTo() clamps
                 // to 0 and pages can only be reached by dragging. Keep horizontal scrolling real.
@@ -117,7 +142,12 @@ final class EpubPageLayout {
 
     /** pageGeneration 注入到页面，applyAnnotations 执行前自检，防止旧章标注画到新页。 */
     static String bootstrap(boolean paged, boolean imagePage, int pageGeneration) {
-        return "(function(){var paged=" + paged + ",imagePage=" + imagePage
+        return bootstrap(paged, imagePage, pageGeneration, false);
+    }
+
+    /** 将页方向与代次一并注入，避免竖排恢复沿用横排的 scrollX 正方向。 */
+    static String bootstrap(boolean paged, boolean imagePage, int pageGeneration, boolean vertical) {
+        return "(function(){var paged=" + paged + ",imagePage=" + imagePage + ",vertical=" + vertical
                 + ",pageGeneration=" + pageGeneration + ";" + SCRIPT + "})()";
     }
 
@@ -128,8 +158,8 @@ final class EpubPageLayout {
         function viewH(){return Math.max(1,document.documentElement.clientHeight||document.body.clientHeight||1);}
         function width(){return viewW();}
         function count(){return paged&&!imagePage?Math.max(1,Math.round(document.scrollingElement.scrollWidth/width())):1;}
-        function index(){return paged?Math.max(0,Math.min(count()-1,Math.round(window.scrollX/width()))):0;}
-        function go(n){n=Math.max(0,Math.min(count()-1,n));var x=paged?n*width():0;window.scrollTo(x,0);
+        function index(){return paged?Math.max(0,Math.min(count()-1,Math.round((vertical?-window.scrollX:window.scrollX)/width()))):0;}
+        function go(n){n=Math.max(0,Math.min(count()-1,n));var x=paged?(vertical?-n*width():n*width()):0;window.scrollTo(x,0);
           if(paged&&Math.abs(window.scrollX-x)>1){content.scrollWidth;window.scrollTo(x,0);}fitBottomIllustration();return [index(),count()];}
         function turn(delta){var target=index()+delta;return target<0||target>=count()?false:go(target);}
         var bottomIllustration;
@@ -185,7 +215,7 @@ final class EpubPageLayout {
           var layout=getComputedStyle(content);
           var available=content.clientWidth||viewW();
           var column=parseFloat(layout.columnWidth);
-          if(paged&&column>0)available=Math.min(available,column);
+          if(paged&&!vertical&&column>0)available=Math.min(available,column);
           available-=(parseFloat(layout.paddingLeft)||0)+(parseFloat(layout.paddingRight)||0);
           if(!(available>0))return;
           var elements=content.querySelectorAll('*');
@@ -216,7 +246,9 @@ final class EpubPageLayout {
           if(!scrollExtent){
             scrollExtent=document.createElement('div');
             scrollExtent.setAttribute('aria-hidden','true');
-            scrollExtent.style.cssText='position:absolute;left:0;top:0;height:1px;visibility:hidden;pointer-events:none';
+            scrollExtent.style.cssText='position:absolute;top:0;height:1px;visibility:hidden;pointer-events:none';
+            scrollExtent.style.left=vertical?'auto':'0';
+            scrollExtent.style.right=vertical?'0':'auto';
             document.body.appendChild(scrollExtent);
           }
           scrollExtent.style.width=requiredWidth+'px';
@@ -267,7 +299,7 @@ final class EpubPageLayout {
               var lo=0,hi=node.length;
               while(lo<hi){
                 var mid=Math.floor((lo+hi)/2),r=textRect(node,mid);
-                var before=paged?r.right<=20:r.bottom<=16;
+                var before=vertical&&paged?r.left>=width()-20:(paged?r.right<=20:r.bottom<=16);
                 if(before)lo=mid+1;else hi=mid;
               }
               if(lo<node.length&&visible(textRect(node,lo)))return base+lo;
@@ -279,7 +311,7 @@ final class EpubPageLayout {
         function capture(){
           var node=null,off=0;
           if(document.caretRangeFromPoint){
-            var range=document.caretRangeFromPoint(22,18+(parseFloat(getComputedStyle(content).lineHeight)||32)/2);
+            var range=document.caretRangeFromPoint(vertical?viewW()-22:22,18+(parseFloat(getComputedStyle(content).lineHeight)||32)/2);
             if(range&&content.contains(range.startContainer)){node=range.startContainer;off=range.startOffset;}
           }
           var element=node?(node.nodeType===1?node:node.parentElement):null;
@@ -296,7 +328,8 @@ final class EpubPageLayout {
             var rects=all[i].getClientRects();
             for(var j=0;j<rects.length;j++){
               var r=rects[j];
-              if(visible(r)&&(r.top<bestY-1||(Math.abs(r.top-bestY)<1&&(depth>bestDepth||(depth===bestDepth&&r.left<bestX))))){best=all[i];bestY=r.top;bestX=r.left;bestDepth=depth;}
+              var earlierX=vertical?r.left>bestX:r.left<bestX;
+              if(visible(r)&&(r.top<bestY-1||(Math.abs(r.top-bestY)<1&&(depth>bestDepth||(depth===bestDepth&&earlierX))))){best=all[i];bestY=r.top;bestX=r.left;bestDepth=depth;}
             }
           }
           if(!best)return null;
@@ -319,7 +352,11 @@ final class EpubPageLayout {
             }
             if((!r||(!r.width&&!r.height))&&last&&(last.width||last.height))r=last;
             if(!r||(!r.width&&!r.height)){var rects=e.getClientRects();r=rects.length?rects[0]:null;}
-            if(r){if(paged){var restored=restoreColumn(Math.floor((r.left+window.scrollX)/width()));restored.push(true);return restored;}window.scrollTo(0,Math.max(0,r.top+window.scrollY-16));return [0,1,0,true];}
+            if(r){if(paged){
+              var pageAtRect=vertical?Math.floor((width()-(r.left+window.scrollX))/width())
+                :Math.floor((r.left+window.scrollX)/width());
+              var restored=restoreColumn(pageAtRect);restored.push(true);return restored;
+            }window.scrollTo(0,Math.max(0,r.top+window.scrollY-16));return [0,1,0,true];}
           }
           if(paged)return restoreColumn(fallback);
           window.scrollTo(0,Math.max(0,fallback));return [0,1];

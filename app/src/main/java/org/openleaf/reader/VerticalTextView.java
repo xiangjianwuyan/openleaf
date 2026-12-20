@@ -19,8 +19,12 @@ import androidx.appcompat.widget.AppCompatTextView;
 
 import org.openleaf.reader.core.VerticalTextGrid;
 
-/** TextView-compatible basic CJK vertical renderer; source text and selection offsets stay intact. */
-final class VerticalTextView extends AppCompatTextView {
+/**
+ * 文件名：VerticalTextView.java
+ * 所属模块：Android / 本地阅读器视图
+ * 文件职责：复用 TextView 的文本、跨度和选区接口，自绘基础中文竖排网格。
+ */
+class VerticalTextView extends AppCompatTextView {
     private boolean vertical;
     private float lineMultiplier = 1.25f;
     private float extraColumnEm;
@@ -42,6 +46,7 @@ final class VerticalTextView extends AppCompatTextView {
     VerticalTextView(Context context) { super(context); }
     VerticalTextView(Context context, AttributeSet attrs) { super(context, attrs); }
 
+    /** 同步已确认的排版意图；首行缩进和段距单位均为字符格。 */
     void setVerticalStyle(boolean enabled, float lineSpacing, float letterSpacingEm,
                           int align, int indent, int paragraphGap) {
         boolean changed = vertical != enabled || lineMultiplier != lineSpacing
@@ -54,12 +59,14 @@ final class VerticalTextView extends AppCompatTextView {
         indentChars = Math.max(0, indent);
         paragraphGapColumns = Math.max(0, paragraphGap);
         if (changed) {
+            // 视图尺寸或样式变化后由 ReaderActivity 按保存的文本偏移恢复页码。
             page = 0;
             requestLayout();
             invalidate();
         }
     }
 
+    /** 切换当前网格页，不触碰原文或持久化偏移。 */
     void setVerticalPage(int next) {
         int safe = Math.max(0, Math.min(pageCount() - 1, next));
         if (page == safe) return;
@@ -68,12 +75,16 @@ final class VerticalTextView extends AppCompatTextView {
     }
 
     int verticalPage() { return page; }
+    /** 当前排版宽高下的页数，用于阅读器分页控件和进度恢复。 */
     int verticalPageCount() { return grid.pageCount(); }
     int verticalPageForOffset(int offset) { return grid.pageForOffset(offset); }
 
     int verticalOffsetForPage(int pageIndex) {
         return grid.offsetAt(Math.max(0, Math.min(pageCount() - 1, pageIndex)), 0, 0);
     }
+
+    /** ActionMode 结束后丢弃拖选锚点，避免后续翻页手势继续改动旧选区。 */
+    void clearVerticalSelectionAnchor() { selectionAnchor = -1; }
 
     void setVerticalViewportHeight(int height) {
         int next = Math.max(0, height);
@@ -199,7 +210,7 @@ final class VerticalTextView extends AppCompatTextView {
             if (underline || strike) {
                 float lineX = x + columnStep * .32f;
                 paint.setStrokeWidth(Math.max(1f, getTextSize() / 18f));
-                if (underline) canvas.drawLine(lineX, y + getTextSize() * .36f,
+                if (underline) canvas.drawLine(lineX, y - getTextSize() * .36f,
                         lineX, y + getTextSize() * .36f, paint);
                 if (strike) canvas.drawLine(x - columnStep * .3f, y,
                         x + columnStep * .3f, y, paint);
@@ -230,7 +241,7 @@ final class VerticalTextView extends AppCompatTextView {
                     > ViewConfiguration.get(getContext()).getScaledTouchSlop()) moved = true;
             if (selectionAnchor >= 0 && hasSelection()) {
                 int end = verticalOffsetAt(event.getX(), event.getY());
-                setSelection(Math.min(selectionAnchor, end), nextCodePoint(end));
+                setVerticalSelection(Math.min(selectionAnchor, end), nextCodePoint(end));
             }
             return true;
         }
@@ -238,7 +249,7 @@ final class VerticalTextView extends AppCompatTextView {
             long held = event.getEventTime() - downTime;
             if (downOffset >= 0 && held >= ViewConfiguration.getLongPressTimeout()) {
                 selectionAnchor = downOffset;
-                setSelection(downOffset, nextCodePoint(downOffset));
+                setVerticalSelection(downOffset, nextCodePoint(downOffset));
                 ActionMode.Callback callback = getCustomSelectionActionModeCallback();
                 if (callback != null) startActionMode(callback, ActionMode.TYPE_FLOATING);
                 invalidate();
@@ -254,6 +265,14 @@ final class VerticalTextView extends AppCompatTextView {
             return true;
         }
         return true;
+    }
+
+    /** TextView 的选区保存在 Spannable 文本上，直接通过 Selection 更新 UTF-16 范围。 */
+    private void setVerticalSelection(int start, int end) {
+        CharSequence text = getText();
+        if (text instanceof android.text.Spannable) {
+            android.text.Selection.setSelection((android.text.Spannable) text, start, end);
+        }
     }
 
     private int nextCodePoint(int offset) {

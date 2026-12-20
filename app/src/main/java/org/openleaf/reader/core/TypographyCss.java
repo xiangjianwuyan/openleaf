@@ -19,6 +19,7 @@ public final class TypographyCss {
         out.append("body{font-size:").append(intent.fontSize()).append("px}");
         out.append("#epub-content{letter-spacing:")
                 .append(number(intent.letterSpacingEm())).append("em}");
+        // EPUB 竖排只覆盖书本方向声明，分页尺寸仍由 EpubPageLayout 根据屏高计算。
         if (intent.vertical()) {
             out.append("#epub-content{writing-mode:vertical-rl!important;")
                     .append("text-orientation:mixed!important}");

@@ -20,13 +20,21 @@ final class ReaderTapZones {
     }
 
     static void bind(LinearLayout map, boolean paged) {
+        bind(map, paged, false);
+    }
+
+    /** 竖排按右到左阅读，故左右边缘的上一页/下一页语义与横排相反。 */
+    static void bind(LinearLayout map, boolean paged, boolean vertical) {
         Context context = map.getContext();
         map.removeAllViews();
         map.setOrientation(paged ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         map.setLayoutDirection(paged ? android.view.View.LAYOUT_DIRECTION_LTR
                 : android.view.View.LAYOUT_DIRECTION_INHERIT);
-        String[] labels = paged ? PAGED : SCROLL;
-        map.setContentDescription(paged ? "点击区域：左侧上一页，中间显示或隐藏工具栏，右侧下一页"
+        String[] labels = paged && vertical ? new String[]{"下一页", "工具栏", "上一页"}
+                : paged ? PAGED : SCROLL;
+        map.setContentDescription(paged && vertical
+                ? "点击区域：左侧下一页，中间显示或隐藏工具栏，右侧上一页"
+                : paged ? "点击区域：左侧上一页，中间显示或隐藏工具栏，右侧下一页"
                 : "点击区域：上方向前翻屏，中间显示或隐藏工具栏，下方向后翻屏");
         map.setImportantForAccessibility(LinearLayout.IMPORTANT_FOR_ACCESSIBILITY_YES);
         map.setFocusable(true);
