@@ -29,6 +29,7 @@ final class StyleDraft {
     private int align;
     private int indent;
     private int convert;
+    private boolean vertical;
     private boolean paragraphReflow;
     private int fontSize;
 
@@ -54,6 +55,7 @@ final class StyleDraft {
             draft.align = clamp(style.align, 4);
             draft.indent = clamp(style.indent, ReaderStyle.INDENT.length);
             draft.convert = clamp(style.convert, 3);
+            draft.vertical = style.vertical;
             System.arraycopy(style.visual, 0, draft.visual, 0, draft.visual.length);
         } else {
             draft.preset = ReaderPresets.CUSTOM;
@@ -76,6 +78,7 @@ final class StyleDraft {
         style.align = align;
         style.indent = indent;
         style.convert = convert;
+        style.vertical = vertical;
         style.stylePreset = preset;
         System.arraycopy(visual, 0, style.visual, 0, visual.length);
     }
@@ -172,6 +175,9 @@ final class StyleDraft {
     boolean paragraphReflow() { return paragraphReflow; }
     void setParagraphReflow(boolean value) { paragraphReflow = value; }
 
+    boolean vertical() { return vertical; }
+    void setVertical(boolean value) { vertical = value; }
+
     int fontSize() { return fontSize; }
     void setFontSize(int value) { fontSize = clampFontSize(value); }
 
@@ -186,6 +192,7 @@ final class StyleDraft {
                 && align == other.align
                 && indent == other.indent
                 && convert == other.convert
+                && vertical == other.vertical
                 && paragraphReflow == other.paragraphReflow
                 && Arrays.equals(visual, other.visual)
                 && fontSize == other.fontSize;

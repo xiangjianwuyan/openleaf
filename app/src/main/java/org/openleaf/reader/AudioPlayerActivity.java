@@ -20,7 +20,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.SpannableString;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -78,7 +83,9 @@ public final class AudioPlayerActivity extends Activity {
     private boolean activityReleased;
     private boolean explicitStopRequested;
     private boolean tickerScheduled;
+    private boolean lyricWordTickerScheduled;
     private long uiTickCount;
+    private static final long LYRIC_WORD_TICK_MS = 50L;
     private OpenLeafMediaService service() { return OpenLeafMediaService.getInstance(); }
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -95,6 +102,19 @@ public final class AudioPlayerActivity extends Activity {
                 if (chain != null) { chain.refreshSpectrum(); spectrumView.setLevels(chain.drainSpectrum()); }
             }
             scheduleUiTick();
+        }
+    };
+    /** 仅在逐字歌词播放时刷新高亮，避免把进度条和频谱也提升到高频刷新。 */
+    private final Runnable lyricWordTicker = new Runnable() {
+        @Override public void run() {
+            lyricWordTickerScheduled = false;
+            OpenLeafMediaService svc = service();
+            if (!pageVisible || activityReleased || !lyricsHaveWordTimings
+                    || svc == null || !svc.isPlaying()) return;
+            long position = svc.position();
+            lastPosition = position;
+            updateLyrics(position);
+            scheduleLyricWordTick();
         }
     };
 
@@ -186,6 +206,14 @@ public final class AudioPlayerActivity extends Activity {
         main.postDelayed(ticker, spectrumOn && spectrumVisible ? 100L : 1000L);
     }
 
+    private void scheduleLyricWordTick() {
+        OpenLeafMediaService svc = service();
+        if (!pageVisible || activityReleased || !lyricsHaveWordTimings
+                || svc == null || !svc.isPlaying() || lyricWordTickerScheduled) return;
+        lyricWordTickerScheduled = true;
+        main.postDelayed(lyricWordTicker, LYRIC_WORD_TICK_MS);
+    }
+
     private void syncSpectrumActivity() {
         OpenLeafMediaService svc = service();
         boolean active = pageVisible && !activityReleased && svc != null && svc.isPlaying()
@@ -198,6 +226,8 @@ public final class AudioPlayerActivity extends Activity {
     private void syncPlaybackActivity(boolean refresh) {
         main.removeCallbacks(ticker);
         tickerScheduled = false;
+        main.removeCallbacks(lyricWordTicker);
+        lyricWordTickerScheduled = false;
         syncSpectrumActivity();
         if (pageVisible && !activityReleased) {
             if (refresh) {
@@ -213,6 +243,7 @@ public final class AudioPlayerActivity extends Activity {
                 refreshSleepText();
             }
             scheduleUiTick();
+            scheduleLyricWordTick();
         }
     }
 
@@ -234,10 +265,15 @@ public final class AudioPlayerActivity extends Activity {
     private LinearLayout discStage;
     private ScrollView fullLyricsScroll;
     private LinearLayout fullLyricsList;
+    private final List<TextView> fullLyricsTextViews = new ArrayList<>();
     private boolean immersiveLyricsMode;
     private long lyricOffsetMs = 0L;
     private int lyricFontSp = 17;
     private int lastFullLyricIndex = -2;
+    private int lastFullWordLineIndex = -2;
+    private int lastFullWordIndex = -2;
+    private int lastCompactLyricIndex = -2;
+    private int lastCompactWordIndex = -2;
     private androidx.media3.common.MediaMetadata displayedMetadata;
     private boolean preparing, playbackError;
     private final java.util.Map<String, String> displayNames = new java.util.HashMap<>();
@@ -246,6 +282,7 @@ public final class AudioPlayerActivity extends Activity {
 
     /** 歌词行由 core {@link Lyrics.Line} 承接（LRC / 增强 LRC / SRT / TXT）。 */
     private List<Lyrics.Line> lyrics = Collections.emptyList();
+    private boolean lyricsHaveWordTimings;
 
     private static final String PREF = "audio_player";
     static final String EXTRA_PLAY_URIS = "play_uris";
@@ -446,6 +483,8 @@ public final class AudioPlayerActivity extends Activity {
         OpenLeafMediaService.removeListener(serviceListener);
         main.removeCallbacks(ticker);
         tickerScheduled = false;
+        main.removeCallbacks(lyricWordTicker);
+        lyricWordTickerScheduled = false;
         main.removeCallbacks(sleepTicker);
         main.removeCallbacks(audioStatsTicker);
         syncAudioStats(false);
@@ -1103,12 +1142,15 @@ public final class AudioPlayerActivity extends Activity {
     private void renderFullLyricsStage(long position) {
         if (fullLyricsList == null) return;
         fullLyricsList.removeAllViews();
+        fullLyricsTextViews.clear();
         if (lyrics.isEmpty()) {
             TextView empty = Ui.text(this, "暂无歌词\n轻点此处返回唱片视图，或点击「⋯」导入歌词", 15, 0xCCEDE5DC);
             empty.setGravity(Gravity.CENTER);
             empty.setLineSpacing(Ui.dp(this, 6), 1f);
             empty.setPadding(0, Ui.dp(this, 72), 0, Ui.dp(this, 72));
             fullLyricsList.addView(empty);
+            lastFullWordLineIndex = -2;
+            lastFullWordIndex = -2;
             return;
         }
         boolean timed = lyrics.get(0).timeMs >= 0;
@@ -1126,9 +1168,11 @@ public final class AudioPlayerActivity extends Activity {
             Ui.hgap(row, 10);
             TextView tv = Ui.text(this, line.text, isActive ? lyricFontSp + 2 : lyricFontSp,
                     isActive ? 0xFFFFFFFF : 0xAAEDE5DC);
+            tv.setText(highlightedLyricText(line, position, isActive));
             if (isActive) tv.setTypeface(Typeface.DEFAULT_BOLD);
             tv.setLineSpacing(Ui.dp(this, 4), 1f);
             row.addView(tv, Ui.weight());
+            fullLyricsTextViews.add(tv);
             if (timed) {
                 final long target = Math.max(0L, line.timeMs - lyricOffsetMs);
                 row.setOnClickListener(v -> {
@@ -1151,6 +1195,9 @@ public final class AudioPlayerActivity extends Activity {
             final View focus = activeRowView;
             fullLyricsScroll.post(() -> fullLyricsScroll.smoothScrollTo(0, Math.max(0, focus.getTop() - Ui.dp(this, 88))));
         }
+        lastFullWordLineIndex = active;
+        lastFullWordIndex = active >= 0
+                ? lyrics.get(active).activeWordIndex(position + lyricOffsetMs) : -1;
     }
 
     /** 圆形快捷按钮 + 功能列表式底部操作面板（参考现代音乐播放器交互）。 */
@@ -1603,7 +1650,7 @@ public final class AudioPlayerActivity extends Activity {
                 return;
             }
             customLyricsUri = uri;
-            lyrics = doc.lines;
+            setLyrics(doc.lines);
             OpenLeafMediaService svc = service();
             updateLyrics(svc != null ? svc.position() : 0L);
             Toast.makeText(this, "已载入 " + lyrics.size() + " 行歌词（" + doc.format + "）",
@@ -1706,7 +1753,7 @@ public final class AudioPlayerActivity extends Activity {
         if (!restorePosition || !path.equals(resumeUri)) storeLocalAudioPosition("", 0L);
         preparing = !path.isEmpty();
         playbackError = false;
-        lyrics = Collections.emptyList();
+        setLyrics(Collections.<Lyrics.Line>emptyList());
         resetTrackUi();
         if (path.isEmpty()) return;
         final List<String> snapshotUris = new ArrayList<>(queue);
@@ -1815,12 +1862,35 @@ public final class AudioPlayerActivity extends Activity {
 
     private Uri customLyricsUri; // 用户显式选择的歌词（SAF content:// 也可用）
 
+    private void setLyrics(List<Lyrics.Line> lines) {
+        lyrics = lines == null ? Collections.<Lyrics.Line>emptyList() : lines;
+        lyricsHaveWordTimings = false;
+        for (Lyrics.Line line : lyrics) {
+            if (!line.wordTimings.isEmpty()) {
+                lyricsHaveWordTimings = true;
+                break;
+            }
+        }
+        lastFullLyricIndex = -2;
+        lastFullWordLineIndex = -2;
+        lastFullWordIndex = -2;
+        lastCompactLyricIndex = -2;
+        lastCompactWordIndex = -2;
+        fullLyricsTextViews.clear();
+        if (!lyricsHaveWordTimings) {
+            main.removeCallbacks(lyricWordTicker);
+            lyricWordTickerScheduled = false;
+        } else {
+            scheduleLyricWordTick();
+        }
+    }
+
     private void loadLyrics(String audioPath) {
-        lyrics = Collections.emptyList();
+        setLyrics(Collections.<Lyrics.Line>emptyList());
         if (customLyricsUri != null) {
             // 显式选择的歌词读取失败/为空时保持空，不回退自动推导（选择时已提示）。
             Lyrics.Doc doc = readLyrics(customLyricsUri);
-            if (doc != null && !doc.isEmpty()) lyrics = doc.lines;
+            if (doc != null && !doc.isEmpty()) setLyrics(doc.lines);
             return;
         }
         // 自动推导：仅 file:// 有效（同目录同名 .lrc → .srt → .txt）；CUE 虚拟分轨剥离 #cue= 片段。
@@ -1836,14 +1906,14 @@ public final class AudioPlayerActivity extends Activity {
                         if (!file.isFile()) continue;
                         try (InputStream in = new java.io.FileInputStream(file)) {
                             Lyrics.Doc doc = Lyrics.parse(readAll(in));
-                            if (doc != null && !doc.isEmpty()) { lyrics = doc.lines; break; }
+                            if (doc != null && !doc.isEmpty()) { setLyrics(doc.lines); break; }
                         }
                     }
                 }
             }
             if (lyrics.isEmpty()) {
                 Lyrics.Doc embedded = readEmbeddedLyrics(audio);
-                if (embedded != null && !embedded.isEmpty()) lyrics = embedded.lines;
+                if (embedded != null && !embedded.isEmpty()) setLyrics(embedded.lines);
             }
         } catch (Exception ignored) { }
     }
@@ -1947,32 +2017,83 @@ public final class AudioPlayerActivity extends Activity {
     }
 
     private void updateLyrics(long position) {
-        String text;
-        if (lyrics.isEmpty()) text = "轻点唱片或此处切换沉浸式歌词";
-        else if (lyrics.get(0).timeMs < 0) {
+        CharSequence text;
+        int activeLineIndex = -2;
+        int activeWordIndex = -2;
+        if (lyrics.isEmpty()) {
+            text = "轻点唱片或此处切换沉浸式歌词";
+        } else if (lyrics.get(0).timeMs < 0) {
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < Math.min(4, lyrics.size()); i++) {
                 if (i > 0) sb.append('\n');
                 sb.append(lyrics.get(i).text);
             }
             text = sb.toString();
+            activeLineIndex = -1;
+            activeWordIndex = -1;
         } else {
             int index = lyricIndex(position + lyricOffsetMs);
+            activeLineIndex = index;
             if (index < 0) {
                 text = lyrics.get(0).text;
             } else {
-                StringBuilder sb = new StringBuilder();
-                for (int i = index; i < Math.min(lyrics.size(), index + 3); i++) {
-                    if (i > index) sb.append('\n');
-                    sb.append(lyrics.get(i).text);
-                }
-                text = sb.toString();
+                text = compactTimedLyrics(index, position);
+                activeWordIndex = lyrics.get(index).activeWordIndex(position + lyricOffsetMs);
             }
             if (immersiveLyricsMode && index != lastFullLyricIndex) {
                 renderFullLyricsStage(position);
+            } else if (immersiveLyricsMode) {
+                updateFullLyricWordHighlight(index, position);
             }
         }
-        if (!TextUtils.equals(lyricView.getText(), text)) lyricView.setText(text);
+        if (!TextUtils.equals(lyricView.getText(), text)
+                || activeLineIndex != lastCompactLyricIndex
+                || activeWordIndex != lastCompactWordIndex) {
+            lyricView.setText(text);
+        }
+        lastCompactLyricIndex = activeLineIndex;
+        lastCompactWordIndex = activeWordIndex;
+    }
+
+    private CharSequence compactTimedLyrics(int activeIndex, long position) {
+        SpannableStringBuilder text = new SpannableStringBuilder();
+        for (int i = activeIndex; i < Math.min(lyrics.size(), activeIndex + 3); i++) {
+            if (i > activeIndex) text.append('\n');
+            Lyrics.Line line = lyrics.get(i);
+            text.append(i == activeIndex
+                    ? highlightedLyricText(line, position, true) : line.text);
+        }
+        return text;
+    }
+
+    private CharSequence highlightedLyricText(
+            Lyrics.Line line, long position, boolean activeLine) {
+        if (!activeLine || line.wordTimings.isEmpty()) return line.text;
+        int wordIndex = line.activeWordIndex(position + lyricOffsetMs);
+        if (wordIndex < 0 || wordIndex >= line.wordTimings.size()) return line.text;
+        Lyrics.WordTiming timing = line.wordTimings.get(wordIndex);
+        if (timing.startCharIndex < 0 || timing.endCharIndex > line.text.length()
+                || timing.endCharIndex <= timing.startCharIndex) return line.text;
+        SpannableString text = new SpannableString(line.text);
+        text.setSpan(new ForegroundColorSpan(Ui.color(this, UiTokens.Role.ACCENT)),
+                timing.startCharIndex, timing.endCharIndex, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new StyleSpan(Typeface.BOLD),
+                timing.startCharIndex, timing.endCharIndex, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return text;
+    }
+
+    /** 只改当前沉浸歌词行的字符样式，不在每个词段边界重建整份歌词列表。 */
+    private void updateFullLyricWordHighlight(int activeIndex, long position) {
+        if (activeIndex < 0 || activeIndex >= lyrics.size()) return;
+        Lyrics.Line line = lyrics.get(activeIndex);
+        int wordIndex = line.activeWordIndex(position + lyricOffsetMs);
+        if (activeIndex == lastFullWordLineIndex && wordIndex == lastFullWordIndex) return;
+        if (activeIndex < fullLyricsTextViews.size()) {
+            fullLyricsTextViews.get(activeIndex).setText(
+                    highlightedLyricText(line, position, true));
+        }
+        lastFullWordLineIndex = activeIndex;
+        lastFullWordIndex = wordIndex;
     }
 
     private void seekFromControl(int position) {

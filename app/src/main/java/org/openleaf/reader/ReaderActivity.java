@@ -272,6 +272,7 @@ public final class ReaderActivity extends Activity {
     private final Runnable showChrome = () -> setChromeVisible(true);
     private android.animation.ValueAnimator scrollPageAnimator;
     private TextView text, chapterLabel, progress, searchStatus, cssStatus, themeStatus;
+    private VerticalTextView verticalText;
     private LinearLayout searchControls;
     private Button previousMatch,nextMatch;
     private String searchQuery="";
@@ -338,6 +339,7 @@ public final class ReaderActivity extends Activity {
         style.align = loadedTypography.align();
         style.indent = loadedTypography.get(TypographyIntent.INDENT_FIELD);
         style.convert = loadedTypography.convert();
+        style.vertical = loadedTypography.vertical();
         style.stylePreset = loadedTypography.preset();
         // 深色跟随：默认关，未开启时与既有 clamp 语义逐字节一致（T02 只做判定接入）
         theme = ThemeResolver.resolve(prefs.getBoolean(ThemeResolver.KEY_FOLLOW, false),
@@ -571,7 +573,8 @@ public final class ReaderActivity extends Activity {
         matchActions.addView(Ui.secondaryToken(this,"结果列表",this::openSearch,"查看搜索结果列表"),Ui.weight());
         matchActions.addView(Ui.secondaryToken(this,"清除",this::clearSearch,"清除搜索结果"),Ui.weight());searchControls.addView(matchActions);
         searchControls.setVisibility(View.GONE);topChrome.addView(searchControls);
-        horizontalPages = supportsPaging() && prefs.getBoolean("readerHorizontalPages", false);
+        horizontalPages = supportsPaging()
+                && (style.vertical || prefs.getBoolean("readerHorizontalPages", false));
         pageIndex = pageAnchor = enterPageDirection = 0;
         readerPages = null;
         readerSelectionActive = false;
@@ -590,7 +593,7 @@ public final class ReaderActivity extends Activity {
         scroll.setVerticalScrollBarEnabled(!horizontalPages);
         // The book anchor is restored explicitly; do not mix it with view hierarchy state.
         scroll.setSaveEnabled(false);
-        text = new androidx.appcompat.widget.AppCompatTextView(this) {
+        text = new VerticalTextView(this) {
             private long pressStarted = -1;
             private float pressX, pressY;
             private int pressStart, pressEnd;
@@ -627,6 +630,7 @@ public final class ReaderActivity extends Activity {
                 return handled;
             }
         };
+        verticalText = (VerticalTextView) text;
         text.setFontFeatureSettings("kern");
         text.setTextSize(fontSize);
         text.setTextColor(ThemePalette.presetInk(theme)); // colors() 会再套自定义字色
@@ -680,6 +684,7 @@ public final class ReaderActivity extends Activity {
         scroll.setBody(text);
         scroll.addView(scrollContent, new ScrollView.LayoutParams(-1, -2));
         scroll.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
+            if (verticalText != null) verticalText.setVerticalViewportHeight(scroll.getHeight());
             if (view != scroll || !horizontalPages || (r - l == or - ol && b - t == ob - ot)) return;
             syncPageScrollRange();
             if (!restoring && readerPages != null) {
@@ -2074,9 +2079,9 @@ public final class ReaderActivity extends Activity {
         try {
             String original=loadChapterText(chapter);
             if (supportsPaging() && debugParagraphTools() && original.length() <= ParagraphInspection.MAX_INPUT_UNITS) paragraphChapterSource = original; else paragraphChapterSource = null;
-            // P1-4 唯一注入点：仅本地 TXT/MD 且用户主动开启时重排；
+            // 唯一注入点：本地可重排文本且用户主动开启时修复硬换行；
             // 关闭态由 ReflowUi 走 0.27.0 恒等路径（原文→简繁→缩进→标注→搜索→setText）。
-            boolean reflowOn = paragraphReflowEnabled() && supportsPaging();
+            boolean reflowOn = paragraphReflowEnabled() && supportsTextViewParagraphReflow();
             boolean smartIndent = supportsPaging() && behavior(ReaderBehavior.Option.SMART_INDENT);
             projection = ReflowUi.project(original, reflowOn,
                     reflowOn || (supportsPaging() && behavior(ReaderBehavior.Option.COLLAPSE_BLANKS)),
@@ -2148,15 +2153,26 @@ public final class ReaderActivity extends Activity {
                 // Keep this separately so progress does not jump back after reopening.
                 if (bottom) y = Math.max(0, text.getHeight() - scroll.getHeight());
                 if (horizontalPages) {
-                    int[] bottoms = new int[layout.getLineCount()];
-                    for (int i = 0; i < bottoms.length; i++) bottoms[i] = layout.getLineBottom(i);
-                    readerPages = ReaderPaging.fromLineBottoms(bottoms,
-                            scroll.getHeight() - scrollContent.getPaddingTop()
-                                    - text.getPaddingTop() - text.getPaddingBottom(),
-                            behavior(ReaderBehavior.Option.RETAIN_LINE));
-                    pageIndex = bottom ? readerPages.count() - 1 : readerPages.pageForLine(line);
-                    int first = readerPages.firstLine(pageIndex);
-                    pageAnchor = bottom ? layout.getLineStart(first) : pos;
+                    if (style.vertical && verticalText != null) {
+                        int count = verticalText.verticalPageCount();
+                        int pageHeight = Math.max(1, scroll.getHeight());
+                        int[] bottoms = new int[count];
+                        for (int i = 0; i < count; i++) bottoms[i] = (i + 1) * pageHeight;
+                        readerPages = ReaderPaging.fromLineBottoms(bottoms, pageHeight, false);
+                        pageIndex = bottom ? count - 1 : verticalText.verticalPageForOffset(pos);
+                        pageAnchor = verticalText.verticalOffsetForPage(pageIndex);
+                        verticalText.setVerticalPage(pageIndex);
+                    } else {
+                        int[] bottoms = new int[layout.getLineCount()];
+                        for (int i = 0; i < bottoms.length; i++) bottoms[i] = layout.getLineBottom(i);
+                        readerPages = ReaderPaging.fromLineBottoms(bottoms,
+                                scroll.getHeight() - scrollContent.getPaddingTop()
+                                        - text.getPaddingTop() - text.getPaddingBottom(),
+                                behavior(ReaderBehavior.Option.RETAIN_LINE));
+                        pageIndex = bottom ? readerPages.count() - 1 : readerPages.pageForLine(line);
+                        int first = readerPages.firstLine(pageIndex);
+                        pageAnchor = bottom ? layout.getLineStart(first) : pos;
+                    }
                     showPageFrame(layout);
                     int enterDirection = enterPageDirection;
                     enterPageDirection = 0;
@@ -2290,7 +2306,12 @@ public final class ReaderActivity extends Activity {
         int line = layout.getLineForVertical(y);
         int current = layout.getLineStart(line);
         if (horizontalPages && readerPages == null) return;
-        if (horizontalPages) {
+        if (style.vertical && verticalText != null) {
+            pageIndex = Math.max(0, Math.min(verticalText.verticalPageCount() - 1, pageIndex));
+            current = verticalText.verticalOffsetForPage(pageIndex);
+            pendingLineFraction = 0;
+            pendingBottom = pageIndex + 1 >= verticalText.verticalPageCount();
+        } else if (horizontalPages) {
             // Preserve the raw character within this page across layout changes until a real page turn.
             current = pageAnchor;
             pendingLineFraction = 0;
@@ -2332,7 +2353,7 @@ public final class ReaderActivity extends Activity {
 
     private void syncPageScrollRange() {
         // Allow the final short page to start at its own line rather than clamping to the previous page.
-        int reserve = horizontalPages ? scroll.getHeight() : 0;
+        int reserve = horizontalPages && !style.vertical ? scroll.getHeight() : 0;
         // Fullscreen and chrome visibility never change text coordinates.
         int top = 0;
         if (scrollContent.getPaddingBottom() != reserve || scrollContent.getPaddingTop() != top) {
@@ -2353,6 +2374,15 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showPageFrame(Layout layout) {
+        if (style.vertical && verticalText != null) {
+            verticalText.setVerticalPage(pageIndex);
+            pageAnchor = verticalText.verticalOffsetForPage(pageIndex);
+            scroll.scrollTo(0, 0);
+            scroll.frame(0, Math.max(1, scroll.getHeight()), pageIndex > 0 || chapter > 0,
+                    pageIndex + 1 < verticalText.verticalPageCount() || chapter + 1 < book.size());
+            refreshPageControls();
+            return;
+        }
         int first = readerPages.firstLine(pageIndex);
         int end = readerPages.endLine(pageIndex);
         int offsetTop = scrollContent.getPaddingTop() + text.getPaddingTop();
@@ -2373,9 +2403,11 @@ public final class ReaderActivity extends Activity {
     private boolean turnPage(int direction) {
         if (!horizontalPages || restoring || readerSelectionActive || readerPages == null || book == null)
             return false;
+        int pageCount = style.vertical && verticalText != null
+                ? verticalText.verticalPageCount() : readerPages.count();
         int next = pageIndex + direction;
         int motion = EinkMode.motionLevel(einkMode, pageMotion);
-        if (next < 0 || next >= readerPages.count()) {
+        if (next < 0 || next >= pageCount) {
             int target = chapter + direction;
             if (target < 0 || target >= book.size()) return false;
             scroll.preparePaperTurn(motion, paperColor);
@@ -2385,12 +2417,18 @@ public final class ReaderActivity extends Activity {
             enterPageDirection = direction;
             showChapter(0, direction < 0, 0);
         } else {
-            Layout layout = text.getLayout();
-            if (layout == null || text.isLayoutRequested()) return false;
             scroll.preparePaperTurn(motion, paperColor);
             pageIndex = next;
-            pageAnchor = layout.getLineStart(readerPages.firstLine(next));
-            showPageFrame(layout);
+            if (style.vertical && verticalText != null) {
+                pageAnchor = verticalText.verticalOffsetForPage(next);
+                verticalText.setVerticalPage(next);
+                showPageFrame(text.getLayout());
+            } else {
+                Layout layout = text.getLayout();
+                if (layout == null || text.isLayoutRequested()) return false;
+                pageAnchor = layout.getLineStart(readerPages.firstLine(next));
+                showPageFrame(layout);
+            }
             scroll.enter(direction, motion);
             save();
             noteInteraction();
@@ -2399,17 +2437,19 @@ public final class ReaderActivity extends Activity {
     }
 
     private void setHorizontalPages(boolean next) {
-        if (book == null || !supportsPaging() || restoring || horizontalPages == next) return;
+        if (book == null || !supportsPaging() || restoring) return;
+        boolean effective = next || style.vertical;
+        prefs.edit().putBoolean("readerHorizontalPages", next).apply();
+        if (horizontalPages == effective) return;
         save();
         int anchor = pendingOffset;
         float fraction = pendingLineFraction;
         boolean bottom = pendingBottom;
         restoring = true;
-        horizontalPages = next;
-        prefs.edit().putBoolean("readerHorizontalPages", next).apply();
+        horizontalPages = effective;
         readerPages = null;
-        scroll.setPaged(next);
-        scroll.setVerticalScrollBarEnabled(!next);
+        scroll.setPaged(effective);
+        scroll.setVerticalScrollBarEnabled(!effective);
         syncPageScrollRange();
         setChromeVisible(true);
         refreshPageControls();
@@ -2711,10 +2751,18 @@ public final class ReaderActivity extends Activity {
         dialog.show();
     }
 
-    /** P1-4 覆盖边界：仅本地 TXT/MD 正文 TextView 套用重排。 */
+    /** 原始 TXT/MD 文本的编码覆盖与章节规则入口。 */
     private boolean isTextFormat() {
         String format = currentRecord == null ? "" : currentRecord.format;
-        return "txt".equals(format) || "md".equals(format);
+        return org.openleaf.reader.core.ReaderFormatCapabilities
+                .supportsTextEncodingAndChapterRules(format);
+    }
+
+    /** ReaderActivity 中普通文本呈现可安全修复硬换行；EPUB 与固定版式走各自渲染路径。 */
+    private boolean supportsTextViewParagraphReflow() {
+        String format = currentRecord == null ? "" : currentRecord.format;
+        return !onlineBook && org.openleaf.reader.core.ReaderFormatCapabilities
+                .supportsTextViewParagraphReflow(format);
     }
 
     /** P1-4 全局开关，默认关（0.27.0 渲染零回归）。 */
@@ -2771,7 +2819,7 @@ public final class ReaderActivity extends Activity {
         // material 主题下 setMessage() 会独占 contentPanel，把 setSingleChoiceItems 的列表挤出可视区；
         // 提示语并入 title（titlePanel 与 contentPanel 分离），保证 5 个选项真实可见可点。
         new AlertDialog.Builder(this)
-                .setTitle("文本编码\n仅重解码显示、不改源文件；切换后回到原阅读位置")
+                .setTitle("编码检测 / 乱码修复\n自动识别不准时选择编码重解码；源文件不变，阅读位置保留")
                 .setSingleChoiceItems(options, currentEncodingIndex(), (d, which) -> {
                     d.dismiss();
                     reopenWithEncoding(which);
@@ -3901,6 +3949,12 @@ public final class ReaderActivity extends Activity {
         // 0.27.0：正文用户字体统一在此接入；跟随系统态不触碰 setTypeface。
         applyBodyFont();
         appliedFontSettingsKey = fontSettingsKey();
+        if (verticalText != null) {
+            verticalText.setVerticalStyle(style.vertical, style.lineSpacingMultiplier(),
+                    style.letterSpacingEm(), style.align, style.indentChars(),
+                    style.paraSpacingSp(fontSize) >= fontSize ? 1 : 0);
+            if (scroll != null) verticalText.setVerticalViewportHeight(scroll.getHeight());
+        }
     }
 
     /** 字体显示层唯一接入点：G0 老路径逐字保留，新世界才走解析器。 */
@@ -4267,7 +4321,11 @@ public final class ReaderActivity extends Activity {
         Ui.gap(panel, 8);
 
         // 静态小样：紧凑 4 行预览，避免大段重排卡顿并把微调项挤出首屏。
-        views.preview = Ui.text(this, STYLE_SAMPLE_TEXT, styleDraft.fontSize(), Ui.INK);
+        VerticalTextView preview = new VerticalTextView(this);
+        preview.setText(STYLE_SAMPLE_TEXT);
+        preview.setTextSize(styleDraft.fontSize());
+        preview.setTextColor(Ui.INK);
+        views.preview = preview;
         views.preview.setMaxLines(4);
         views.preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
         views.preview.setContentDescription("排版小样预览");
@@ -4314,7 +4372,7 @@ public final class ReaderActivity extends Activity {
 
         panel.addView(sectionTitle("逐项微调"));
         views.typography = new ReaderTypographyUi(this, panel, styleDraft, this::refreshStylePreview);
-        views.options = new Button[8];
+        views.options = new Button[9];
         for (int i = 4; i < views.options.length; i++) {
             final int which = i;
             views.options[i] = Ui.secondaryToken(this, "", () -> {
@@ -4324,9 +4382,10 @@ public final class ReaderActivity extends Activity {
                     case 5: styleDraft.setIndent((styleDraft.indent() + 1) % ReaderStyle.INDENT.length); break;
                     case 6: styleDraft.setConvert((styleDraft.convert() + 1) % 3); break;
                     case 7: styleDraft.applyPreset(ReaderPresets.STANDARD); break; // 重置为默认
+                    case 8: styleDraft.setVertical(!styleDraft.vertical()); break;
                     default: return;
                 }
-                if (which != 7) styleDraft.markCustom();
+                if (which != 7 && which != 8) styleDraft.markCustom();
                 refreshStylePreview();
             }, "排版项-" + i);
             panel.addView(views.options[i], new LinearLayout.LayoutParams(-1, -2));
@@ -4377,6 +4436,7 @@ public final class ReaderActivity extends Activity {
         float fraction = pendingLineFraction;
         boolean fontSizeChanged = draft.fontSize() != fontSize;
         boolean reflowChanged = draft.paragraphReflow() != paragraphReflowEnabled();
+        boolean verticalChanged = draft.vertical() != style.vertical;
 
         draft.copyInto(style);
         SharedPreferences.Editor editor = style.writeTo(prefs.edit());
@@ -4394,6 +4454,19 @@ public final class ReaderActivity extends Activity {
         }
         editor.apply();
         syncTypography();
+        boolean nextPaged = supportsPaging()
+                && (style.vertical || prefs.getBoolean("readerHorizontalPages", false));
+        if (horizontalPages != nextPaged) {
+            horizontalPages = nextPaged;
+            readerPages = null;
+            scroll.setPaged(nextPaged);
+            scroll.setVerticalScrollBarEnabled(!nextPaged);
+            setChromeVisible(true);
+            refreshPageControls();
+        } else if (verticalChanged) {
+            readerPages = null;
+        }
+        syncPageScrollRange();
 
         // 字号不在 afterStyleChange() 的职责内，这里同步内存值与正文 TextView 尺寸。
         if (fontSizeChanged) {
@@ -4462,11 +4535,12 @@ public final class ReaderActivity extends Activity {
             views.cjkButtons[i].setText(cjkLabels[i] + "：" + state);
             views.cjkButtons[i].setContentDescription(cjkLabels[i] + "开关 " + state);
         }
-        if (views.options != null && views.options.length >= 8) {
+        if (views.options != null && views.options.length >= 9) {
             views.options[4].setText("对齐：" + ALIGN_LABELS[draft.align()]);
             views.options[5].setText("首行缩进：" + ReaderStyle.INDENT[draft.indent()] + " 字  ↻");
             views.options[6].setText("简繁：" + CONVERT_LABELS[draft.convert()]);
             views.options[7].setText("重置为默认");
+            views.options[8].setText("竖排：" + (draft.vertical() ? "开（点击关闭）" : "关（点击开启）"));
             // A11Y-1: 档位按钮 desc 带当前值；保留「排版项-N」前缀兼容旧自动化钩子。
             for (int i = 4; i < views.options.length; i++) {
                 views.options[i].setContentDescription("排版项-" + i + " " + views.options[i].getText()
@@ -4494,6 +4568,13 @@ public final class ReaderActivity extends Activity {
         ReaderTypographyUi.addParagraphSpacing(preview, marked, draft.paragraphSpacingSp());
         CjkTypography.apply(marked, views.cjkOptions[0], views.cjkOptions[1]);
         preview.setText(marked);
+        if (preview instanceof VerticalTextView) {
+            ((VerticalTextView) preview).setVerticalStyle(draft.vertical(),
+                    ReaderStyle.LINE_SPACING[draft.lineSpacing()],
+                    ReaderStyle.LETTER_SPACING[draft.letterSpacing()],
+                    draft.align(), ReaderStyle.INDENT[draft.indent()],
+                    draft.paragraphSpacingSp() >= draft.fontSize() ? 1 : 0);
+        }
     }
 
     private static int indentPixels(TextView target, int chars) {
@@ -4568,9 +4649,11 @@ public final class ReaderActivity extends Activity {
                 || style.lineSpacing != next.lineIndex() || style.paraSpacing != next.paraIndex()
                 || style.letterSpacing != next.letterIndex() || style.sideMargin != next.marginIndex()
                 || style.align != next.align() || style.indent != next.get(TypographyIntent.INDENT_FIELD)
-                || style.convert != next.convert() || style.stylePreset != next.preset()
+                || style.convert != next.convert() || style.vertical != next.vertical()
+                || style.stylePreset != next.preset()
                 || !fontSettingsKey().equals(appliedFontSettingsKey);
-        boolean nextPaged = supportsPaging() && prefs.getBoolean("readerHorizontalPages", false);
+        boolean nextPaged = supportsPaging()
+                && (next.vertical() || prefs.getBoolean("readerHorizontalPages", false));
         boolean pagingChanged = horizontalPages != nextPaged;
         if (typographyChanged || pagingChanged) {
             stopScrollPage();
@@ -4586,6 +4669,7 @@ public final class ReaderActivity extends Activity {
             style.align = next.align();
             style.indent = next.get(TypographyIntent.INDENT_FIELD);
             style.convert = next.convert();
+            style.vertical = next.vertical();
             style.stylePreset = next.preset();
             if (pagingChanged) {
                 horizontalPages = nextPaged;
@@ -4791,7 +4875,8 @@ public final class ReaderActivity extends Activity {
         Ui.pad(panel, 12);
         panel.addView(sectionTitle("文本"));
         panel.addView(settingsItemButton("外部样式…", this::externalCssMenu, "外部样式"));
-        panel.addView(settingsItemButton("文本编码：" + encodingModeLabel() + (isTextFormat() ? "" : "（仅 TXT/MD）"),
+        panel.addView(settingsItemButton("编码检测 / 乱码修复：" + encodingModeLabel()
+                        + (isTextFormat() ? "（TXT/MD）" : "（仅 TXT/MD）"),
                 this::openEncodingSettings, "文本编码"));
         panel.addView(sectionTitle("网络"));
         panel.addView(settingsItemButton(() -> "仅 Wi-Fi 预取：" + (prefetchWifiOnly ? "开" : "关"), () -> {
@@ -5395,7 +5480,7 @@ public final class ReaderActivity extends Activity {
         card.addView(stepperRow("页边距", (l == r ? String.valueOf(l) : l + " / " + r) + " dp",
                 l > left.min || r > right.min ? () -> stepQuickLayout(-4, refresh, left, right) : null,
                 l < left.max || r < right.max ? () -> stepQuickLayout(4, refresh, left, right) : null));
-        if (supportsPaging()) {
+        if (supportsTextViewParagraphReflow()) {
             card.addView(Ui.rule(this));
             boolean reflowOn = paragraphReflowEnabled();
             card.addView(Ui.groupRow(this, "¶", "段落智能重排", reflowOn ? "已开启 · 点击关闭" : "已关闭 · 点击开启",

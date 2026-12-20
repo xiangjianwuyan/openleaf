@@ -155,9 +155,9 @@ core 使用共享 runner。RN 依次运行锁文件安装、测试、类型检�
 
 ## 工作流维护
 
-### 每日 23:30 暂停、复盘与临时文件清理
+### 每日 23:00 暂停、复盘与临时文件清理
 
-本机每日 23:30（Asia/Shanghai）计划任务调用 [`validation/daily-review.ps1`](validation/daily-review.ps1)。报告写入 `报告/每日工作报告-YYYY-MM-DD.md`，机器证据写入 `validation/evidence/daily-review-YYYY-MM-DD.json`，暂停标记写入 `build/daily-review/PAUSE-YYYY-MM-DD.md`。项目工作开始前检查当天标记；存在时先阅读报告，停止启动新的项目工作，等日期切换后再继续。脚本不会终止运行中的进程或构建。
+本机每日 23:00（Asia/Shanghai）计划任务调用 [`validation/daily-review.ps1`](validation/daily-review.ps1)。报告写入 `报告/每日工作报告-YYYY-MM-DD.md`，机器证据写入 `validation/evidence/daily-review-YYYY-MM-DD.json`，暂停标记写入 `build/daily-review/PAUSE-YYYY-MM-DD.md`。项目工作每天 23:00 暂停；分散文件整理与目录治理默认于 23:10 开始，用户明确指定其他整理时间时按指定时间执行。项目工作开始前检查当天标记；存在时先阅读报告，停止启动新的项目工作，等日期切换后再继续。脚本不会终止运行中的进程或构建。
 
 无 Git 元数据时，报告只能用文件修改时间列出工作线索，并明确不能确认完整 diff、提交和未提交状态；测试只从当天已有证据索引，计划任务不运行产品测试、不推断测试通过，也不能读取 Codex 对话。自动清理只删除 `build/` 目录中超过 30 天、经绝对路径校验的普通 `.tmp` 文件。其他可能过时的文件只列待人工复核，不删除报告、验证证据、源码、资产、缓存或构建中的其他文件。
 

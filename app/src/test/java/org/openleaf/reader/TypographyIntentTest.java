@@ -156,4 +156,5 @@ public final class TypographyIntentTest {
         intent.set(TypographyIntent.LETTER, 1);
         eq(intent.detectPreset(), ReaderPresets.CUSTOM, "tier change makes preset custom");
     }
+
 }

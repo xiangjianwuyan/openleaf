@@ -260,7 +260,7 @@ $machineEvidence = [ordered]@{
     workspace = [ordered]@{ path = $projectRoot; gitAvailable = [bool]$git.available; commitOrSnapshotId = '' }
     change = [ordered]@{
         goal = '每日工作区复盘、验证证据索引和受限临时文件清理'
-        expected = '记录当日可核实线索；23:30 后暂停新项目工作'
+        expected = '记录当日可核实线索；23:00 后暂停新项目工作，文件整理默认 23:10 开始'
         actual = '本机文件时间清点与当天 validation/evidence JSON 索引'
         rootCauseEvidence = ''
         files = @($changedFiles | ForEach-Object { $_.path })
@@ -306,7 +306,7 @@ $jsonText | Set-Content -LiteralPath $evidencePath -Encoding UTF8
 日期：$dateKey（$($localTimeZone.StandardName)，$($localTimeZone.Id)）
 复盘报告：$reportPath
 
-23:30 复盘已启动。停止开始新的 OpenLeaf 项目工作；后续工作等到日期切换并先阅读报告。此标记不会终止当前进程或正在运行的构建。
+23:00 复盘已启动，OpenLeaf 项目工作暂停。分散文件整理与目录治理默认于 23:10 开始；用户明确指定其他整理时间时按指定时间执行。此标记不会终止当前进程或正在运行的构建。
 "@ | Set-Content -LiteralPath $pausePath -Encoding UTF8
 
 Write-Output "Daily review completed: $reportPath"

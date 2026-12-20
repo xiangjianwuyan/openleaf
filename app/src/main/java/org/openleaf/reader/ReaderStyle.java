@@ -55,6 +55,7 @@ final class ReaderStyle {
     final int[] visual = new int[Visual.values().length];
     final SharedPreferences prefs;
     int lineSpacing, paraSpacing, letterSpacing, sideMargin, align, indent, convert;
+    boolean vertical;
     /** 当前套用的预设（0 自定义 / 1 紧凑 / 2 标准 / 3 宽松 / 4 小说 / 5 漫画），读取即 clamp。 */
     int stylePreset;
 
@@ -68,6 +69,7 @@ final class ReaderStyle {
         align = clamp(prefs.getInt("style_align", ALIGN_LEFT), 4);
         indent = clamp(prefs.getInt("style_indent", 0), INDENT.length);
         convert = clamp(prefs.getInt("style_convert", CONVERT_OFF), 3);
+        vertical = prefs.getInt("style_vertical", 0) != 0;
         for (Visual option : Visual.values()) {
             int value = prefs.getInt(option.key(), AUTOMATIC);
             visual[option.ordinal()] = value == AUTOMATIC ? value : option.clamp(value);
@@ -96,6 +98,7 @@ final class ReaderStyle {
                 .putInt("style_align", align)
                 .putInt("style_indent", indent)
                 .putInt("style_convert", convert)
+                .putInt("style_vertical", vertical ? 1 : 0)
                 .putInt("style_preset", stylePreset);
         for (Visual option : Visual.values()) {
             int value = visual[option.ordinal()];

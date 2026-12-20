@@ -8,9 +8,9 @@ Before starting any project task, inspect the relevant source code, tests, and e
 
 If the same fault remains after two repair-and-verification rounds, stop ordinary implementation attempts and hand the issue to a specialist subagent for difficult changes. The specialist must first establish the current behavior and evidence. If a minimal fix is supported, apply it and replace obsolete code along the affected path, then verify the original failure and related callers. If the cause cannot be safely fixed with a minimal change, archive the diagnosis and evidence with a scoped refactoring proposal instead of continuing speculative patches.
 
-## 每日 23:30 暂停与复盘
+## 每日 23:00 暂停与复盘
 
-本机计划任务每天 23:30（Asia/Shanghai）运行 [`validation/daily-review.ps1`](validation/daily-review.ps1)，在 `报告/` 生成当日报告，在 `validation/evidence/` 生成机器证据，并在 `build/daily-review/` 写入当天的 `PAUSE-YYYY-MM-DD.md`。开始项目工作前检查当天暂停标记；标记存在时，不启动新的实现、构建或设备验证，先阅读报告并等到日期切换。正在运行的命令在安全边界收尾，不强制终止进程。
+本机计划任务每天 23:00（Asia/Shanghai）运行 [`validation/daily-review.ps1`](validation/daily-review.ps1)，在 `报告/` 生成当日报告，在 `validation/evidence/` 生成机器证据，并在 `build/daily-review/` 写入当天的 `PAUSE-YYYY-MM-DD.md`。项目工作每天 23:00 暂停；分散文件整理与目录治理默认于 23:10 开始，若用户明确指定其他整理时间则按指定时间执行。开始项目工作前检查当天暂停标记；标记存在时，不启动新的实现、构建或设备验证，先阅读报告并等到日期切换。正在运行的命令在安全边界收尾，不强制终止进程。
 
 日报脚本无法读取 Codex 对话或未保存工作，只能按文件修改时间列线索、索引当天已有 JSON 验证证据。无 Git 元数据时必须保留这一限制，不得将时间清单表述为确定的代码 diff。自动清理严格限于 `build/` 中超过 30 天、路径校验通过的普通 `.tmp` 文件；不得自动删除源码、报告、验证历史、资产、缓存或其他类型文件。其他疑似过时项只列为人工复核候选。
 

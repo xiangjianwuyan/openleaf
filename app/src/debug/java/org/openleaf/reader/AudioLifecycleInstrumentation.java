@@ -15,8 +15,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 import android.widget.SeekBar;
+import android.widget.TextView;
 
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -29,6 +32,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.common.audio.AudioProcessor;
 
 import org.openleaf.reader.core.AudioEq;
+import org.openleaf.reader.core.Lyrics;
 import org.openleaf.reader.core.MediaAttribution;
 import org.openleaf.reader.core.ReadingLedger;
 import org.openleaf.reader.core.SpeechText;
@@ -45,6 +49,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -131,6 +136,7 @@ public final class AudioLifecycleInstrumentation extends Instrumentation {
             SystemClock.sleep(650);
             require(ui(() -> number("uiTickCount")) > visibleTicks, "visible UI ticker did not run");
             capture(context, token);
+            exerciseWordLevelLyrics();
             report.append("PASS real 90s WAV, foreground progress/ticks, decoded spectrum; frames=")
                     .append(chain.processedFrames()).append('\n');
 
@@ -167,6 +173,8 @@ public final class AudioLifecycleInstrumentation extends Instrumentation {
                     && player().position() >= 10_000 && nonzero(chain.drainSpectrum()));
             ui(() -> { player().pause(); return null; }); // External underlying-player pause exercises the isPlaying callback.
             await("external pause stops activity loops", () -> !player().isPlaying() && !flag("tickerScheduled")
+                    && !flag("lyricWordTickerScheduled")
+                    && !handler().hasCallbacks((Runnable) field("lyricWordTicker"))
                     && number("audioStatsMark") == -1L);
             long[] pauseStart = ui(() -> new long[]{number("uiTickCount"), chain.sampledSpectrumFrames(), listeningMillis()});
             SystemClock.sleep(1800);
@@ -294,6 +302,49 @@ public final class AudioLifecycleInstrumentation extends Instrumentation {
         SystemClock.sleep(500);
         assertSleepStopped("first READY after buffering sleep");
         report.append("PASS actual sleepTicker MINUTES expiry while paused/hidden, stale focus GAIN suppression, pending playback intent cancellation and later READY suppression; deadlines accelerated\n");
+    }
+
+    /** Verify real TextView spans, the immersive-stage update, and high-frequency callback lifecycle. */
+    private void exerciseWordLevelLyrics() throws Exception {
+        String source = "[00:00.00]<00:00.20>你<00:00.40>好\n";
+        Lyrics.Doc doc = Lyrics.parse(source.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        require(doc != null && doc.lines.size() == 1 && doc.lines.get(0).wordTimings.size() == 2,
+                "enhanced LRC fixture did not produce two word timings");
+        ui(() -> {
+            invoke("setLyrics", new Class<?>[]{List.class}, doc.lines);
+            player().seekTo(250);
+            invoke("updateLyrics", new Class<?>[]{long.class}, 250L);
+            return null;
+        });
+        await("compact lyric highlights first word", () -> hasHighlight(
+                (TextView) field("lyricView"), 0, 1));
+        require(ui(() -> flag("lyricWordTickerScheduled")
+                        && handler().hasCallbacks((Runnable) field("lyricWordTicker"))),
+                "word ticker was not scheduled during timed playback");
+
+        long started = SystemClock.uptimeMillis();
+        ui(() -> { setField("lyricOffsetMs", 200L); return null; });
+        await("word ticker advances compact highlight", () -> hasHighlight(
+                (TextView) field("lyricView"), 1, 2));
+        long elapsed = SystemClock.uptimeMillis() - started;
+        require(elapsed < 700L, "word highlight did not update on its 50ms ticker; elapsed=" + elapsed + "ms");
+
+        ui(() -> { invoke("toggleImmersiveLyrics", new Class<?>[0]); return null; });
+        await("immersive lyric highlights active word", () -> {
+            @SuppressWarnings("unchecked")
+            List<TextView> views = (List<TextView>) field("fullLyricsTextViews");
+            return !views.isEmpty() && hasHighlight(views.get(0), 1, 2);
+        });
+        hide();
+        show();
+        await("word ticker resumes with visible playback", () -> flag("lyricWordTickerScheduled")
+                && handler().hasCallbacks((Runnable) field("lyricWordTicker")));
+        ui(() -> {
+            invoke("toggleImmersiveLyrics", new Class<?>[0]);
+            setField("lyricOffsetMs", 0L);
+            return null;
+        });
+        report.append("PASS enhanced-LRC TextView span, 50ms word advance, immersive highlight, and stop/start ticker lifecycle\n");
     }
 
     /** A real file loader is held before any bytes arrive, so controller dispatch cannot race first READY. */
@@ -681,8 +732,21 @@ public final class AudioLifecycleInstrumentation extends Instrumentation {
     }
 
     private void assertNoUiTicker() throws Exception {
-        require(ui(() -> !flag("tickerScheduled") && !handler().hasCallbacks((Runnable) field("ticker"))),
-                "UI ticker still scheduled/pending");
+        require(ui(() -> !flag("tickerScheduled")
+                        && !handler().hasCallbacks((Runnable) field("ticker"))
+                        && !flag("lyricWordTickerScheduled")
+                        && !handler().hasCallbacks((Runnable) field("lyricWordTicker"))),
+                "UI or lyric-word ticker still scheduled/pending");
+    }
+
+    private static boolean hasHighlight(TextView view, int start, int end) {
+        if (view == null || !(view.getText() instanceof Spanned)) return false;
+        Spanned text = (Spanned) view.getText();
+        ForegroundColorSpan[] spans = text.getSpans(0, text.length(), ForegroundColorSpan.class);
+        for (ForegroundColorSpan span : spans) {
+            if (text.getSpanStart(span) == start && text.getSpanEnd(span) == end) return true;
+        }
+        return false;
     }
 
     private long listeningMillis() throws Exception {

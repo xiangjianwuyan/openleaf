@@ -17,8 +17,9 @@ public final class TypographyIntent {
         void flush();
     }
 
-    public static final int SCHEMA = 1;
+    public static final int SCHEMA = 2;
     public static final String KEY_SCHEMA = "typo_v";
+    public static final String KEY_VERTICAL = "typo_vertical";
 
     public static final int FONT_MIN = 14, FONT_MAX = 40, FONT_STEP = 2;
     public static final float[] LINE_SPACING = {1.0f, 1.15f, 1.25f, 1.5f, 1.75f, 2.0f};
@@ -33,14 +34,16 @@ public final class TypographyIntent {
 
     public static final int FONT = 0, LINE = 1, PARA = 2, LETTER = 3, MARGIN = 4;
     public static final int ALIGN = 5, INDENT_FIELD = 6, CONVERT = 7, PRESET = 8, AUTOTURN = 9;
-    private static final int SIZE = 10;
+    public static final int VERTICAL = 10;
+    private static final int SIZE = 11;
 
     public static final String KEY_FONT_SIZE = "fontSize";
     public static final String KEY_AUTO_TURN = "autoTurn";
 
     private static final String[] KEYS = {
             "typo_font", "typo_line", "typo_para", "typo_letter", "typo_margin",
-            "typo_align", "typo_indent", "typo_convert", "typo_preset", "typo_autoturn"
+            "typo_align", "typo_indent", "typo_convert", "typo_preset", "typo_autoturn",
+            KEY_VERTICAL
     };
     private static final String[] STYLE_KEYS = {
             "style_line", "style_para", "style_letter", "style_margin",
@@ -49,10 +52,11 @@ public final class TypographyIntent {
     private static final String[] EPUB_KEYS = {
             "epub_layout_line", "epub_layout_paragraph", "epub_layout_margin"
     };
-    private static final int[] DEFAULTS = {20, 2, 1, 0, 2, ALIGN_LEFT, 0, CONVERT_OFF, 0, 0};
+    private static final int[] DEFAULTS = {20, 2, 1, 0, 2, ALIGN_LEFT, 0, CONVERT_OFF, 0, 0, 0};
     private static final int[] LIMITS = {
             FONT_MAX, LINE_SPACING.length, PARA_SPACING.length, LETTER_SPACING.length,
-            SIDE_MARGIN.length, 4, INDENT.length, 3, ReaderPresets.COMIC + 1, AUTO_TURN_MS.length
+            SIDE_MARGIN.length, 4, INDENT.length, 3, ReaderPresets.COMIC + 1,
+            AUTO_TURN_MS.length, 2
     };
     // EPUB three-tier -> shared tier (the shared index is the meaningful one).
     private static final int[] EPUB_TO_SHARED = {0, 2, 4};
@@ -80,6 +84,9 @@ public final class TypographyIntent {
     public int convert() { return values[CONVERT]; }
     public int preset() { return values[PRESET]; }
     public int autoTurnIndex() { return values[AUTOTURN]; }
+    public boolean vertical() { return values[VERTICAL] != 0; }
+
+    public void setVertical(boolean value) { values[VERTICAL] = value ? 1 : 0; }
 
     public float lineSpacing() { return LINE_SPACING[values[LINE]]; }
     public int paraSpacing() { return PARA_SPACING[values[PARA]]; }
@@ -95,6 +102,13 @@ public final class TypographyIntent {
             int[] loaded = new int[SIZE];
             for (int i = 0; i < SIZE; i++) loaded[i] = store.get(KEYS[i], DEFAULTS[i]);
             return new TypographyIntent(loaded);
+        }
+        if (version == 1) {
+            int[] loaded = DEFAULTS.clone();
+            for (int i = 0; i < VERTICAL; i++) loaded[i] = store.get(KEYS[i], DEFAULTS[i]);
+            TypographyIntent migrated = new TypographyIntent(loaded);
+            migrated.writeTo(store);
+            return migrated;
         }
         if (version == 0) {
             TypographyIntent migrated = fromLegacy(store);
@@ -112,6 +126,7 @@ public final class TypographyIntent {
         for (int i = 0; i < STYLE_KEYS.length; i++) store.put(STYLE_KEYS[i], values[i + LINE]);
         store.put(KEY_FONT_SIZE, values[FONT]);
         store.put(KEY_AUTO_TURN, values[AUTOTURN]);
+        store.put("style_vertical", values[VERTICAL]);
         store.put(EPUB_KEYS[0], toEpubTier(values[LINE]));
         store.put(EPUB_KEYS[1], toEpubTier(values[PARA]));
         store.put(EPUB_KEYS[2], toEpubTier(values[MARGIN]));
@@ -145,6 +160,8 @@ public final class TypographyIntent {
         TypographyIntent result = new TypographyIntent();
         result.values[FONT] = clamp(FONT, store.get(KEY_FONT_SIZE, DEFAULTS[FONT]));
         result.values[AUTOTURN] = clamp(AUTOTURN, store.get(KEY_AUTO_TURN, DEFAULTS[AUTOTURN]));
+        result.values[VERTICAL] = clamp(VERTICAL,
+                store.get("style_vertical", store.get(KEYS[VERTICAL], DEFAULTS[VERTICAL])));
 
         boolean hasTextTiers = store.get(STYLE_KEYS[0], -1) >= 0;
         if (hasTextTiers) {

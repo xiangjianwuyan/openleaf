@@ -51,6 +51,23 @@ public final class StyleDraftProbe {
                 && draft.convert() == style.convert, "from: 7 项档位快照一致");
         check(draft.paragraphReflow() && draft.fontSize() == 22, "from: 重排/字号快照一致");
         check(draft.equals(twin), "equals: 同值草稿相等");
+        try {
+            java.lang.reflect.Field verticalField = ReaderStyle.class.getDeclaredField("vertical");
+            verticalField.setAccessible(true);
+            java.lang.reflect.Method verticalGetter = StyleDraft.class.getDeclaredMethod("vertical");
+            java.lang.reflect.Method verticalSetter = StyleDraft.class.getDeclaredMethod("setVertical", boolean.class);
+            verticalGetter.setAccessible(true);
+            verticalSetter.setAccessible(true);
+            check(verticalField.getBoolean(style), "ReaderStyle 从偏好读取竖排状态");
+            check(Boolean.TRUE.equals(verticalGetter.invoke(draft)), "from: 竖排状态快照一致");
+            verticalSetter.invoke(draft, false);
+            check(!draft.equals(twin), "equals: 竖排草稿差异可见");
+            verticalSetter.invoke(draft, true);
+            draft.copyInto(style);
+            check(verticalField.getBoolean(style), "copyInto: 竖排状态写回");
+        } catch (ReflectiveOperationException missingVerticalState) {
+            check(false, "竖排状态贯穿 ReaderStyle/StyleDraft: " + missingVerticalState);
+        }
 
         draft.applyPreset(ReaderPresets.COMPACT);
         check(draft.preset() == ReaderPresets.COMPACT, "applyPreset: 档位标题=紧凑");
@@ -144,6 +161,7 @@ public final class StyleDraftProbe {
             case "style_align": return ReaderStyle.ALIGN_LEFT;
             case "style_indent": return 0;
             case "style_convert": return ReaderStyle.CONVERT_OFF;
+            case "style_vertical": return 1;
             default: return 0;
         }
     }

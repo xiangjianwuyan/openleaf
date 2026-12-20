@@ -133,7 +133,7 @@ public final class LocalTextEditorActivity extends Activity {
         root.addView(bar);
         LinearLayout tools=Ui.row(this);
         replace=Ui.button(this,"查找替换",this::showReplace);
-        clean=Ui.button(this,"清理乱码",this::confirmClean);
+        clean=Ui.button(this,"清理异常字符",this::confirmClean);
         undo = Ui.button(this, "撤销批量操作", this::undoBulk);
         tools.addView(replace, Ui.weight()); tools.addView(clean, Ui.weight()); tools.addView(undo, Ui.weight());
         root.addView(tools);
@@ -307,8 +307,9 @@ public final class LocalTextEditorActivity extends Activity {
 
     private void confirmClean() {
         if (busy || document == null) return;
-        new AlertDialog.Builder(this).setTitle("清理乱码")
-                .setMessage("将删除文本中的替换字符（U+FFFD）、孤立控制字符和开头 BOM，保留正常换行与制表。")
+        new AlertDialog.Builder(this).setTitle("清理异常字符")
+                .setMessage("此操作只会从当前草稿删除替换字符（U+FFFD）、孤立控制字符和开头 BOM，保留正常换行与制表。"
+                        + "它不能修复按错误编码解码造成的整段乱码；遇到这种情况，请返回阅读器的“编码检测 / 乱码修复”重新解码。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("清理", (d, w) -> {
                     String sourceText = editor.getText().toString();

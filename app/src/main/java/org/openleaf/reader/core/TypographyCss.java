@@ -19,6 +19,10 @@ public final class TypographyCss {
         out.append("body{font-size:").append(intent.fontSize()).append("px}");
         out.append("#epub-content{letter-spacing:")
                 .append(number(intent.letterSpacingEm())).append("em}");
+        if (intent.vertical()) {
+            out.append("#epub-content{writing-mode:vertical-rl!important;")
+                    .append("text-orientation:mixed!important}");
+        }
         if (originalLayout) return out.toString();
         out.append("#epub-content,#epub-content p,#epub-content li{line-height:")
                 .append(number(intent.lineSpacing())).append("!important}");
