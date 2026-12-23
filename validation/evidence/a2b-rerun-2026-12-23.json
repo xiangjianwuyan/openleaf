@@ -119,12 +119,12 @@
     {
       "id": "B1-PANEL-TAP",
       "name": "Reader panel center tap",
-      "status": "PASS",
-      "reason": "No dedicated instrumentation or stable isolated fixture for panel-open center-tap path",
+      "status": "BLOCKED",
+      "reason": "Handler path verified, but end-to-end raw touch delivery remains unresolved.",
       "evidence": [
         "build/continue-20261223/reader-chrome-instrumentation.txt"
       ],
-      "result": "Dedicated native reader path repeated 10/10: open inline progress panel, center tap collapses panel, fullscreen remains false",
+      "result": "Dedicated device instrumentation passes the native onReaderTap handler 10/10 without fullscreen; raw coordinate touch dispatch into the reader body is not stable when the inline panel is open.",
       "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderChromeInteractionInstrumentation"
     },
     {
@@ -213,6 +213,7 @@
     "The audio countdown evidence uses the existing isolated localreaderqa media library and does not alter application data.",
     "No version, schema, permission, dependency, signing, or publishing change was made.",
     "The legacy NativeReaderInputInstrumentation still targets the removed pre-Readest “本章提纲” control; the dedicated current-UI chrome instrumentation passes.",
-    "AudioLifecycleInstrumentation remains legacy and reflects removed AudioPlayerActivity.player; this continuation did not claim the old suite as passed."
+    "AudioLifecycleInstrumentation remains legacy and reflects removed AudioPlayerActivity.player; this continuation did not claim the old suite as passed.",
+    "B1-PANEL-TAP evidence currently reaches the native onReaderTap handler directly on device; raw coordinate touch dispatch with the inline panel open is not stable and remains blocked."
   ]
 }
