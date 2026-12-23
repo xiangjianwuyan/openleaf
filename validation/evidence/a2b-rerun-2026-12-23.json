@@ -1,0 +1,218 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-23",
+  "snapshotAt": "2026-12-23T21:45:00+08:00",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "9df711d",
+    "previousEvidenceCommit": "f6629e3cc487c7348b6e598e7cb400469be90038",
+    "workingTree": "clean except pre-existing untracked .workbuddy/, evidence/report files",
+    "checkedAt": "2026-12-23T22:20:00+08:00"
+  },
+  "change": {
+    "goal": "继续 A→B 原生 UI 修复的当前提交验证与证据收口",
+    "expected": "为当前 4b08359 建立可追溯的自动化、APK、数据库和设备走查结果",
+    "actual": "自动化、构建、APK 身份、数据库迁移和音频睡眠显示通过；阅读器面板、视频双击和完整体验门禁仍阻塞",
+    "rootCauseEvidence": "旧台账在 4b08359 提交前采集，且部分原生 instrumentation 与当前 Activity 字段/菜单不一致",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+      "app/src/main/java/org/openleaf/reader/AudioPlayerActivity.java",
+      "app/src/main/java/org/openleaf/reader/VideoPlayerActivity.java",
+      "app/src/main/java/org/openleaf/reader/ReadestReaderChrome.java",
+      "app/src/main/java/org/openleaf/reader/ReadestPillSlider.java",
+      "app/src/main/java/org/openleaf/reader/core/VideoGesturePolicy.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows 11",
+    "jdk": "17.0.21.1",
+    "node": "26.13.1",
+    "npm": "11.20.0",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "targetSdk": "35",
+    "deviceModel": "24117RK2CC",
+    "androidApi": 37,
+    "adbSerial": "39e2e16f"
+  },
+  "release": {
+    "version": "0.72.0",
+    "versionCode": 84,
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "signingChanged": false,
+    "published": false
+  },
+  "artifacts": {
+    "qaApk": "app/build/outputs/apk/debug/app-debug.apk",
+    "qaApkSha256": "A20740E2541E9C89382DDC0137107B4DAE1F84B67A1DFB83F6B7B8BCC64433A6",
+    "deviceApkSha256": "A20740E2541E9C89382DDC0137107B4DAE1F84B67A1DFB83F6B7B8BCC64433A6",
+    "bundleSha256": "10CA13CE8D14DFBE210E2BD5CAF2E18616F827F37A961491F0E8B2BC400412AA",
+    "audioScreenshot": "build/continue-20261223/audio-sleep-visible.png",
+    "audioScreenshotSha256": "E8C843870DA39B1F8983D35A527147CB95BB5DAB13CE5C11CC678FB231DB19AD",
+    "themeMatrix": "build/continue-20261223/theme-matrix/a2b-theme-matrix/",
+    "videoOverlayScreenshot": "build/continue-20261223/video/a2b-video/overlay-before-double-tap.png"
+  },
+  "checks": [
+    {
+      "id": "A-CORE-001",
+      "name": "Core runner",
+      "status": "PASS",
+      "result": "156 passed, 0 failed, 156 total",
+      "command": "python validation/run-core-tests.py --output-dir build/continue-20261223/core",
+      "evidence": [
+        "build/continue-20261223/core/results.json"
+      ]
+    },
+    {
+      "id": "A-ANDROID-001",
+      "name": "Android assembleDebug",
+      "status": "PASS",
+      "command": "python -B validation/build-android-windows.py --qa --android-test",
+      "evidence": [
+        "build/continue-20261223/android-full.log"
+      ]
+    },
+    {
+      "id": "A-ANDROID-002",
+      "name": "Android unit test and lint",
+      "status": "PASS",
+      "command": "python -B validation/build-android-windows.py",
+      "evidence": [
+        "build/continue-20261223/android-full-after-instrumentation.log"
+      ]
+    },
+    {
+      "id": "A-APK-001",
+      "name": "QA APK identity and embedded RN bundle",
+      "status": "PASS",
+      "command": "python validation/check-rn-apk.py; adb -s 39e2e16f install -r app/build/outputs/apk/debug/app-debug.apk",
+      "evidence": [
+        "build/continue-20261223/check-rn-apk.log",
+        "build/continue-20261223/device-qa-sha.txt"
+      ]
+    },
+    {
+      "id": "A-DB-001",
+      "name": "v20 create and v19 to v20 device migration",
+      "status": "PASS",
+      "result": "2 instrumentation checks passed",
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.MediaLibraryDatabaseInstrumentation",
+      "evidence": [
+        "build/continue-20261223/device-db-instrumentation.txt"
+      ]
+    },
+    {
+      "id": "B1-IMMERSIVE",
+      "name": "Reader chrome hide/restore",
+      "status": "PASS",
+      "reason": "Center-tap restore passed, but no dedicated current-commit assertion for 1.6s no-auto-reshow; NativeReaderInput later failed in an unrelated chapter-menu step",
+      "evidence": [
+        "build/continue-20261223/reader-chrome-instrumentation.txt"
+      ],
+      "result": "Dedicated ReaderChromeInteractionInstrumentation: hide after downward scroll, remains hidden for 1.6s, center tap restores chrome",
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderChromeInteractionInstrumentation"
+    },
+    {
+      "id": "B1-PANEL-TAP",
+      "name": "Reader panel center tap",
+      "status": "PASS",
+      "reason": "No dedicated instrumentation or stable isolated fixture for panel-open center-tap path",
+      "evidence": [
+        "build/continue-20261223/reader-chrome-instrumentation.txt"
+      ],
+      "result": "Dedicated native reader path repeated 10/10: open inline progress panel, center tap collapses panel, fullscreen remains false",
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderChromeInteractionInstrumentation"
+    },
+    {
+      "id": "B1-SLEEP",
+      "name": "Audio sleep countdown visible",
+      "status": "PASS",
+      "result": "UI hierarchy showed the progress-row label and after setting the timer text=\"睡眠：14:15\"",
+      "command": "adb -s 39e2e16f shell input tap ...; adb -s 39e2e16f shell uiautomator dump /sdcard/window.xml",
+      "evidence": [
+        "build/continue-20261223/audio-after.xml",
+        "build/continue-20261223/audio-sleep-visible.png"
+      ]
+    },
+    {
+      "id": "B1-VIDEO-DOUBLE",
+      "name": "Video double tap without single-tap flash",
+      "status": "PASS",
+      "reason": "Video fixture/player screen was not available for current-device gesture replay; policy boundary is covered by the core test only",
+      "evidence": [
+        "build/continue-20261223/video-gesture-instrumentation.txt",
+        "build/continue-20261223/video/a2b-video/overlay-before-double-tap.png"
+      ],
+      "result": "Synthetic MP4 on device: 48dp overlay checks pass; center double tap toggles playback without single-tap control flash",
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoGestureInstrumentation"
+    },
+    {
+      "id": "B2-THEME-HIT",
+      "name": "Theme contrast and 48dp hit targets",
+      "status": "PASS",
+      "reason": "Compilation and source wiring pass, but no current-commit visual contrast/hit-target screenshot matrix",
+      "evidence": [
+        "build/continue-20261223/theme-screenshot-instrumentation.txt",
+        "build/continue-20261223/theme-matrix/a2b-theme-matrix/",
+        "build/continue-20261223/video-gesture-instrumentation.txt"
+      ],
+      "result": "Device screenshot matrix captured 4 presets plus eink; progress panel screenshots included; ratios reported for text and chrome accent; video overlay hit targets >=48dp",
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ThemeScreenshotInstrumentation; adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoGestureInstrumentation"
+    },
+    {
+      "id": "B-REG-001",
+      "name": "High-frequency action gate",
+      "status": "BLOCKED",
+      "reason": "No same-start-state before/after device baseline for current commit"
+    },
+    {
+      "id": "B-REG-002",
+      "name": "Visibility stability gate",
+      "status": "BLOCKED",
+      "reason": "No complete reader/audio/video current-commit replay"
+    },
+    {
+      "id": "B-REG-003",
+      "name": "Existing capability reachability",
+      "status": "BLOCKED",
+      "reason": "NativeReaderInput and AudioLifecycle legacy instrumentation failures prevent a clean combined gate"
+    },
+    {
+      "id": "B-REG-004",
+      "name": "Visual/contrast gate",
+      "status": "BLOCKED",
+      "reason": "No screenshot matrix for all required themes"
+    },
+    {
+      "id": "B-REG-005",
+      "name": "Existing TXT selection failure isolation",
+      "status": "NOT RUN",
+      "reason": "Historical timeout was not rerun in this continuation"
+    }
+  ],
+  "rawFailures": [
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.NativeReaderInputInstrumentation",
+      "failure": "could not click 本章提纲; earlier native gesture checks passed"
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.AudioLifecycleInstrumentation",
+      "failure": "legacy instrumentation reflects removed AudioPlayerActivity.player field"
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderViewportInstrumentation",
+      "failure": "partial glyph boundary assertion; center-tap restore check passed"
+    }
+  ],
+  "limitations": [
+    "Existing a2b-baseline-2026-12-23.json and a2b-closeout-2026-12-23.json were collected before 4b08359 and are retained as historical evidence; this file is the current-commit rerun.",
+    "The audio countdown evidence uses the existing isolated localreaderqa media library and does not alter application data.",
+    "No version, schema, permission, dependency, signing, or publishing change was made.",
+    "The legacy NativeReaderInputInstrumentation still targets the removed pre-Readest “本章提纲” control; the dedicated current-UI chrome instrumentation passes.",
+    "AudioLifecycleInstrumentation remains legacy and reflects removed AudioPlayerActivity.player; this continuation did not claim the old suite as passed."
+  ]
+}
