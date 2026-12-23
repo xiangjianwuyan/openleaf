@@ -31,6 +31,9 @@
     <instrumentation android:name="org.openleaf.reader.ComicInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
     <instrumentation android:name="org.openleaf.reader.OlMobiJniProbe" android:targetPackage="${applicationId}" android:functionalTest="true" />
     <instrumentation android:name="org.openleaf.reader.ReaderViewportInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.ReaderChromeInteractionInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.VideoGestureInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
+    <instrumentation android:name="org.openleaf.reader.ThemeScreenshotInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
     <instrumentation android:name="org.openleaf.reader.ImportNavigationInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
     <instrumentation android:name="org.openleaf.reader.TocFastScrollInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
     <instrumentation android:name="org.openleaf.reader.TocFastScrollIntegrationInstrumentation" android:targetPackage="${applicationId}" android:functionalTest="true" />
