@@ -1,0 +1,329 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-23",
+  "snapshotAt": "2026-12-23T21:07:36.934172+08:00",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "f6629e3cc487c7348b6e598e7cb400469be90038"
+  },
+  "environment": {
+    "os": "Windows 11",
+    "jdk": "17.0.21.1",
+    "node": "26.13.1",
+    "npm": "11.20.0",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "ndk": "27.0.12077973",
+    "cmake": "3.22.1",
+    "deviceModel": null,
+    "androidApi": null,
+    "adbSerial": null
+  },
+  "fixtures": [
+    {
+      "path": "validation/fixtures/txt/three-chapters-bom-crlf.txt",
+      "sha256": "255C38C2D07D5F0208AB54938DAE784CC3020AB6D703B3EB11A832856C7FB447"
+    },
+    {
+      "path": "validation/fixtures/media/short-audio.wav",
+      "sha256": "8D649FC59C87B19073E9134B23D0E825024C52F0BBD6F6E393FB833099B87138"
+    },
+    {
+      "path": "validation/fixtures/media/synthetic-video.mp4",
+      "sha256": "152AB43AEC741C810C23042CF0E266F1390E7257AFFB168687BEEC8F58802CBC"
+    }
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "signingChanged": false,
+    "published": false
+  },
+  "change": {
+    "goal": "冻结 A→B 基线",
+    "expected": "建立自动化、数据库和同设备基线",
+    "actual": "Core、RN 与宿主 DDL 可复核；Android 打包和设备受阻",
+    "files": []
+  },
+  "checks": [
+    {
+      "id": "PHASE0",
+      "name": "工作树、工具链和既有产物记录",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase0-workspace/workspace.log",
+        "build/a2b-20261223/phase0-workspace/tracked-inputs.txt",
+        "build/a2b-20261223/phase0-workspace/preexisting-artifacts.json"
+      ],
+      "blockedReason": "",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-CORE-001",
+      "name": "Core 基线",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase1-automation/core/results.json"
+      ],
+      "blockedReason": "",
+      "passed": 156,
+      "failed": 0
+    },
+    {
+      "id": "A-RN-001",
+      "name": "RN 测试 61 通过",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase1-automation/rn-test.log",
+        "build/a2b-20261223/phase1-automation/rn-exits.json"
+      ],
+      "blockedReason": "",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-RN-002",
+      "name": "TypeScript",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase1-automation/rn-typecheck.log",
+        "build/a2b-20261223/phase1-automation/rn-exits.json"
+      ],
+      "blockedReason": "",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-RN-003",
+      "name": "Bundle，与 HEAD 内容一致",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase1-automation/rn-bundle.log",
+        "build/a2b-20261223/phase1-automation/rn-exits.json"
+      ],
+      "blockedReason": "",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-ANDROID-001",
+      "name": "原生打包",
+      "status": "BLOCKED",
+      "evidence": [
+        "build/a2b-20261223/phase1-automation/android.log",
+        "build/a2b-20261223/phase1-automation/android-direct.log"
+      ],
+      "blockedReason": "subst 未能创建盘符；直接运行时 Prefab CXX1429",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-ANDROID-002",
+      "name": "基线 Android 单测及 Lint",
+      "status": "NOT RUN",
+      "evidence": [
+        "build/a2b-20261223/phase1-automation/android-direct.log"
+      ],
+      "blockedReason": "整组命令先在 assembleDebug 终止，基线单测和 Lint 未完成",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-APK-001",
+      "name": "本轮 APK 身份",
+      "status": "BLOCKED",
+      "evidence": [
+        "build/a2b-20261223/phase1-automation/preexisting-apk-check.log"
+      ],
+      "blockedReason": "仅已有四个 APK 的 bundle 与 ABI 校验通过，无本轮 APK",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-DB-001",
+      "name": "宿主 SQLite：v20 新建七表九索引",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase2-database/host-sqlite.log"
+      ],
+      "blockedReason": "",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-DB-002",
+      "name": "宿主 SQLite：v19 形状的书籍与影子行保留",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase2-database/host-sqlite.log"
+      ],
+      "blockedReason": "",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-DB-003",
+      "name": "宿主 SQLite：重复迁移后结构和数据一致",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase2-database/host-sqlite.log"
+      ],
+      "blockedReason": "",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-DB-004",
+      "name": "媒体策略测试纳入 core runner",
+      "status": "PASS",
+      "evidence": [
+        "build/a2b-20261223/phase1-automation/core/results.json"
+      ],
+      "blockedReason": "",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "A-DB-DEVICE",
+      "name": "Android 数据库 instrumentation",
+      "status": "BLOCKED",
+      "evidence": [
+        "build/a2b-20261223/phase0-workspace/adb-sdk.log"
+      ],
+      "blockedReason": "ADB 服务无法启动，未运行 Android SQLiteOpenHelper",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "B-BASE-001",
+      "name": "阅读器基线",
+      "status": "BLOCKED",
+      "evidence": [
+        "build/a2b-20261223/phase0-workspace/adb-sdk.log"
+      ],
+      "blockedReason": "未取得当前基线 QA 包和授权设备",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "B-BASE-002",
+      "name": "音频基线",
+      "status": "BLOCKED",
+      "evidence": [
+        "build/a2b-20261223/phase0-workspace/adb-sdk.log"
+      ],
+      "blockedReason": "未取得当前基线 QA 包和授权设备",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "B-BASE-003",
+      "name": "视频基线",
+      "status": "BLOCKED",
+      "evidence": [
+        "build/a2b-20261223/phase0-workspace/adb-sdk.log"
+      ],
+      "blockedReason": "未取得当前基线 QA 包和授权设备",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "B-BASE-004",
+      "name": "体验三门禁基线",
+      "status": "BLOCKED",
+      "evidence": [
+        "build/a2b-20261223/phase0-workspace/adb-sdk.log"
+      ],
+      "blockedReason": "未取得当前基线 QA 包和授权设备",
+      "passed": null,
+      "failed": null
+    },
+    {
+      "id": "B-BASE-005",
+      "name": "同设备证据基线",
+      "status": "BLOCKED",
+      "evidence": [
+        "build/a2b-20261223/phase0-workspace/adb-sdk.log"
+      ],
+      "blockedReason": "未取得当前基线 QA 包和授权设备",
+      "passed": null,
+      "failed": null
+    }
+  ],
+  "commands": [
+    {
+      "command": "git status / git rev-parse / 版本与 SHA 采集",
+      "evidence": "build/a2b-20261223/phase0-workspace/workspace.log"
+    },
+    {
+      "command": "adb devices -l（SDK 版本）",
+      "evidence": "build/a2b-20261223/phase0-workspace/adb-sdk.log"
+    },
+    {
+      "command": "python validation/run-core-tests.py --output-dir build\\a2b-20261223\\phase1-automation\\core",
+      "evidence": "build/a2b-20261223/phase1-automation/core/results.json"
+    },
+    {
+      "command": "npm test / npm run typecheck / npm run bundle:android",
+      "evidence": "build/a2b-20261223/phase1-automation/rn-exits.json"
+    },
+    {
+      "command": "python -B validation/build-android-windows.py",
+      "evidence": "build/a2b-20261223/phase1-automation/android.log"
+    },
+    {
+      "command": "gradlew --offline --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+      "evidence": "build/a2b-20261223/phase1-automation/android-direct.log"
+    },
+    {
+      "command": "python validation/check-rn-apk.py（既有 APK）",
+      "evidence": "build/a2b-20261223/phase1-automation/preexisting-apk-check.log"
+    },
+    {
+      "command": "python build\\a2b-20261223\\phase2-database\\check-v20-ddl.py",
+      "evidence": "build/a2b-20261223/phase2-database/host-sqlite.log"
+    }
+  ],
+  "limitations": [
+    "CatalogProtocolTest.java 依赖 Android runtime 与 org.json，core runner 排除。",
+    "宿主 SQLite 只执行源码中的 DDL，没有执行 Android 生命周期。",
+    "既有 TXT 选区划线超时尚未复测。",
+    "无设备安装记录和候选包。"
+  ],
+  "artifacts": [
+    {
+      "path": "app/src/main/assets/index.android.bundle",
+      "sha256": "10CA13CE8D14DFBE210E2BD5CAF2E18616F827F37A961491F0E8B2BC400412AA",
+      "provenance": "pre-existing; not this run APK"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "sha256": "384D676FF940946661AF40AFD87910E034B56DE0438F7A843B55C45504289D58",
+      "provenance": "pre-existing; not this run APK"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk",
+      "sha256": "C613C909733BB8166D926E243E6AB0951817DF5D842282477DE4980FC8191C63",
+      "provenance": "pre-existing; not this run APK"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-x86_64-debug.apk",
+      "sha256": "4C31FE363941A91726ECFA20BB0925F63C35DC27D8FBBA56F0ED13FE1518C570",
+      "provenance": "pre-existing; not this run APK"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-x86-debug.apk",
+      "sha256": "55F16E1ED60758BD80E831A8800D621AD9FA8B52B8758A40F2AB9C8D9283EB22",
+      "provenance": "pre-existing; not this run APK"
+    },
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "sha256": "47012FD582FA035AE3449B9A2C20EE6878221F2830438CF8AF989BCAED635F39",
+      "provenance": "pre-existing; not this run APK"
+    }
+  ]
+}

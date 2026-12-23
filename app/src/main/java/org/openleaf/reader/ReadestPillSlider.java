@@ -2,13 +2,14 @@ package org.openleaf.reader;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
+
+import org.openleaf.reader.core.UiTokens;
 
 /**
  * Readest 风格胶囊滑块：圆角浅灰轨道 + 左右端文字标签 + 悬浮白色圆形滑块（内嵌实时数值或矢量图标）。
@@ -40,11 +41,11 @@ final class ReadestPillSlider extends View {
     private boolean showValueInThumb = false;
     private Listener listener;
 
-    private int trackColor = 0xFFEAECEF;
-    private int thumbColor = Color.WHITE;
-    private int thumbBorderColor = 0x18000000;
-    private int labelColor = 0xFF374151;
-    private int thumbTextColor = 0xFF111827;
+    private int trackColor;
+    private int thumbColor;
+    private int thumbBorderColor;
+    private int labelColor;
+    private int thumbTextColor;
 
     ReadestPillSlider(Context context) {
         super(context);
@@ -58,6 +59,7 @@ final class ReadestPillSlider extends View {
         thumbTextPaint.setTextAlign(Paint.Align.CENTER);
         thumbTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         setLayerType(LAYER_TYPE_SOFTWARE, null);
+        applyColors(false, false);
     }
 
     void configureRange(int min, int max, int value) {
@@ -119,25 +121,12 @@ final class ReadestPillSlider extends View {
     }
 
     void applyColors(boolean dark, boolean eink) {
-        if (eink) {
-            trackColor = 0xFFEDEDED;
-            thumbColor = Color.WHITE;
-            thumbBorderColor = 0xFF111111;
-            labelColor = 0xFF111111;
-            thumbTextColor = 0xFF111111;
-        } else if (dark) {
-            trackColor = 0xFF2B2E36;
-            thumbColor = 0xFF424754;
-            thumbBorderColor = 0x33FFFFFF;
-            labelColor = 0xFFD1D5DB;
-            thumbTextColor = 0xFFF9FAFB;
-        } else {
-            trackColor = 0xFFE9EBEE;
-            thumbColor = Color.WHITE;
-            thumbBorderColor = 0x16000000;
-            labelColor = 0xFF374151;
-            thumbTextColor = 0xFF111827;
-        }
+        // 跟随所在阅读面板的主题，保证轨道标签和拇指内文字各自可读。
+        trackColor = ReadestReaderChrome.chromeColor(dark, eink, UiTokens.Role.SOFT);
+        thumbColor = ReadestReaderChrome.chromeColor(dark, eink, UiTokens.Role.SURFACE);
+        thumbBorderColor = ReadestReaderChrome.chromeColor(dark, eink, UiTokens.Role.DIVIDER);
+        labelColor = ReadestReaderChrome.chromeColor(dark, eink, UiTokens.Role.SECONDARY);
+        thumbTextColor = ReadestReaderChrome.chromeColor(dark, eink, UiTokens.Role.PRIMARY);
         if (thumbIconKind != null) {
             thumbIconDrawable = ReadestIcons.drawable(getContext(), thumbIconKind, 18, thumbTextColor);
         }

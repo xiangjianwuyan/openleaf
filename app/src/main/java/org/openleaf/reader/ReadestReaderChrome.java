@@ -27,6 +27,7 @@ import org.openleaf.reader.core.ChapterOutline;
 import org.openleaf.reader.core.EinkMode;
 import org.openleaf.reader.core.ThemePalette;
 import org.openleaf.reader.core.TocFilter;
+import org.openleaf.reader.core.Direction;
 import org.openleaf.reader.core.UiTokens;
 
 import java.util.ArrayList;
@@ -174,7 +175,8 @@ final class ReadestReaderChrome {
         topBar.addView(btnClose);
 
         topDivider = new View(activity);
-        wrapper.addView(topBar, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 52)));
+        // 48dp 按钮之外仍保留上下各 4dp，不让父栏压缩实际命中区。
+        wrapper.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
         wrapper.addView(topDivider, new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(activity, 1) / 2)));
         return wrapper;
     }
@@ -455,12 +457,9 @@ final class ReadestReaderChrome {
         navNextChapter = ReadestIcons.iconButton(activity, ReadestIcons.Kind.DOUBLE_RIGHT, 20, ic,
                 false, 0, host::onNextChapter, "下一章");
 
-        navRow.addView(navPrevChapter, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
-        navRow.addView(navPrevPage, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
-        navRow.addView(navUndo, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
-        navRow.addView(navRedo, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
-        navRow.addView(navNextPage, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
-        navRow.addView(navNextChapter, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        for (View button : new View[]{navPrevChapter, navPrevPage, navUndo, navRedo, navNextPage, navNextChapter}) {
+            navRow.addView(button, new LinearLayout.LayoutParams(0, Ui.dp(activity, 48), 1f));
+        }
         panel.addView(navRow);
 
         refreshProgressNavButtons();
@@ -594,7 +593,7 @@ final class ReadestReaderChrome {
         bg.setCornerRadius(Ui.dp(activity, 20));
         if (active) {
             bg.setColor(accentColor());
-            chip.setTextColor(Color.WHITE);
+            chip.setTextColor(chromeColor(darkChrome, einkChrome, UiTokens.Role.ON_ACCENT));
         } else {
             bg.setColor(cardSurfaceColor());
             bg.setStroke(Ui.dp(activity, 1), dividerColor());
@@ -616,44 +615,48 @@ final class ReadestReaderChrome {
         if (tabTts != null) ReadestIcons.tintIconButton(tabTts, ReadestIcons.Kind.HEADPHONES, 22, normal);
     }
 
+    /** 按阅读纸的明暗为控件选取整套令牌，墨水屏优先保留高对比灰阶。 */
+    static int chromeColor(boolean dark, boolean eink, UiTokens.Role role) {
+        if (eink) {
+            return switch (role) {
+                case BACKGROUND, SURFACE, ON_ACCENT -> Color.WHITE;
+                case SOFT, ACCENT_SOFT -> 0xFFEDEDED;
+                default -> EinkMode.INK;
+            };
+        }
+        return UiTokens.color((dark ? Direction.GALLERY : Direction.STUDY).value(), role);
+    }
+
     private int surfaceColor() {
-        if (einkChrome) return Color.WHITE;
-        return darkChrome ? 0xFF17181C : 0xFFFAFAFC;
+        return chromeColor(darkChrome, einkChrome, UiTokens.Role.SURFACE);
     }
 
     private int panelBackgroundColor() {
-        if (einkChrome) return Color.WHITE;
-        return darkChrome ? 0xFF1D1F24 : 0xFFF3F4F6;
+        return chromeColor(darkChrome, einkChrome, UiTokens.Role.BACKGROUND);
     }
 
     private int cardSurfaceColor() {
-        if (einkChrome) return Color.WHITE;
-        return darkChrome ? 0xFF2B2E36 : Color.WHITE;
+        return surfaceColor();
     }
 
     private int chipBackgroundColor() {
-        if (einkChrome) return 0xFFEEEEEE;
-        return darkChrome ? 0xFF2B2E36 : 0xFFECEEF2;
+        return chromeColor(darkChrome, einkChrome, UiTokens.Role.SOFT);
     }
 
     private int dividerColor() {
-        if (einkChrome) return 0xFF111111;
-        return darkChrome ? 0x22FFFFFF : 0x14000000;
+        return chromeColor(darkChrome, einkChrome, UiTokens.Role.DIVIDER);
     }
 
     private int primaryIconColor() {
-        if (einkChrome) return EinkMode.INK;
-        return darkChrome ? 0xFFE5E7EB : 0xFF1F2937;
+        return chromeColor(darkChrome, einkChrome, UiTokens.Role.PRIMARY);
     }
 
     private int secondaryIconColor() {
-        if (einkChrome) return EinkMode.INK;
-        return darkChrome ? 0xFF9CA3AF : 0xFF6B7280;
+        return chromeColor(darkChrome, einkChrome, UiTokens.Role.SECONDARY);
     }
 
     private int accentColor() {
-        if (einkChrome) return EinkMode.INK;
-        return 0xFF3B82F6;
+        return chromeColor(darkChrome, einkChrome, UiTokens.Role.ACCENT);
     }
 
     /**
@@ -663,13 +666,13 @@ final class ReadestReaderChrome {
         final Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        int bg = eink ? Color.WHITE : (dark ? 0xFF18191E : 0xFFF7F8FA);
-        int cardBg = eink ? Color.WHITE : (dark ? 0xFF22242B : Color.WHITE);
-        int primary = eink ? EinkMode.INK : (dark ? 0xFFF3F4F6 : 0xFF111827);
-        int secondary = eink ? EinkMode.INK : (dark ? 0xFF9CA3AF : 0xFF6B7280);
-        int accent = eink ? EinkMode.INK : 0xFF3B82F6;
-        int divider = eink ? 0xFF111111 : (dark ? 0x1FFFFFFF : 0x12000000);
-        int pillActive = eink ? 0xFFE5E5E5 : (dark ? 0xFF2E313B : 0xFFE5E7EB);
+        int bg = chromeColor(dark, eink, UiTokens.Role.BACKGROUND);
+        int cardBg = chromeColor(dark, eink, UiTokens.Role.SURFACE);
+        int primary = chromeColor(dark, eink, UiTokens.Role.PRIMARY);
+        int secondary = chromeColor(dark, eink, UiTokens.Role.SECONDARY);
+        int accent = chromeColor(dark, eink, UiTokens.Role.ACCENT);
+        int divider = chromeColor(dark, eink, UiTokens.Role.DIVIDER);
+        int pillActive = chromeColor(dark, eink, UiTokens.Role.ACCENT_SOFT);
 
         LinearLayout sheet = Ui.column(activity);
         GradientDrawable sheetBg = new GradientDrawable();
@@ -685,7 +688,7 @@ final class ReadestReaderChrome {
         View handle = new View(activity);
         GradientDrawable hBg = new GradientDrawable();
         hBg.setCornerRadius(Ui.dp(activity, 2));
-        hBg.setColor(eink ? 0xFF111111 : (dark ? 0xFF4B5563 : 0xFF9CA3AF));
+        hBg.setColor(divider);
         handle.setBackground(hBg);
         handleWrap.addView(handle, new LinearLayout.LayoutParams(Ui.dp(activity, 36), Ui.dp(activity, 4)));
         sheet.addView(handleWrap);
@@ -854,7 +857,7 @@ final class ReadestReaderChrome {
                 updateTabBar.run();
                 if (refreshList[0] != null) refreshList[0].run();
             }, tabDescs[i]);
-            tabBar.addView(tabBtns[i], new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+            tabBar.addView(tabBtns[i], new LinearLayout.LayoutParams(0, Ui.dp(activity, 48), 1f));
         }
         sheet.addView(tabBar);
 

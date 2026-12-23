@@ -10,6 +10,7 @@ public final class VideoGesturePolicyTest {
 
     public static void main(String[] args) {
         testClassifyGestures();
+        testDoubleTapBoundaries();
         testComputeSeekTarget();
         testComputeBrightness();
         testComputeVolume();
@@ -48,6 +49,15 @@ public final class VideoGesturePolicyTest {
                 VideoGesturePolicy.classify(200f, 1000f, 5f, -50f, w, h, slop, false) == GestureKind.BRIGHTNESS);
         check("right vertical drag classifies VOLUME",
                 VideoGesturePolicy.classify(750f, 1000f, 5f, 50f, w, h, slop, false) == GestureKind.VOLUME);
+    }
+
+    /** 验证窗口末端仍可合并，超时或跨区的两次点按应分别处理。 */
+    private static void testDoubleTapBoundaries() {
+        long limit = VideoGesturePolicy.DOUBLE_TAP_WINDOW_MS;
+        check("end of window still matches", VideoGesturePolicy.isDoubleTap(limit, -95f, 96f));
+        check("expired tap remains separate", !VideoGesturePolicy.isDoubleTap(limit + 1, 0f, 96f));
+        check("distance boundary stays separate", !VideoGesturePolicy.isDoubleTap(20, 96f, 96f));
+        check("out of order taps stay separate", !VideoGesturePolicy.isDoubleTap(-1, 0f, 96f));
     }
 
     private static void testComputeSeekTarget() {

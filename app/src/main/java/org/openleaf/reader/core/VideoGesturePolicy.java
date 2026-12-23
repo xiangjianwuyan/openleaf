@@ -32,6 +32,14 @@ public final class VideoGesturePolicy {
     public static final float MAX_BRIGHTNESS = 1.0f;
     /** 长按临时倍速。 */
     public static final float LONG_PRESS_SPEED = 2.0f;
+    /** 两次抬手之间允许组成双击的最大时间（毫秒，包含边界）。 */
+    public static final long DOUBLE_TAP_WINDOW_MS = 280L;
+
+    /** 同一时间窗口且横向距离小于阈值（像素）才合并为双击。 */
+    public static boolean isDoubleTap(long elapsedMs, float deltaX, float maxDistancePx) {
+        return elapsedMs >= 0 && elapsedMs <= DOUBLE_TAP_WINDOW_MS
+                && Math.abs(deltaX) < maxDistancePx;
+    }
 
     /** 画面比例模式索引：0=完整（FIT），1=裁切填满（ZOOM），2=拉伸铺满（FILL）。 */
     public static final int RESIZE_FIT = 0;

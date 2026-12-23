@@ -66,7 +66,8 @@ final class ReadestIcons {
     static FrameLayout iconButton(Context ctx, Kind kind, int iconDp, int color,
                                   boolean circularChip, int chipBg, Runnable onClick, String desc) {
         FrameLayout box = new FrameLayout(ctx);
-        int touch = Ui.dp(ctx, 44);
+        // 图标保持原绘制尺寸，外层按钮提供 48dp 的点按区域。
+        int touch = Ui.dp(ctx, 48);
         box.setMinimumWidth(touch);
         box.setMinimumHeight(touch);
         if (circularChip) {

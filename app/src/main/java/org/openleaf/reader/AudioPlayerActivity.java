@@ -612,6 +612,9 @@ public final class AudioPlayerActivity extends Activity {
         durationView = Ui.text(this, "—", 12, Ui.color(this, UiTokens.Role.SECONDARY));
         durationView.setGravity(Gravity.END);
         timeRow.addView(elapsedView, Ui.weight());
+        // 使用已有计时标签，在进度行中间显示剩余时间，不增加短屏布局的高度。
+        sleepView = Ui.text(this, "睡眠：关", 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        timeRow.addView(sleepView);
         timeRow.addView(durationView, Ui.weight());
         page.addView(timeRow);
         Ui.gap(page, 8);
@@ -650,8 +653,6 @@ public final class AudioPlayerActivity extends Activity {
         addTool(quickRow, "≋", "音效", this::openSoundPanel);
         page.addView(quickRow);
 
-        // The existing sleep menu reads this label as its countdown display state.
-        sleepView = Ui.text(this, "睡眠：关", 12, Ui.color(this, UiTokens.Role.SECONDARY));
         mediaKeyHint = Ui.text(this, "", 12, Ui.color(this, UiTokens.Role.SECONDARY));
         mediaKeyHint.setVisibility(View.GONE);
         page.addView(mediaKeyHint);

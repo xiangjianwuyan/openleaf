@@ -38,6 +38,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.openleaf.reader.core.Direction;
+import org.openleaf.reader.core.UiTokens;
 import org.openleaf.reader.core.VideoGesturePolicy;
 import org.openleaf.reader.core.VideoGesturePolicy.GestureKind;
 import org.openleaf.reader.core.VideoResumePolicy;
@@ -59,7 +61,6 @@ public final class VideoPlayerActivity extends Activity {
 
     private static final int REQUEST_SUBTITLE = 8401;
     private static final long AUTO_HIDE_DELAY_MS = 4_000L;
-    private static final long DOUBLE_TAP_WINDOW_MS = 280L;
     private static final long LONG_PRESS_DELAY_MS = 450L;
     private static final long SEEK_STEP_MS = 10_000L;
     private static final long PROGRESS_TICK_MS = 400L;
@@ -135,11 +136,12 @@ public final class VideoPlayerActivity extends Activity {
     private float gestureStartBrightness = 0.5f;
     private int gestureStartVolume;
     private int maxStreamVolume = 15;
-    private long lastTapTimeMs;
+    private long lastTapTimeMs = -1L;
     private float lastTapX;
     private boolean pointerMoved;
 
     private final Runnable hideControlsRunnable = () -> setControlsVisible(false);
+    private final Runnable confirmSingleTap = this::finishSingleTap;
     private final Runnable hideOsdRunnable = () -> {
         if (osdPill != null) osdPill.setVisibility(View.GONE);
     };
@@ -186,6 +188,7 @@ public final class VideoPlayerActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        cancelPendingTap();
         setIntent(intent);
         persistResumeState(false);
         loadFromIntent(intent);
@@ -210,6 +213,7 @@ public final class VideoPlayerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        cancelPendingTap();
         persistResumeState(false);
         if (!isInPictureInPictureMode()) {
             foreground = false;
@@ -253,6 +257,7 @@ public final class VideoPlayerActivity extends Activity {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         inPipMode = isInPictureInPictureMode;
         if (inPipMode) {
+            cancelPendingTap();
             handler.removeCallbacks(hideControlsRunnable);
             topBar.setVisibility(View.GONE);
             bottomBar.setVisibility(View.GONE);
@@ -316,11 +321,11 @@ public final class VideoPlayerActivity extends Activity {
 
         // 居中 OSD 提示胶囊（亮度/音量/进度/倍速）
         osdPill = new TextView(this);
-        osdPill.setTextColor(Color.WHITE);
+        osdPill.setTextColor(overlayColor(UiTokens.Role.PRIMARY));
         osdPill.setTextSize(15f);
         osdPill.setGravity(Gravity.CENTER);
         osdPill.setPadding(dp(18), dp(10), dp(18), dp(10));
-        osdPill.setBackground(pillDrawable(0xCC111318, dp(22)));
+        osdPill.setBackground(pillDrawable(overlayColor(UiTokens.Role.SURFACE), dp(22)));
         osdPill.setVisibility(View.GONE);
         FrameLayout.LayoutParams osdLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -342,13 +347,13 @@ public final class VideoPlayerActivity extends Activity {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleView = new TextView(this);
-        titleView.setTextColor(Color.WHITE);
+        titleView.setTextColor(overlayColor(UiTokens.Role.PRIMARY));
         titleView.setTextSize(16f);
         titleView.setSingleLine(true);
         titleCol.addView(titleView);
 
         subtitleBadge = new TextView(this);
-        subtitleBadge.setTextColor(0xFFB8C0CC);
+        subtitleBadge.setTextColor(overlayColor(UiTokens.Role.SECONDARY));
         subtitleBadge.setTextSize(12f);
         subtitleBadge.setSingleLine(true);
         titleCol.addView(subtitleBadge);
@@ -382,7 +387,7 @@ public final class VideoPlayerActivity extends Activity {
         progressRow.setGravity(Gravity.CENTER_VERTICAL);
 
         timeView = new TextView(this);
-        timeView.setTextColor(Color.WHITE);
+        timeView.setTextColor(overlayColor(UiTokens.Role.PRIMARY));
         timeView.setTextSize(12f);
         timeView.setText("00:00 / 00:00");
         progressRow.addView(timeView);
@@ -735,9 +740,9 @@ public final class VideoPlayerActivity extends Activity {
     }
 
     private void handleTap(float tapX) {
-        long now = System.currentTimeMillis();
-        if (now - lastTapTimeMs <= DOUBLE_TAP_WINDOW_MS && Math.abs(tapX - lastTapX) < dp(96)) {
-            lastTapTimeMs = 0L;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (lastTapTimeMs >= 0 && VideoGesturePolicy.isDoubleTap(now - lastTapTimeMs, tapX - lastTapX, dp(96))) {
+            cancelPendingTap();
             int width = Math.max(1, touchLayer.getWidth());
             if (tapX < width * 0.33f) {
                 nudgeSeek(-SEEK_STEP_MS);
@@ -748,9 +753,21 @@ public final class VideoPlayerActivity extends Activity {
             }
             return;
         }
+        // 距离过远的第二击不是双击；先结算上一击，再为本次点按留出判定窗口。
+        if (lastTapTimeMs >= 0) finishSingleTap();
         lastTapTimeMs = now;
         lastTapX = tapX;
-        setControlsVisible(!controlsVisible);
+        handler.postAtTime(confirmSingleTap, now + VideoGesturePolicy.DOUBLE_TAP_WINDOW_MS + 1);
+    }
+
+    private void cancelPendingTap() {
+        handler.removeCallbacks(confirmSingleTap);
+        lastTapTimeMs = -1L;
+    }
+
+    private void finishSingleTap() {
+        cancelPendingTap();
+        if (foreground && !locked && !inPipMode) setControlsVisible(!controlsVisible);
     }
 
     private void nudgeSeek(long deltaMs) {
@@ -824,6 +841,7 @@ public final class VideoPlayerActivity extends Activity {
     }
 
     private void setLocked(boolean lock) {
+        cancelPendingTap();
         locked = lock;
         if (locked) {
             setControlsVisible(false);
@@ -1106,15 +1124,24 @@ public final class VideoPlayerActivity extends Activity {
         Button button = new Button(this);
         button.setAllCaps(false);
         button.setText(text);
-        button.setTextColor(Color.WHITE);
+        button.setTextColor(overlayColor(UiTokens.Role.PRIMARY));
         button.setTextSize(13f);
         button.setContentDescription(description);
-        button.setMinimumHeight(dp(38));
-        button.setMinHeight(dp(38));
+        button.setMinimumHeight(dp(48));
+        button.setMinHeight(dp(48));
+        button.setMinimumWidth(dp(48));
+        button.setMinWidth(dp(48));
         button.setPadding(dp(12), dp(6), dp(12), dp(6));
-        button.setBackground(pillDrawable(0x66FFFFFF, dp(10)));
+        GradientDrawable background = pillDrawable(overlayColor(UiTokens.Role.SOFT), dp(10));
+        background.setStroke(dp(1), overlayColor(UiTokens.Role.DIVIDER));
+        button.setBackground(background);
         button.setOnClickListener(v -> action.run());
         return button;
+    }
+
+    /** 视频画布和遮罩保留黑底，叠在其上的实色控件采用深色主题令牌。 */
+    private static int overlayColor(UiTokens.Role role) {
+        return UiTokens.color(Direction.GALLERY.value(), role);
     }
 
     private GradientDrawable pillDrawable(int color, int radiusPx) {

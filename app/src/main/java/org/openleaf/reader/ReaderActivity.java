@@ -270,7 +270,6 @@ public final class ReaderActivity extends Activity {
     private boolean chromeVisible = true;
     private boolean fullscreen;
     private final Handler chromeHandler = new Handler(Looper.getMainLooper());
-    private final Runnable showChrome = () -> setChromeVisible(true);
     private android.animation.ValueAnimator scrollPageAnimator;
     private TextView text, chapterLabel, progress, searchStatus, cssStatus, themeStatus;
     private VerticalTextView verticalText;
@@ -735,8 +734,6 @@ public final class ReaderActivity extends Activity {
             if (immersiveEnabled && !fullscreen) {
                 if (y > oy + 6 && y > Ui.dp(this, 160)) setChromeVisible(false);
                 else if (y < oy - 6) setChromeVisible(true);
-                chromeHandler.removeCallbacks(showChrome);
-                chromeHandler.postDelayed(showChrome, 1200);
             }
             save();
             noteInteraction();
@@ -763,12 +760,11 @@ public final class ReaderActivity extends Activity {
         inkColor = ink;
         root.setBackgroundColor(paper);
         text.setTextColor(ink);
-        // v4-A：阅读 chrome 走方向令牌，与正文纸色解耦；暗色纸下 chrome 仍是可读的浅色面板。
-        int surface = Ui.color(this, UiTokens.Role.SURFACE);
+        // 系统栏、外层背景与阅读控件使用同一套明暗令牌，正文仍保留独立纸色。
         boolean darkPaper = (Color.red(paper) * 299 + Color.green(paper) * 587 + Color.blue(paper) * 114) / 1000 < 128;
-        int chromeBarBg = einkMode ? Color.WHITE : (darkPaper ? 0xFF17181C : 0xFFFAFAFC);
-        int chromeInk = Ui.color(this, UiTokens.Role.PRIMARY);
-        int chromeMuted = Ui.color(this, UiTokens.Role.SECONDARY);
+        int chromeBarBg = ReadestReaderChrome.chromeColor(darkPaper, einkMode, UiTokens.Role.SURFACE);
+        int chromeInk = ReadestReaderChrome.chromeColor(darkPaper, einkMode, UiTokens.Role.PRIMARY);
+        int chromeMuted = ReadestReaderChrome.chromeColor(darkPaper, einkMode, UiTokens.Role.SECONDARY);
         toolbar.setBackgroundColor(chromeBarBg);
         footer.setBackgroundColor(Color.TRANSPARENT);
         if (readestChrome != null) readestChrome.applyTheme(darkPaper, einkMode);
@@ -5012,8 +5008,12 @@ public final class ReaderActivity extends Activity {
         if (readerSelectionActive) return;
         float fraction = horizontalPages ? xFraction : yFraction;
         int direction = ReaderTapZones.direction(fraction);
-        if (direction == 0) toggleFullscreen();
-        else if (horizontalPages) turnPage(verticalReadingEnabled() ? -direction : direction);
+        if (direction == 0) {
+            // 中区优先收起面板或恢复滚动隐藏的工具栏，再处理显式全屏切换。
+            if (readestChrome != null && readestChrome.isPanelOpen()) readestChrome.collapsePanel();
+            else if (!fullscreen && !chromeVisible) setChromeVisible(true);
+            else toggleFullscreen();
+        } else if (horizontalPages) turnPage(verticalReadingEnabled() ? -direction : direction);
         else scrollPage(direction);
     }
 
@@ -5082,7 +5082,6 @@ public final class ReaderActivity extends Activity {
             return;
         }
         if (!chromeVisible) {
-            chromeHandler.removeCallbacks(showChrome);
             setChromeVisible(true);
             return;
         }
@@ -5109,7 +5108,6 @@ public final class ReaderActivity extends Activity {
 
     private void toggleFullscreen() {
         fullscreen = !fullscreen;
-        chromeHandler.removeCallbacks(showChrome);
         stopScrollPage();
         setChromeVisible(!fullscreen);
         chapterLabel.setVisibility(View.VISIBLE);
@@ -5200,7 +5198,6 @@ public final class ReaderActivity extends Activity {
     }
 
     private void settleUiAnimations() {
-        chromeHandler.removeCallbacks(showChrome);
         if (topChrome != null) topChrome.animate().cancel();
         if (bottomChrome != null) bottomChrome.animate().cancel();
         if (chapterLabel != null) chapterLabel.animate().cancel();
