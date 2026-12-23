@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1, "date": "2026-12-23",
+  "workspace": {"path":"OpenLeaf","gitAvailable":true,"commitOrSnapshotId":"96ec5c3 + local changes"},
+  "change": {"goal":"补验日夜面板与取消草稿", "actual":"同机导出面板，调整预设留白后五项完整可见。", "files":[{"path":"app/src/main/java/org/openleaf/reader/ReaderActivity.java","role":"收紧预设留白"},{"path":"app/src/androidTest/java/org/openleaf/reader/TxtTypographyInstrumentation.java","role":"可选面板取证、取消断言与开关状态检查"}]},
+  "environment":{"adbSerial":"39e2e16f","androidApi":"37","deviceModel":"24117RK2CC"},
+  "commands":[{"command":"python validation/build-android-windows.py --android-test","exitCode":0},{"command":"adb -s 39e2e16f shell am instrument -w -r -e capturePanels true org.openleaf.reader.localreaderqa.test/org.openleaf.reader.TxtTypographyInstrumentation","result":"6 PASS 0 FAIL"}],
+  "checks":[{"id":"TXT-PANELS","name":"排版与主题回归","status":"PASS","passed":6,"failed":0,"evidence":["build/typography-1223/before.log","build/typography-1223/final.log","build/typography-1223/comparison.png"]}],
+  "artifacts":[{"path":"app/build/outputs/apk/debug/app-debug.apk","packageName":"org.openleaf.reader.localreaderqa","versionName":"0.72.0","versionCode":84,"sha256":"ED0CED41B9FD4A93278410CEC76EF03FFD027D3252DEC7E61679D4938EA4BCF2"}],
+  "limitations":["首次新版测试因 Switch.performClick 返回值误判，见 build/typography-1223/after.log；改验实际状态后通过。使用同一夹具生成逻辑，唯一标识不同。窗口绘制图不代表物理手势或全屏截图。新版字体和颜色入口需下滚。"],
+  "release":{"versionChanged":false,"schemaChanged":false,"permissionsChanged":false,"dependenciesChanged":false,"published":false}
+}

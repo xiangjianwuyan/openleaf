@@ -51,6 +51,9 @@ public final class EpubActivity extends Activity {
     private boolean closed;
     private SharedPreferences prefs;
     private WebView web;
+    /** 仅包装原 WebView 的绘制视口，保持分页、触摸与 CFI 仍由原实现负责。 */
+    private EpubPageMotionFrame pageMotionFrame;
+    private boolean loadingTurnMotion;
     private TextView label, cssStatus, chapterStatus, miniStatus;
     private LinearLayout readingColumn;
     private final android.os.Handler statusHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -501,6 +504,7 @@ public final class EpubActivity extends Activity {
                             restoreByCfi(view, savedCfi, seekY, () -> {
                                 if (web != view || myGeneration != generation || currentPage != page) return;
                                 pageReady = true; turning = false;
+                                if (pageMotionFrame != null) pageMotionFrame.enter();
                                  startReadingWindowIfReady();
                                 traceOpen("ready");
                                 qaOpenStarted = 0L;
@@ -527,7 +531,9 @@ public final class EpubActivity extends Activity {
                 }));
             }
         });
-        readingColumn.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        pageMotionFrame = new EpubPageMotionFrame(this);
+        pageMotionFrame.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        readingColumn.addView(pageMotionFrame, new LinearLayout.LayoutParams(-1, 0, 1));
         web.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
             if (!paged && !chromeVisible) updateMiniStatus();
             if (!paged && pageReady && chrome.isPanelOpen()) chrome.syncDynamicState();
@@ -1144,13 +1150,26 @@ public final class EpubActivity extends Activity {
         if (!pageReady || turning || titles == null || web == null) return;
         if (!paged) { load(chapter + direction, 0); return; }
         pageTurnSerial++;
+        final int motionSerial = pageTurnSerial;
+        // 选区保留 WebView 原生行为；墨水屏继续强制无动画，竖排按右到左方向绘制。
+        int motion = Math.max(0, Math.min(ReaderPagePainter.NAMES.length - 1,
+                prefs.getInt(ReaderPagePainter.PREFERENCE, 1)));
+        pageMotionFrame.prepare(selectionMode != null ? 0 : EinkMode.motionLevel(einkMode, motion),
+                paperColor, currentTypography().vertical() ? -direction : direction);
         turning = true; updateNavigation();
         Page expected = currentPage;
         web.evaluateJavascript("window.__openleafReader.turn(" + direction + ")", value -> {
             if (expected != currentPage || web == null) return;
             turning = false;
             if ("false".equals(value)) {
-                load(chapter + direction, direction < 0 ? -1 : 0);
+                int target = chapter + direction;
+                if (target < 0 || target >= titles.length) pageMotionFrame.stop();
+                else {
+                    // 跨章加载只保留这一轮旧页，其他跳转、排版重载均会撤销过渡。
+                    loadingTurnMotion = true;
+                    try { load(target, direction < 0 ? -1 : 0); }
+                    finally { loadingTurnMotion = false; }
+                }
                 updateNavigation();
             } else {
                 styleRestoredPage = null;
@@ -1160,6 +1179,17 @@ public final class EpubActivity extends Activity {
                     restoreConfirmed = true;
                     save();
                 }
+                // JS 提交与合成帧完成不是同一时刻，确认目标帧后再显示动画。
+                WebView destination = web;
+                destination.postVisualStateCallback(motionSerial, new WebView.VisualStateCallback() {
+                    @Override public void onComplete(long token) {
+                        if (web == destination && currentPage == expected
+                                && pageTurnSerial == motionSerial && !isDestroyed()) {
+                            pageMotionFrame.enter();
+                        }
+                    }
+                });
+                destination.invalidate();
                 updateNavigation();
             }
             syncSharedTypography();
@@ -1227,6 +1257,7 @@ public final class EpubActivity extends Activity {
 
     /** Reflow only after the visible text anchor has been captured. */
     private void reloadCurrent() {
+        if (pageMotionFrame != null) pageMotionFrame.stop();
         turning = true; updateNavigation();
         Page expected = currentPage;
         captureCfi(cfi -> {
@@ -1248,6 +1279,7 @@ public final class EpubActivity extends Activity {
 
     private void load(int target, int offset, String anchor, int fallbackPage, double fraction) {
         if (titles == null || target < 0 || target >= titles.length) return;
+        if (!loadingTurnMotion && pageMotionFrame != null) pageMotionFrame.stop();
         save();
         if (target != chapter || anchor != null) { savedCfi = ""; pageIndex = fallbackPage; }
         if (anchor != null) savedCfi = anchor;
@@ -1787,6 +1819,19 @@ public final class EpubActivity extends Activity {
         android.widget.Switch volumeKeys = styleSwitch("音量键翻页", prefs.getBoolean(EPUB_VOLUME_KEYS, false));
         volumeKeys.setOnCheckedChangeListener((button, checked) -> prefs.edit().putBoolean(EPUB_VOLUME_KEYS, checked).apply());
         advanced.addView(volumeKeys);
+        Button motionButton = Ui.button(this, pageMotionLabel(), () -> {}, "翻页动画");
+        motionButton.setOnClickListener(v -> {
+            int selected = Math.max(0, Math.min(ReaderPagePainter.NAMES.length - 1,
+                    prefs.getInt(ReaderPagePainter.PREFERENCE, 1)));
+            new AlertDialog.Builder(this).setTitle("翻页动画")
+                    .setSingleChoiceItems(ReaderPagePainter.NAMES, selected, (dialog, choice) -> {
+                        prefs.edit().putInt(ReaderPagePainter.PREFERENCE, choice).apply();
+                        pageMotionFrame.stop();
+                        motionButton.setText(pageMotionLabel());
+                        dialog.dismiss();
+                    }).setNegativeButton("取消", null).show();
+        });
+        advanced.addView(motionButton);
         android.widget.Switch keepAwake = styleSwitch("阅读时屏幕常亮", prefs.getBoolean("keep_screen_on", false));
         keepAwake.setOnCheckedChangeListener((button, checked) -> {
             prefs.edit().putBoolean("keep_screen_on", checked).apply();
@@ -2966,7 +3011,15 @@ public final class EpubActivity extends Activity {
         eyeCareResumed = true;
         startEyeCare();
     }
+    /** 动画偏好与文字阅读器共用；连续滚动仍保持原来的滚动行为。 */
+    private String pageMotionLabel() {
+        int selected = Math.max(0, Math.min(ReaderPagePainter.NAMES.length - 1,
+                prefs.getInt(ReaderPagePainter.PREFERENCE, 1)));
+        return "翻页动画：" + ReaderPagePainter.NAMES[selected] + "（分页模式）";
+    }
+
     @Override protected void onPause() {
+        if (pageMotionFrame != null) pageMotionFrame.stop();
         stopEyeCare();
         eyeCareResumed = false;
         readerResumed = false;
@@ -2986,6 +3039,7 @@ public final class EpubActivity extends Activity {
         super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy() {
+        if (pageMotionFrame != null) pageMotionFrame.stop();
         stopEyeCare();
         statusHandler.removeCallbacks(statusTick);
         autoHandler.removeCallbacks(autoTurnTask);

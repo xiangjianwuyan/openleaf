@@ -4,11 +4,6 @@ import android.content.Context;
 import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
-import android.graphics.Shader;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.MotionEvent;
@@ -61,18 +56,15 @@ final class ReaderPagingScroll extends ScrollView {
     private boolean adjusting;
     private boolean adjustLeft;
     static final int PAPER_TURN = 3;
+    static final int COVER_TURN = 4;
+    static final int INK_WASH_TURN = 5;
     private float appliedAdjust;
     private Bitmap pendingPage, turningPage;
     private int pendingPaper, turningPaper, paperDirection;
+    private int turnMode;
     private float paperProgress;
     private ValueAnimator paperAnimator;
-    private final Paint paperPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Path paperEdge = new Path();
-    private final RectF paperBounds = new RectF();
-    private final LinearGradient foldShade = new LinearGradient(0f, 0f, 1f, 0f,
-            new int[] {0x64000000, 0x08FFFFFF, 0x35000000}, null, Shader.TileMode.CLAMP);
-    private final LinearGradient castShade = new LinearGradient(0f, 0f, 1f, 0f,
-            0x66000000, 0x00000000, Shader.TileMode.CLAMP);
+    private final ReaderPagePainter pagePainter = new ReaderPagePainter();
 
     ReaderPagingScroll(Context context, Turns turns, Taps taps) {
         super(context);
@@ -112,6 +104,7 @@ final class ReaderPagingScroll extends ScrollView {
         invalidate();
         animate().cancel();
         setAlpha(1f);
+        turnMode = 0;
         View content = getChildAt(0);
         if (content != null) {
             content.animate().cancel();
@@ -141,9 +134,9 @@ final class ReaderPagingScroll extends ScrollView {
         }
     }
 
-    /** Capture only the outgoing viewport, before pagination changes its scroll offset or body. */
+    /** 在分页状态提交前截取旧页，供平移、覆盖、仿真和焚书效果绘制。 */
     void preparePaperTurn(int motion, int paper) {
-        if (motion != PAPER_TURN) return;
+        if (motion != 1 && motion != PAPER_TURN && motion != COVER_TURN && motion != INK_WASH_TURN) return;
         stopMotion();
         View content = getChildAt(0);
         int width = getWidth(), height = getHeight();
@@ -172,7 +165,8 @@ final class ReaderPagingScroll extends ScrollView {
         int paper = pendingPaper;
         stopMotion();
         if (motion == 0 || systemMotionDisabled()) return;
-        if (motion == PAPER_TURN) {
+        if (motion == PAPER_TURN || motion == COVER_TURN || motion == INK_WASH_TURN
+                || motion == 1) {
             if (outgoing == null || !paged || selection) return;
             turningPage = outgoing;
             turningPaper = paper;
@@ -181,8 +175,16 @@ final class ReaderPagingScroll extends ScrollView {
             ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
             paperAnimator = animator;
             animator.setDuration(360);
+            if (motion == 1) animator.setDuration(250);
+            if (motion == COVER_TURN || motion == INK_WASH_TURN) animator.setDuration(250);
+            turnMode = motion;
+            View content = getChildAt(0);
+            if (content != null && motion == 1) content.setTranslationX(direction * (float) getWidth());
             animator.addUpdateListener(value -> {
                 paperProgress = (Float) value.getAnimatedValue();
+                if (content != null && motion == 1) {
+                    content.setTranslationX(direction * (1f - paperProgress) * getWidth());
+                }
                 invalidate();
             });
             animator.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -190,16 +192,12 @@ final class ReaderPagingScroll extends ScrollView {
                     if (paperAnimator != ended) return;
                     paperAnimator = null;
                     turningPage = null;
+                    turnMode = 0;
+                    if (content != null) content.setTranslationX(0f);
                     invalidate();
                 }
             });
             animator.start();
-        } else if (motion == 1) {
-            // Keep the viewport stationary so rapid taps still hit either page zone.
-            View content = getChildAt(0);
-            if (content == null) return;
-            content.setTranslationX(direction * (float) getWidth());
-            content.animate().translationX(0f).setDuration(230).start();
         } else {
             setAlpha(0f);
             animate().alpha(1f).setDuration(180).start();
@@ -220,59 +218,14 @@ final class ReaderPagingScroll extends ScrollView {
                 getScrollY() + Math.min(getHeight(), pageBottom));
         super.dispatchDraw(canvas);
         canvas.restoreToCount(checkpoint);
-        if (turningPage != null) drawPaperTurn(canvas);
-    }
-
-    private void drawPaperTurn(Canvas canvas) {
-        int checkpoint = canvas.save();
-        float width = getWidth(), height = getHeight();
-        canvas.translate(getScrollX(), getScrollY());
-        canvas.clipRect(0, 0, width, height);
-        float bend = (float) Math.sin(Math.PI * paperProgress) * width * .15f;
-        float edge = width * (1f - paperProgress) - bend;
-        if (paperDirection < 0) {
-            canvas.translate(width, 0);
-            canvas.scale(-1, 1);
+        if (turningPage != null) {
+            // 共享绘制器只接收视口坐标；原生 ScrollView 的滚动偏移在此消除。
+            int motionSave = canvas.save();
+            canvas.translate(getScrollX(), getScrollY());
+            pagePainter.draw(canvas, turningPage, turningPaper, paperDirection, turnMode,
+                    paperProgress, getWidth(), getHeight());
+            canvas.restoreToCount(motionSave);
         }
-        int reveal = canvas.save();
-        paperEdge.reset();
-        paperEdge.moveTo(0, 0);
-        paperEdge.lineTo(edge, 0);
-        paperEdge.quadTo(edge + bend * .5f, height * .55f, edge - bend * .25f, height);
-        paperEdge.lineTo(0, height);
-        paperEdge.close();
-        canvas.clipPath(paperEdge);
-        if (paperDirection < 0) { // Mirror the geometry, not the text on the front of the sheet.
-            canvas.translate(width, 0);
-            canvas.scale(-1, 1);
-        }
-        paperBounds.set(0, 0, width, height);
-        canvas.drawBitmap(turningPage, null, paperBounds, paperPaint);
-        canvas.restoreToCount(reveal);
-        if (bend > .5f) {
-            drawShade(canvas, edge, bend * 1.55f, height, castShade);
-            paperEdge.reset();
-            paperEdge.moveTo(edge, 0);
-            paperEdge.quadTo(edge + bend * .5f, height * .55f, edge - bend * .25f, height);
-            paperEdge.quadTo(edge + bend * 1.35f, height * .72f, edge + bend, 0);
-            paperEdge.close();
-            paperPaint.setColor(turningPaper);
-            canvas.drawPath(paperEdge, paperPaint);
-            canvas.clipPath(paperEdge);
-            drawShade(canvas, edge - bend * .25f, bend * 1.6f, height, foldShade);
-        }
-        canvas.restoreToCount(checkpoint);
-    }
-
-    private void drawShade(Canvas canvas, float x, float width, float height, Shader shade) {
-        int checkpoint = canvas.save();
-        canvas.translate(x, 0);
-        canvas.scale(width, 1f);
-        paperPaint.setColor(0xFFFFFFFF);
-        paperPaint.setShader(shade);
-        canvas.drawRect(0, 0, 1, height, paperPaint);
-        paperPaint.setShader(null);
-        canvas.restoreToCount(checkpoint);
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {

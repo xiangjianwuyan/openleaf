@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenLeaf 阅读器 / 播放器 UI 交互原型对比</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --desk:#EAE9E2; --paper:#F7F5F0; --card:#FFFFFF; --inset:#EFECE5;
+  --ink:#1E201D; --ink2:#5B5951; --ink3:#8C897E; --line:#E5E0D5; --line2:#D6CFC1;
+  --accent:#24594E; --accent-soft:#E6F0ED; --danger:#963F32; --warn:#8A4B25;
+  --serif:"Fraunces","Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif;
+  --sans:"Noto Sans SC","PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;
+  --mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace;
+  --u:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  background:var(--desk); color:var(--ink); font-family:var(--sans);
+  font-size:14px; line-height:1.6; -webkit-font-smoothing:antialiased;
+  background-image:
+    linear-gradient(var(--line) 1px,transparent 1px),
+    linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:32px 32px; background-position:-1px -1px;
+  min-height:100vh;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 24px 72px}
+
+/* ───────── 抬头 ───────── */
+.head{display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap;
+  border-bottom:1px solid var(--ink);padding-bottom:16px;margin-bottom:8px}
+.head h1{font-family:var(--serif);font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+.head .sub{font-size:12.5px;color:var(--ink2);max-width:46ch}
+.stamp{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--ink2);
+  border:1px solid var(--line2);padding:5px 9px;background:var(--paper);white-space:nowrap}
+.stamp b{color:var(--accent);font-weight:500}
+
+.tabs{display:flex;gap:0;margin:20px 0 0;border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.tab{appearance:none;border:0;background:none;font:inherit;font-size:13px;color:var(--ink2);
+  padding:10px 16px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;
+  transition:color .15s,border-color .15s}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent);font-weight:500}
+.tab .n{font-family:var(--mono);font-size:10.5px;color:var(--ink3);margin-right:6px}
+
+.opts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0 20px}
+.opt{font-family:var(--mono);font-size:11px;color:var(--ink2);letter-spacing:.02em}
+.seg{display:inline-flex;border:1px solid var(--line2);background:var(--card);border-radius:8px;overflow:hidden}
+.seg button{appearance:none;border:0;background:none;font:inherit;font-size:12px;color:var(--ink2);
+  padding:6px 11px;cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.seg button:not([aria-pressed="true"]):hover{background:var(--inset);color:var(--ink)}
+
+/* ───────── 双机舞台 ───────── */
+.stage{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+@media (max-width:760px){.stage{grid-template-columns:1fr}}
+.col{min-width:0}
+.colhead{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
+.colhead .tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;
+  padding:3px 7px;border-radius:4px;font-weight:500}
+.colhead .tag.now{background:#F5E8E5;color:#963F32}
+.colhead .tag.next{background:var(--accent-soft);color:var(--accent)}
+.colhead h2{font-family:var(--serif);font-size:17px;font-weight:600}
+.colhead .hint{font-size:11.5px;color:var(--ink3);margin-left:auto}
+
+/* 手机外壳 */
+.phone{width:100%;max-width:340px;margin:0 auto;background:#0E0F0D;border-radius:30px;padding:9px;
+  box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 18px 40px -18px rgba(20,24,18,.55),0 2px 6px rgba(20,24,18,.2)}
+.screen{position:relative;height:620px;border-radius:22px;overflow:hidden;background:#F7F5EF;
+  display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
+.screen *{-webkit-tap-highlight-color:transparent}
+
+/* ── 阅读器 ── */
+.r-body{flex:1;position:relative;overflow:hidden;display:flex;flex-direction:column}
+.r-scroll{flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;cursor:pointer}
+.r-scroll::-webkit-scrollbar{display:none}
+.r-text{padding:20px 22px 40px;font-size:17px;line-height:1.85;text-align:justify}
+.r-text p{margin-bottom:1.05em;text-indent:2em}
+.r-chapter{font-size:11px;padding:6px 22px 0;opacity:.62;letter-spacing:.02em;flex:none}
+.r-mini{font-size:10.5px;text-align:center;padding:5px 0 6px;opacity:.62;flex:none;letter-spacing:.02em}
+
+.chrome{position:relative;flex:none;transition:opacity .18s ease,transform .18s ease}
+.chrome.off{opacity:0;pointer-events:none}
+.chrome.top.off{transform:translateY(-10px)}
+.chrome.bot.off{transform:translateY(10px)}
+.c-bar{display:flex;align-items:center;padding:0 6px}
+.c-bar.top{height:46px;justify-content:space-between}
+.c-bar.bot{height:48px}
+.c-grp{display:flex;align-items:center;gap:2px}
+.c-div{height:1px;width:100%}
+
+.ib{appearance:none;border:0;background:none;display:grid;place-items:center;cursor:pointer;
+  color:inherit;border-radius:999px;position:relative;flex:none;transition:background .12s}
+.ib:active{background:rgba(128,128,128,.18)}
+.ib svg{display:block}
+.ib.t44{width:44px;height:44px}
+.ib.t48{width:48px;height:48px}
+.ib.chip{border-radius:999px}
+.ib.on{color:var(--ch-accent)}
+
+.panel{overflow:hidden;transition:height .16s ease,opacity .16s ease}
+.panel.closed{height:0;opacity:0;pointer-events:none}
+.panel-in{padding:14px 14px 8px}
+.p-row{display:flex;align-items:center;gap:10px}
+.p-gap{height:12px}
+
+.slider{position:relative;height:36px;border-radius:999px;flex:1;cursor:pointer;touch-action:none}
+.slider .trk{position:absolute;inset:0;border-radius:999px}
+.slider .fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px}
+.slider .thb{position:absolute;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;
+  display:grid;place-items:center;font-family:var(--mono);font-size:10px;box-shadow:0 1px 3px rgba(0,0,0,.28)}
+.slider .end{position:absolute;top:50%;transform:translateY(-50%);font-size:11px;opacity:.7;pointer-events:none}
+.slider .end.l{left:11px}.slider .end.r{right:11px}
+
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:7px 16px;font-size:13px;
+  font-weight:500;margin:0 auto;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.navrow{display:flex;gap:2px;margin-top:10px}
+.navrow .ib{flex:1;height:44px;border-radius:10px}
+.navrow .ib.off{opacity:.35;pointer-events:none}
+
+.swatches{display:flex;gap:7px;margin-top:12px}
+.sw{flex:1;height:32px;border-radius:16px;display:grid;place-items:center;font-size:11px;cursor:pointer;
+  border:1px solid rgba(0,0,0,.14);transition:box-shadow .12s}
+.sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--ch-accent)}
+.p-foot{display:flex;justify-content:flex-end;gap:4px;margin-top:8px}
+.p-foot button{appearance:none;border:0;background:none;font:inherit;font-size:12px;padding:7px 9px;
+  cursor:pointer;border-radius:8px;color:var(--ch-ink2)}
+.p-foot button:hover{background:rgba(128,128,128,.14)}
+
+.tapmap{position:absolute;inset:0;display:flex;pointer-events:none;opacity:0;transition:opacity .2s}
+.tapmap.show{opacity:1}
+.tapzone{flex:1;display:grid;place-items:center;font-size:10px;font-family:var(--mono);
+  border:1px dashed rgba(120,120,120,.5);margin:2px;border-radius:8px;
+  background:rgba(120,120,120,.08);color:rgba(90,90,90,.9)}
+.tapzone.mid{flex:.86}
+
+/* ── 音频 ── */
+.a-page{flex:1;overflow-y:auto;scrollbar-width:none;padding:6px 18px 14px;display:flex;flex-direction:column}
+.a-page::-webkit-scrollbar{display:none}
+.a-bar{display:flex;align-items:center;gap:8px}
+.a-titles{flex:1;text-align:center;min-width:0}
+.a-title{font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-sub{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:34px;
+  display:grid;place-items:center}
+.a-stage{border-radius:22px;display:grid;place-items:center;cursor:pointer;position:relative;
+  overflow:hidden;margin:8px 0 10px;flex:none}
+.a-disc{width:150px;height:150px;border-radius:50%;position:relative;flex:none;
+  box-shadow:0 8px 24px -8px rgba(0,0,0,.6)}
+.a-disc::after{content:"";position:absolute;inset:0;border-radius:50%;
+  background:repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.05) 0 1px,transparent 1px 4px)}
+.a-disc .hole{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;
+  border-radius:50%;background:#C9BFA9;box-shadow:0 0 0 6px rgba(0,0,0,.35) inset}
+.a-lyric{color:#F3ECE4;font-size:12px;text-align:center;margin-top:10px;line-height:1.55;
+  padding:0 14px;min-height:38px;display:grid;place-items:center}
+.a-lyric.imm{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;
+  gap:9px;padding:18px;text-align:center;background:rgba(20,18,16,.55);backdrop-filter:blur(2px)}
+.a-stage.imm .a-lyric.imm{display:flex}
+.a-stage.imm .a-disc,.a-stage.imm .a-lyric.base{visibility:hidden}
+.a-ln{font-size:13px;color:rgba(243,236,228,.5);transition:color .2s,transform .2s}
+.a-ln.cur{color:#fff;font-size:15px;font-weight:500}
+.a-state{display:flex;justify-content:space-between;align-items:center;font-size:11px}
+.a-seek{height:30px;display:flex;align-items:center}
+.a-seek .bar{flex:1;height:4px;border-radius:2px;position:relative;cursor:pointer}
+.a-seek .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px}
+.a-seek .bar b{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%}
+.a-time{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px}
+.a-modes{display:flex;justify-content:center;gap:6px;margin:10px 0 2px}
+.a-ctrl{display:flex;justify-content:center;align-items:center;gap:16px;margin:2px 0 10px}
+.a-play{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;cursor:pointer;
+  border:0;transition:transform .1s}
+.a-play:active{transform:scale(.95)}
+.a-tools{display:flex;gap:4px}
+.a-tool{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;
+  padding:9px 4px;border-radius:10px;cursor:pointer}
+.a-tool:hover{background:rgba(128,128,128,.1)}
+.a-sleep{font-size:11px;text-align:center;margin-top:8px;font-family:var(--mono)}
+
+/* ── 视频 ── */
+.v-stage{flex:1;position:relative;background:#000;overflow:hidden;cursor:pointer}
+.v-fake{position:absolute;inset:0;background:
+  radial-gradient(120% 90% at 30% 20%,#3A4A52 0%,#1C2428 45%,#0B0E10 100%)}
+.v-fake::after{content:"";position:absolute;inset:0;
+  background:repeating-linear-gradient(115deg,rgba(255,255,255,.035) 0 2px,transparent 2px 9px)}
+.v-top,.v-bot{position:absolute;left:0;right:0;z-index:3;transition:opacity .16s,transform .16s}
+.v-top{top:0;padding:10px 10px 8px}
+.v-bot{bottom:0;padding:8px 12px 12px}
+.v-hide .v-top{opacity:0;transform:translateY(-8px);pointer-events:none}
+.v-hide .v-bot{opacity:0;transform:translateY(8px);pointer-events:none}
+.v-toprow{display:flex;align-items:center;gap:8px}
+.v-titles{flex:1;min-width:0}
+.v-t1{font-size:13px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-t2{font-size:10.5px;color:#B8C0CC}
+.v-osd{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;
+  font-family:var(--mono);font-size:12px;padding:8px 15px;border-radius:18px;
+  background:rgba(17,19,24,.8);color:#fff;opacity:0;transition:opacity .14s;pointer-events:none;
+  white-space:nowrap}
+.v-osd.show{opacity:1}
+.v-prow{display:flex;align-items:center;gap:9px}
+.v-time{font-family:var(--mono);font-size:10.5px;color:#fff;white-space:nowrap}
+.v-seek{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.28);position:relative;cursor:pointer}
+.v-seek i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:#fff}
+.v-seek b{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:#fff}
+.v-btns{display:flex;gap:5px;margin-top:8px}
+.v-btn{appearance:none;font:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  gap:5px;flex:1;color:#fff;white-space:nowrap}
+.v-btn.legacy{height:38px;font-size:12px;border-radius:9px;border:0;background:rgba(255,255,255,.4)}
+.v-btn.token{height:46px;font-size:11.5px;border-radius:11px;border:1px solid rgba(255,255,255,.16);
+  background:rgba(255,255,255,.09)}
+.v-btn:active{background:rgba(255,255,255,.22)}
+.v-btn[disabled]{opacity:.4;pointer-events:none}
+.v-unlock{position:absolute;left:12px;top:50%;transform:translateY(-50%);z-index:5;
+  height:40px;padding:0 14px;border-radius:20px;border:0;background:rgba(255,255,255,.9);
+  color:#111;font:inherit;font-size:12px;cursor:pointer;display:none}
+.v-locked .v-unlock{display:block}
+.v-locked .v-top,.v-locked .v-bot{opacity:0!important;pointer-events:none!important}
+
+/* ───────── 日志 ───────── */
+.logs{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:18px}
+@media (max-width:760px){.logs{grid-template-columns:1fr}}
+.log{background:var(--card);border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+.log h3{font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.06em;color:var(--ink2);
+  padding:8px 12px;border-bottom:1px solid var(--line);background:var(--paper);
+  display:flex;justify-content:space-between}
+.log ol{list-style:none;max-height:150px;overflow-y:auto;font-family:var(--mono);font-size:11px}
+.log li{padding:6px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;line-height:1.45}
+.log li:last-child{border-bottom:0}
+.log li .t{color:var(--ink3);flex:none}
+.log li.bad{background:#FDF4F2}
+.log li.bad .m{color:#963F32}
+.log li.good .m{color:var(--accent)}
+.log li .m{flex:1;min-width:0;word-break:break-word}
+.log .empty{padding:16px 12px;color:var(--ink3);font-size:11px}
+
+/* ───────── 说明 ───────── */
+.notes{margin-top:22px;background:var(--paper);border:1px solid var(--line2);border-radius:10px;padding:16px 18px}
+.notes h3{font-family:var(--serif);font-size:15px;font-weight:600;margin-bottom:8px}
+.notes ul{list-style:none;display:grid;gap:6px}
+.notes li{font-size:12.5px;color:var(--ink2);padding-left:16px;position:relative}
+.notes li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;
+  background:var(--line2)}
+.notes li b{color:var(--ink);font-weight:500}
+.notes li.act::before{background:var(--accent)}
+.notes code{font-family:var(--mono);font-size:11.5px;background:var(--inset);padding:1px 5px;border-radius:4px;color:var(--ink)}
+.kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line2);border-bottom-width:2px;
+  border-radius:4px;padding:1px 5px;background:var(--card);color:var(--ink2)}
+
+/* ───────── 规格表 ───────── */
+.spec{background:var(--card);border:1px solid var(--line2);border-radius:10px;overflow:hidden;margin-top:4px}
+.spec table{width:100%;border-collapse:collapse;font-size:12.5px}
+.spec th{text-align:left;font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.05em;
+  color:var(--ink2);padding:9px 12px;background:var(--paper);border-bottom:1px solid var(--line)}
+.spec td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.spec tr:last-child td{border-bottom:0}
+.spec .sw2{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;
+  margin-right:6px;border:1px solid rgba(0,0,0,.18)}
+.spec .num{font-family:var(--mono);font-size:12px}
+.spec .ok{color:var(--accent);font-weight:500}
+.spec .no{color:var(--danger);font-weight:500}
+.spec .mid{color:var(--warn);font-weight:500}
+.spec caption{text-align:left;font-family:var(--serif);font-size:14px;font-weight:600;
+  padding:12px 12px 10px;background:var(--card)}
+.tt{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;padding:14px 12px;background:var(--card);
+  border-top:1px solid var(--line)}
+.tt .box{display:grid;place-items:center;border:1px dashed var(--line2);border-radius:8px;
+  background:var(--paper);font-family:var(--mono);font-size:10px;color:var(--ink2)}
+.tt .cap{font-size:11px;color:var(--ink3);margin-top:5px;text-align:center}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;padding:14px 12px}
+.icell{border:1px solid var(--line);border-radius:8px;padding:10px 8px;text-align:center;background:var(--paper)}
+.icell .pair{display:flex;justify-content:center;align-items:center;gap:12px;height:34px}
+.icell .u{font-size:20px;line-height:1;color:var(--ink)}
+.icell .nm{font-family:var(--mono);font-size:10px;color:var(--ink3);margin-top:6px}
+.icell .vd{font-size:10px;margin-top:2px}
+.icell .vd.bad{color:var(--danger)}
+.icell .vd.good{color:var(--accent)}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="head">
+  <div>
+    <h1>阅读器 / 播放器 UI 交互原型对比</h1>
+  </div>
+  <p class="sub">两台手机共享同一份内容状态，但各自跑不同的交互与配色逻辑。点一边，另一边同步响应 —— 差异就是方案要改的东西。</p>
+  <div class="stamp">证据口径 · <b>原型推演</b> · 未真机验证</div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab" role="tab" aria-selected="true" data-scene="reader"><span class="n">01</span>阅读器</button>
+  <button class="tab" role="tab" aria-selected="false" data-scene="audio"><span class="n">02</span>音频播放器</button>
+  <button class="tab" role="tab" aria-selected="false" data-scene="video"><span class="n">03</span>视频播放器</button>
+  <button class="tab" role="tab" aria-selected="false" data-scene="spec"><span class="n">04</span>色值与命中区</button>
+</nav>
+
+<div class="opts">
+  <span class="opt">正文纸</span>
+  <div class="seg" id="paperSeg">
+    <button aria-pressed="true" data-paper="0">纸白</button>
+    <button aria-pressed="false" data-paper="1">暖纸</button>
+    <button aria-pressed="false" data-paper="2">夜间</button>
+    <button aria-pressed="false" data-paper="3">AMOLED</button>
+  </div>
+  <span class="opt">深色态强调色</span>
+  <div class="seg" id="darkAccSeg">
+    <button aria-pressed="true" data-da="gold">暖金 DDC497</button>
+    <button aria-pressed="false" data-da="green">提亮墨绿 4FA893</button>
+  </div>
+  <span class="opt">沉浸阅读</span>
+  <div class="seg" id="immSeg">
+    <button aria-pressed="true" data-imm="1">开</button>
+    <button aria-pressed="false" data-imm="0">关</button>
+  </div>
+  <span class="opt">点击热区</span>
+  <div class="seg" id="tapSeg">
+    <button aria-pressed="false" data-tap="0">隐藏</button>
+    <button aria-pressed="true" data-tap="1">显示</button>
+  </div>
+</div>
+
+<!-- ════════ 01 阅读器 ════════ -->
+<section data-panel="reader">
+  <div class="stage">
+    <div class="col">
+      <div class="colhead"><span class="tag now">现状</span><h2>硬编码蓝</h2>
+        <span class="hint">3B82F6 · 44dp · 1.2s 自动弹回</span></div>
+      <div class="phone"><div class="screen" id="scrA"></div></div>
+    </div>
+    <div class="col">
+      <div class="colhead"><span class="tag next">优化后</span><h2>令牌墨绿</h2>
+        <span class="hint">24594E · 48dp · 上滑才恢复</span></div>
+      <div class="phone"><div class="screen" id="scrB"></div></div>
+    </div>
+  </div>
+  <div class="logs">
+    <div class="log"><h3><span>现状 · 行为日志</span><span id="cntA">0</span></h3><ol id="logA"></ol></div>
+    <div class="log"><h3><span>优化后 · 行为日志</span><span id="cntB">0</span></h3><ol id="logB"></ol></div>
+  </div>
+  <div class="notes">
+    <h3>这一屏在演示什么</h3>
+    <ul>
+      <li class="act"><b>沉浸阅读失效</b> — 开沉浸后向下滑，两台都会隐藏工具栏。停手 1.2 秒后，<b>左边工具栏自己弹回来</b>，右边保持隐藏直到你上滑。主流产品（微信读书 / Readest / KOReader）都是右边这个行为。</li>
+      <li class="act"><b>面板误触全屏</b> — 先点底栏的「排版」或「亮度」打开面板，再点正文中间。<b>左边直接进全屏</b>（面板还在），右边只收起面板。</li>
+      <li><b>色板</b> — 左边是 <code>ReadestReaderChrome</code> 硬编码的 Tailwind 蓝；右边读 <code>UiTokens</code>。切到「夜间」纸看深色态：左边蓝色仍达标，右边墨绿会跌到 2.21:1，所以必须分态取值 —— 这就是上方「深色态强调色」开关存在的原因。</li>
+      <li><b>命中区</b> — 左边图标 44dp，右边 48dp。底栏五键布局位置不变，只改尺寸。</li>
+      <li><b>面板动画</b> — 左边面板硬切，右边 160ms 展开，对齐顶底栏的动效语言。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ════════ 02 音频 ════════ -->
+<section data-panel="audio" class="hide">
+  <div class="stage">
+    <div class="col">
+      <div class="colhead"><span class="tag now">现状</span><h2>Unicode 字形</h2>
+        <span class="hint">Ⅱ 当暂停键 · 睡眠倒计时不可见</span></div>
+      <div class="phone"><div class="screen" id="audA"></div></div>
+    </div>
+    <div class="col">
+      <div class="colhead"><span class="tag next">优化后</span><h2>自绘矢量</h2>
+        <span class="hint">统一图标库 · 倒计时挂载</span></div>
+      <div class="phone"><div class="screen" id="audB"></div></div>
+    </div>
+  </div>
+  <div class="logs">
+    <div class="log"><h3><span>现状 · 行为日志</span><span id="cntA2">0</span></h3><ol id="logA2"></ol></div>
+    <div class="log"><h3><span>优化后 · 行为日志</span><span id="cntB2">0</span></h3><ol id="logB2"></ol></div>
+  </div>
+  <div class="notes">
+    <h3>这一屏在演示什么</h3>
+    <ul>
+      <li class="act"><b>睡眠倒计时不可见</b> — 点「睡眠」按钮开 30 分钟定时。<b>左边主界面什么都不显示</b>（<code>sleepView</code> 创建后从未 <code>addView</code>），右边显示剩余时间。这是 <code>AudioPlayerActivity:654</code> 的实际缺陷。</li>
+      <li><b>暂停图标</b> — 点播放键切换。左边的暂停态是罗马数字 <code>Ⅱ</code>，在部分字体下会渲染成带衬线的罗马数字而非双竖线；右边是矢量双竖线，任何设备都一样。</li>
+      <li><b>跨 ROM 风险</b> — <code>⏮</code> <code>⏭</code> 在部分设备会退化成彩色 emoji 块。<code>↻¹</code> 的上标尤其不稳。右边全部换成 <code>ReadestIcons</code> 同风格的矢量路径。</li>
+      <li><b>配色</b> — 音频播放器本来就正确走了 <code>UiTokens</code>，所以两台配色一致。唱片舞台的深棕渐变是刻意设计，两边都保留。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ════════ 03 视频 ════════ -->
+<section data-panel="video" class="hide">
+  <div class="stage">
+    <div class="col">
+      <div class="colhead"><span class="tag now">现状</span><h2>单击立即响应</h2>
+        <span class="hint">双击必闪 · 38dp 文字按钮</span></div>
+      <div class="phone"><div class="screen" id="vidA"></div></div>
+    </div>
+    <div class="col">
+      <div class="colhead"><span class="tag next">优化后</span><h2>延迟判定</h2>
+        <span class="hint">双击不闪 · 46dp 图标+文字</span></div>
+      <div class="phone"><div class="screen" id="vidB"></div></div>
+    </div>
+  </div>
+  <div class="logs">
+    <div class="log"><h3><span>现状 · 行为日志</span><span id="cntA3">0</span></h3><ol id="logA3"></ol></div>
+    <div class="log"><h3><span>优化后 · 行为日志</span><span id="cntB3">0</span></h3><ol id="logB3"></ol></div>
+  </div>
+  <div class="notes">
+    <h3>这一屏在演示什么</h3>
+    <ul>
+      <li class="act"><b>双击必然伴随控件闪烁</b> — 在画面<b>左半边或右半边快速点两下</b>。左边第一下就切了控件显隐，第二下才判定双击，于是控件闪一下；右边延迟 280ms 判定，双击干净利落。这是 <code>VideoPlayerActivity:737-755</code> 的实际逻辑。</li>
+      <li class="act"><b>命中区不达标</b> — 左边按钮 38dp（低于 Material 48dp），右边 46dp。按钮位置和数量不变，只改高度与内边距。</li>
+      <li><b>按钮形态</b> — 左边是纯中文文字 + 40% 白底，辨识度低；右边补了矢量图标，文字保留（倍速 / 比例需要动态文案）。</li>
+      <li><b>锁屏</b> — 点「锁屏」后控件全隐，只留左侧解锁按钮。两边一致（现状行为已合理，不改）。</li>
+      <li>试一试：<span class="kbd">单击</span> 中间切换控件 · <span class="kbd">双击</span> 左右快退快进 · <span class="kbd">双击</span> 中间播放暂停</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ════════ 04 规格 ════════ -->
+<section data-panel="spec" class="hide">
+  <table class="spec">
+    <caption>对比度实算（WCAG 2.x，阈值 4.5:1）— 墨绿不能无脑全局替换的原因</caption>
+    <thead><tr><th>组合</th><th>对比度</th><th>判定</th><th>说明</th></tr></thead>
+    <tbody id="contrastBody"></tbody>
+  </table>
+
+  <table class="spec" style="margin-top:18px">
+    <caption>命中区三档标准</caption>
+    <thead><tr><th>控件</th><th>现状</th><th>优化后</th><th>判定</th></tr></thead>
+    <tbody>
+      <tr><td><code>Ui.tokenButton</code></td><td class="num">48dp</td><td class="num">48dp</td><td class="ok">达标 · 不改</td></tr>
+      <tr><td><code>ReadestIcons.iconButton</code></td><td class="num">44dp</td><td class="num">48dp</td><td class="mid">略低 · 补齐</td></tr>
+      <tr><td><code>VideoPlayerActivity.overlayButton</code></td><td class="num">38dp</td><td class="num">46dp</td><td class="no">不达标 · 视频控件宜紧凑，取 46dp 折中</td></tr>
+    </tbody>
+  </table>
+  <div class="tt">
+    <div><div class="box" style="width:38px;height:38px">38</div><div class="cap">视频现状</div></div>
+    <div><div class="box" style="width:44px;height:44px">44</div><div class="cap">阅读器现状</div></div>
+    <div><div class="box" style="width:46px;height:46px">46</div><div class="cap">视频优化后</div></div>
+    <div><div class="box" style="width:48px;height:48px">48</div><div class="cap">阅读器 / 音频优化后</div></div>
+    <div style="flex:1;min-width:200px;font-size:12px;color:var(--ink2);padding-left:4px">
+      视频底栏三行控件从 38dp 提到 46dp，总高增加约 24dp。全面屏占比很小，但<b>横屏时需确认不遮挡字幕</b> —— 字幕位置在 <code>OpenLeafPlayer.setSubtitle</code> 侧，要一并验证。
+    </div>
+  </div>
+
+  <table class="spec" style="margin-top:18px">
+    <caption>图标：Unicode 字形 → 自绘矢量</caption>
+    <thead><tr><th>用途</th><th>现状字形</th><th>风险</th><th>优化后</th></tr></thead>
+    <tbody id="iconBody"></tbody>
+  </table>
+  <div class="icons" id="iconGrid"></div>
+
+  <div class="notes">
+    <h3>读这张表要注意的</h3>
+    <ul>
+      <li>所有对比度是按 WCAG 2.x 相对亮度公式实算的，不是估的。但<b>实算通过不等于真机好看</b> —— 抗锯齿、半透明叠加、OLED 实际观感都要截图复核。</li>
+      <li>深色态强调色你还没定：暖金 <code>#DDC497</code> 是 <code>UiTokens</code> C 方向现成值（10.49:1，无需新增色值），但会让深色态从绿变金；提亮墨绿 <code>#4FA893</code> 保持色相一致（6.21:1）。用上方开关在阅读器场景里直接对比。</li>
+      <li>现行蓝 <code>#3B82F6</code> 在浅 chrome 上只有 3.53:1，<b>本身就不达 AA</b> —— 这是既有隐患，不是收敛带来的。</li>
+    </ul>
+  </div>
+</section>
+
+</div>
+
+<script>
+/* ═══════════ 令牌 ═══════════ */
+const TOK = {
+  A:{BACKGROUND:0xF7F5F0,SURFACE:0xFFFFFF,SOFT:0xEFECE5,PRIMARY:0x1E201D,SECONDARY:0x5B5951,
+     ACCENT:0x24594E,ACCENT_SOFT:0xE6F0ED,ON_ACCENT:0xFFFFFF,DIVIDER:0xE5E0D5},
+  C:{BACKGROUND:0x222923,SURFACE:0x29322B,SOFT:0x353F35,PRIMARY:0xF0EDDF,SECONDARY:0xC0C6B7,
+     ACCENT:0xDDC497,ACCENT_SOFT:0x3E493B,ON_ACCENT:0x283127,DIVIDER:0x586354}
+};
+const PAPER=[[0xF7F5EF,0x24302A,"纸白"],[0xF0E7D2,0x473D2C,"暖纸"],
+             [0x18221F,0xD3DBD4,"夜间"],[0x000000,0xE8E6E1,"AMOLED 纯黑"]];
+const LEGACY={light:{surface:0xFAFAFC,panel:0xF3F4F6,card:0xFFFFFF,chip:0xECEEF2,
+                     div:"rgba(0,0,0,.08)",ink:0x1F2937,ink2:0x6B7280,accent:0x3B82F6},
+              dark:{surface:0x17181C,panel:0x1D1F24,card:0x2B2E36,chip:0x2B2E36,
+                    div:"rgba(255,255,255,.13)",ink:0xE5E7EB,ink2:0x9CA3AF,accent:0x3B82F6}};
+const DARK_ACCENT={gold:0xDDC497,green:0x4FA893};
+
+const hex=n=>"#"+n.toString(16).padStart(6,"0").toUpperCase();
+const rgba=(n,a)=>`rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+function lin(c){c/=255;return c<=0.03928?c/12.92:Math.pow((c+0.055)/1.055,2.4)}
+function lum(h){return 0.2126*lin((h>>16)&255)+0.7152*lin((h>>8)&255)+0.0722*lin(h&255)}
+function ratio(a,b){const x=lum(a),y=lum(b),h=Math.max(x,y),l=Math.min(x,y);return (h+0.05)/(l+0.05)}
+function isDark(h){return ((h>>16&255)*299+(h>>8&255)*587+(h&255)*114)/1000<128}
+
+/* ═══════════ 图标（24 网格 · 描边） ═══════════ */
+const P={
+ bookmark:"M6 3h12v18l-6-5-6 5z", bookmarkF:"M6 3h12v18l-6-5-6 5z",
+ translate:"M3 5h10M8 5v2M5.5 9.5c.6 3.4 2.6 5.6 5.5 6.8M10.5 9.5c-.8 3-2.8 5.2-5.5 6.5M13 19l4-9 4 9M14.6 15.5h4.8",
+ highlight:"M4 20h7M9.5 16.5l-2 3.5M11 6l7 7-6 6-4.5 1 1-4.5z",
+ search:"M11 4a7 7 0 100 14 7 7 0 000-14zM16.2 16.2L21 21",
+ menu:"M4 7h16M4 12h16M4 17h16", close:"M6 6l12 12M18 6L6 18",
+ toc:"M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11",
+ sun:"M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2 12h2M20 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
+ progress:"M12 3a9 9 0 109 9M12 3v9l6 3",
+ fontA:"M6.5 19l5.5-14 5.5 14M8.6 14.5h6.8",
+ phones:"M4 14v-2a8 8 0 0116 0v2M4 14h3.2v5.2H5.2A1.2 1.2 0 014 18zM20 14h-3.2v5.2h2a1.2 1.2 0 001.2-1.2z",
+ gear:"M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
+ undo:"M9 7L4 12l5 5M4 12h10a5 5 0 010 10h-3",
+ redo:"M15 7l5 5-5 5M20 12H10a5 5 0 000 10h3",
+ dblL:"M11 6l-6 6 6 6M19 6l-6 6 6 6", sglL:"M15 6l-6 6 6 6",
+ sglR:"M9 6l6 6-6 6", dblR:"M13 6l6 6-6 6M5 6l6 6-6 6",
+ margin:"M4 4h16v16H4zM8 4v16M16 4v16", linesp:"M9 6h11M9 12h11M9 18h11M5 8V5M5 16v3M3.5 6.5L5 5l1.5 1.5M3.5 17.5L5 19l1.5-1.5",
+ book:"M12 6.5C10 5 7 4.2 4 4.2v13.6c3 0 6 .8 8 2.3 2-1.5 5-2.3 8-2.3V4.2c-3 0-6 .8-8 2.3zM12 6.5v13.6",
+ info:"M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.6v.6",
+ chevL:"M15 5l-7 7 7 7", chevD:"M5 9l7 7 7-7",
+ note:"M4 20h16M6.5 16.5l9-9 3 3-9 9H6.5z",
+ more:"M5 12h.01M12 12h.01M19 12h.01",
+ shuffle:"M3 7h3.5l10 10H21M3 17h3.5l3-3M13.5 10l3-3H21M18 4l3 3-3 3M18 14l3 3-3 3",
+ repeat:"M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3",
+ prev:"M6 5v14M19 5l-10 7 10 7z", next:"M18 5v14M5 5l10 7-10 7z",
+ play:"M7 4.5l12.5 7.5L7 19.5z", pause:"M8.5 5v14M15.5 5v14",
+ lyrics:"M9 17.5a2.8 2.8 0 11-2-2.7V5.2l11-2v10.3a2.8 2.8 0 11-2-2.7",
+ queue:"M4 6h16M4 11h11M4 16h7M15.5 13.5l5 3-5 3z",
+ eq:"M6 20V11M12 20V4M18 20v-6M4 11h4M10 4h4M16 14h4",
+ pip:"M3 5h18v14H3zM12.5 11.5h6v4.5h-6z",
+ rotate:"M20 12a8 8 0 11-2.4-5.7M20 4v4.5h-4.5",
+ lock:"M6.5 11h11v9h-11zM9 11V8a3 3 0 016 0v3",
+ unlock:"M6.5 11h11v9h-11zM9 11V8a3 3 0 015.6-1.5",
+ speed:"M4 18a8 8 0 1116 0M12 14l4.5-4.5",
+ clock:"M12 3a9 9 0 100 18 9 9 0 000-18zM12 7.5V12l3.2 2",
+ aspect:"M4 6h16v12H4zM8 10.5h8M8 13.5h5",
+ sub:"M3 5h18v14H3zM7 14.5h4M13 14.5h4",
+ back10:"M12 4a8 8 0 108 8M12 4L8.5 7.5M12 4L8.5 .5", fwd10:"M12 4a8 8 0 108 8M12 4l3.5 3.5M12 4l3.5-3.5"
+};
+function svg(name,size,stroke){
+  const d=P[name]||"";
+  const filled=/^(bookmarkF|play|prev|next|pip)$/.test(name);
+  const thick=name==="pause";
+  const sw=filled?0:(thick?2.8:(stroke||1.7));
+  const f=filled?'fill="currentColor"':'fill="none"';
+  const extra=filled?'stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"':'';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" ${f} stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" ${extra}><path d="${d}"/></svg>`;
+}
+
+/* ═══════════ 全局状态 ═══════════ */
+const S={
+  scene:"reader", paper:0, darkAcc:"gold", immersive:true, showTap:true,
+  scroll:0, fontSize:18, margin:20, line:8, bright:60, follow:false, pct:37, page:1, pages:12,
+  playing:false, sleepLeft:0, immLyric:false, shuffle:false, repeat:0, track:0, pos:0,
+  vPlaying:true, vLocked:false, vPos:0, vDur:600, vSpeed:1.0, vResize:0, vSub:false
+};
+const TRACKS=[
+ {t:"月光奏鸣曲 第一乐章",s:"Beethoven · 本地音频",d:900},
+ {t:"Gymnopédie No.1",s:"Satie · 本地音频",d:612},
+ {t:"Clair de Lune",s:"Debussy · 本地音频",d:748}
+];
+const LYRICS=["月光落在琴键上","像一层薄薄的霜","指尖迟疑了片刻","才敢碰那一声轻响","夜色慢慢合拢","只留下余音很长"];
+
+const R={A:{},B:{}};
+function mkPhone(id,mode){return {id,mode,chrome:true,panel:null,full:false,log:[],timer:null}}
+R.A=mkPhone("scrA","legacy"); R.B=mkPhone("scrB","token");
+const AU={A:{id:"audA",log:[]},B:{id:"audB",log:[]}};
+const VD={A:{id:"vidA",log:[],locked:false,ctrl:true,lastTap:0,lastX:0,pending:null,osdT:null,hideT:null},
+          B:{id:"vidB",log:[],locked:false,ctrl:true,lastTap:0,lastX:0,pending:null,osdT:null,hideT:null}};
+
+function logTo(ph,msg,kind){
+  const t=new Date();
+  const stamp=String(t.getMinutes()).padStart(2,"0")+":"+String(t.getSeconds()).padStart(2,"0");
+  ph.log.unshift({stamp,msg,kind:kind||""});
+  if(ph.log.length>40)ph.log.pop();
+}
+function paintLog(olId,cntId,arr){
+  const ol=document.getElementById(olId);
+  if(!arr.length){ol.innerHTML='<li><span class="m" style="color:var(--ink3)">操作任意一台手机，日志会记录两边各自做了什么</span></li>';
+    document.getElementById(cntId).textContent="0";return}
+  ol.innerHTML=arr.map(e=>`<li class="${e.kind}"><span class="t">${e.stamp}</span><span class="m">${e.msg}</span></li>`).join("");
+  document.getElementById(cntId).textContent=arr.length;
+}
+function paintLogs(){
+  paintLog("logA","cntA",R.A.log); paintLog("logB","cntB",R.B.log);
+  paintLog("logA2","cntA2",AU.A.log); paintLog("logB2","cntB2",AU.B.log);
+  paintLog("logA3","cntA3",VD.A.log); paintLog("logB3","cntB3",VD.B.log);
+}
+
+/* ═══════════ chrome 配色解析 ═══════════ */
+function chromeTheme(mode){
+  const [paper]=PAPER[S.paper];
+  const dark=isDark(paper);
+  if(mode==="legacy"){
+    const b=dark?LEGACY.dark:LEGACY.light;
+    return {surface:hex(b.surface),panel:hex(b.panel),card:hex(b.card),chip:hex(b.chip),
+            div:b.div,ink:hex(b.ink),ink2:hex(b.ink2),accent:hex(b.accent),dark};
+  }
+  const t=dark?TOK.C:TOK.A;
+  const acc=dark?DARK_ACCENT[S.darkAcc]:t.ACCENT;
+  return {surface:hex(t.SURFACE),panel:hex(t.SOFT),card:hex(t.SURFACE),chip:hex(t.SOFT),
+          div:hex(t.DIVIDER),ink:hex(t.PRIMARY),ink2:hex(t.SECONDARY),accent:hex(acc),dark};
+}
+function applyChrome(el,th){
+  el.style.setProperty("--ch-surface",th.surface);
+  el.style.setProperty("--ch-panel",th.panel);
+  el.style.setProperty("--ch-card",th.card);
+  el.style.setProperty("--ch-chip",th.chip);
+  el.style.setProperty("--ch-div",th.div);
+  el.style.setProperty("--ch-ink",th.ink);
+  el.style.setProperty("--ch-ink2",th.ink2);
+  el.style.setProperty("--ch-accent",th.accent);
+  el.dataset.dark=th.dark?"1":"0";
+}
+
+/* ═══════════ 01 阅读器 ═══════════ */
+const TEXT=[
+"沿着荷塘，是一条曲折的小煤屑路。这是一条幽僻的路；白天也少人走，夜晚更加寂寞。荷塘四面，长着许多树，蓊蓊郁郁的。路的一旁，是些杨柳，和一些不知道名字的树。没有月光的晚上，这路上阴森森的，有些怕人。今晚却很好，虽然月光也还是淡淡的。",
+"路上只我一个人，背着手踱着。这一片天地好像是我的；我也像超出了平常的自己，到了另一个世界里。我爱热闹，也爱冷静；爱群居，也爱独处。像今晚上，一个人在这苍茫的月下，什么都可以想，什么都可以不想，便觉是个自由的人。白天里一定要做的事，一定要说的话，现在都可不理。这是独处的妙处，我且受用这无边的荷香月色好了。",
+"曲曲折折的荷塘上面，弥望的是田田的叶子。叶子出水很高，像亭亭的舞女的裙。层层的叶子中间，零星地点缀着些白花，有袅娜地开着的，有羞涩地打着朵儿的；正如一粒粒的明珠，又如碧天里的星星，又如刚出浴的美人。",
+"微风过处，送来缕缕清香，仿佛远处高楼上渺茫的歌声似的。这时候叶子与花也有一丝的颤动，像闪电般，霎时传过荷塘的那边去了。叶子本是肩并肩密密地挨着，这便宛然有了一道凝碧的波痕。叶子底下是脉脉的流水，遮住了，不能见一些颜色；而叶子却更见风致了。",
+"月光如流水一般，静静地泻在这一片叶子和花上。薄薄的青雾浮起在荷塘里。叶子和花仿佛在牛乳中洗过一样；又像笼着轻纱的梦。虽然是满月，天上却有一层淡淡的云，所以不能朗照；但我以为这恰是到了好处——酣眠固不可少，小睡也别有风味的。",
+"月光是隔了树照过来的，高处丛生的灌木，落下参差的斑驳的黑影，峭楞楞如鬼一般；弯弯的杨柳的稀疏的倩影，却又像是画在荷叶上。塘中的月色并不均匀；但光与影有着和谐的旋律，如梵婀玲上奏着的名曲。",
+"荷塘的四面，远远近近，高高低低都是树，而杨柳最多。这些树将一片荷塘重重围住；只在小路一旁，漏着几段空隙，像是特为月光留下的。树色一例是阴阴的，乍看像一团烟雾；但杨柳的丰姿，便在烟雾里也辨得出。",
+"树梢上隐隐约约的是一带远山，只有些大意罢了。树缝里也漏着一两点路灯光，没精打采的，是渴睡人的眼。这时候最热闹的，要数树上的蝉声与水里的蛙声；但热闹是它们的，我什么也没有。"
+];
+
+function buildReader(ph){
+  const el=document.getElementById(ph.id);
+  const hit=ph.mode==="token"?48:44;
+  const ic=ph.mode==="token"?21:20;
+  el.innerHTML=`
+  <div class="r-body">
+    <div class="chrome top" data-r="top">
+      <div class="c-bar top" style="background:var(--ch-surface);color:var(--ch-ink)">
+        <div class="c-grp">
+          <button class="ib t${hit}" data-act="bm" aria-label="添加或查看书签">${svg("bookmark",ic)}</button>
+          <button class="ib t${hit}" aria-label="AI 翻译与工具">${svg("translate",ic)}</button>
+          <button class="ib t${hit}" aria-label="本书标注与笔记">${svg("highlight",ic)}</button>
+        </div>
+        <div class="c-grp">
+          <button class="ib t${hit}" aria-label="书内查找">${svg("search",ic)}</button>
+          <button class="ib t${hit}" aria-label="更多阅读操作">${svg("menu",ic)}</button>
+          <button class="ib t${hit}" aria-label="返回书架"
+            style="background:var(--ch-chip)">${svg("close",ph.mode==="token"?17:16)}</button>
+        </div>
+      </div>
+      <div class="c-div" style="background:var(--ch-div)"></div>
+    </div>
+    <div class="r-chapter" data-r="chap"></div>
+    <div class="r-scroll" data-r="scroll"><div class="r-text" data-r="text"></div></div>
+    <div class="r-mini" data-r="mini"></div>
+    <div class="tapmap" data-r="tapmap">
+      <div class="tapzone">上一页</div><div class="tapzone mid">工具栏</div><div class="tapzone">下一页</div>
+    </div>
+    <div class="chrome bot" data-r="bot">
+      <div class="panel closed" data-r="panel" style="background:var(--ch-surface);color:var(--ch-ink)"><div class="panel-in" data-r="pin"></div></div>
+      <div class="c-div" style="background:var(--ch-div)"></div>
+      <div class="c-bar bot" style="background:var(--ch-surface);color:var(--ch-ink)">
+        <button class="ib t${hit}" data-act="toc" style="flex:1" aria-label="章节目录">${svg("toc",22)}</button>
+        <button class="ib t${hit}" data-act="bright" style="flex:1" aria-label="亮度与主题">${svg("sun",22)}</button>
+        <button class="ib t${hit}" data-act="progress" style="flex:1" aria-label="阅读进度与跳转">${svg("progress",23)}</button>
+        <button class="ib t${hit}" data-act="typo" style="flex:1" aria-label="排版与字号">${svg("fontA",22)}</button>
+        <button class="ib t${hit}" data-act="tts" style="flex:1" aria-label="听书控制">${svg("phones",22)}</button>
+      </div>
+    </div>
+  </div>`;
+  ph.el=el;
+  ph.q=n=>el.querySelector(`[data-r="${n}"]`);
+  ph.scrollEl=ph.q("scroll");
+  ph.lastY=0;
+
+  ph.scrollEl.addEventListener("scroll",()=>{
+    const y=ph.scrollEl.scrollTop, oy=ph.lastY;
+    ph.lastY=y;
+    S.scroll=y;
+    syncScroll(ph);
+    if(!S.immersive||ph.full) return;
+    if(y>oy+6&&y>110){
+      if(ph.chrome){setChrome(ph,false);logTo(ph,"下滑 → 隐藏工具栏","")}
+      scheduleReturn(ph);
+    }else if(y<oy-6){
+      if(!ph.chrome){setChrome(ph,true);logTo(ph,"上滑 → 恢复工具栏","good")}
+      clearTimeout(ph.timer);ph.timer=null;
+    }
+    paintLogs();
+  },{passive:true});
+
+  ph.scrollEl.addEventListener("click",e=>{
+    const r=ph.scrollEl.getBoundingClientRect();
+    const fx=(e.clientX-r.left)/r.width;
+    onTap(ph,fx);
+  });
+
+  el.addEventListener("click",e=>{
+    const b=e.target.closest("[data-act]");
+    if(!b)return;
+    const act=b.dataset.act;
+    if(act==="bright"||act==="progress"||act==="typo"){
+      togglePanel(ph,act);
+    }else if(act==="bm"){
+      b.classList.toggle("on");
+      logTo(ph,b.classList.contains("on")?"已加书签":"已取消书签","");
+    }else{
+      logTo(ph,`点击「${{toc:"目录",tts:"听书"}[act]||act}」（原型未实现）`,"");
+      paintLogs();
+    }
+  });
+
+  ph.q("pin").addEventListener("click",e=>{e.stopPropagation()});
+  ph.q("pin").addEventListener("pointerdown",e=>{
+    const sl=e.target.closest(".slider");
+    if(!sl)return;
+    dragSlider(ph,sl,e);
+  });
+}
+
+function scheduleReturn(ph){
+  clearTimeout(ph.timer);
+  if(ph.mode==="legacy"){
+    ph.timer=setTimeout(()=>{
+      if(!ph.chrome&&!ph.full){setChrome(ph,true);
+        logTo(ph,"停手 1.2s → 工具栏自动弹回","bad");paintLogs()}
+    },1200);
+  }else{
+    ph.timer=null;
+    logTo(ph,"停手 → 保持隐藏，等你上滑","good");
+  }
+  paintLogs();
+}
+
+function setChrome(ph,v){
+  ph.chrome=v;
+  ph.q("top").classList.toggle("off",!v);
+  ph.q("bot").classList.toggle("off",!v);
+  if(!v&&ph.panel){ph.panel=null;renderPanel(ph)}
+}
+function togglePanel(ph,tab){
+  ph.panel=ph.panel===tab?null:tab;
+  renderPanel(ph);
+  logTo(ph,ph.panel?`打开面板「${{bright:"亮度",progress:"进度",typo:"排版"}[tab]}」`:"收起面板","");
+  // 双机同步面板状态，保证左右始终处在同一情境下对比
+  const other=ph===R.A?R.B:R.A;
+  if(other.panel!==ph.panel){
+    other.panel=ph.panel;
+    renderPanel(other);
+    logTo(other,ph.panel?`同步打开面板「${{bright:"亮度",progress:"进度",typo:"排版"}[tab]}」`:"同步收起面板","");
+  }
+  paintLogs();
+}
+function onTap(ph,fx){
+  if(fx<0.35||fx>0.65){
+    S.page=Math.max(1,Math.min(S.pages,S.page+(fx<0.35?-1:1)));
+    S.pct=Math.round(S.page/S.pages*100);
+    logTo(ph,fx<0.35?"点击左侧 → 上一页":"点击右侧 → 下一页","");
+    paintReader(ph);paintLogs();return;
+  }
+  if(ph.mode==="token"&&ph.panel){
+    ph.panel=null;renderPanel(ph);
+    logTo(ph,"面板开着点正文 → 只收起面板","good");
+    paintLogs();return;
+  }
+  if(ph.mode==="legacy"&&ph.panel){
+    logTo(ph,"面板开着点正文 → 误触进入全屏（面板还开着）","bad");
+  }else{
+    logTo(ph,ph.full?"点击中间 → 退出全屏":"点击中间 → 进入全屏","");
+  }
+  ph.full=!ph.full;
+  setChrome(ph,!ph.full);
+  paintReader(ph);paintLogs();
+}
+
+function dragSlider(ph,sl,e){
+  const key=sl.dataset.key;
+  const move=ev=>{
+    const r=sl.getBoundingClientRect();
+    const f=Math.max(0,Math.min(1,(ev.clientX-r.left)/r.width));
+    setVal(ph,key,Math.round(f*100));
+    renderPanel(ph);
+  };
+  const up=()=>{document.removeEventListener("pointermove",move);
+    document.removeEventListener("pointerup",up);renderPanel(ph)};
+  document.addEventListener("pointermove",move);
+  document.addEventListener("pointerup",up);
+  move(e);
+}
+function setVal(ph,key,v){
+  if(key==="font"){S.fontSize=Math.round(12+v*0.24)}
+  else if(key==="margin"){S.margin=Math.round(v*0.48)}
+  else if(key==="line"){S.line=Math.round(v*0.2)}
+  else if(key==="bright"){S.bright=Math.max(5,Math.round(v));S.follow=false}
+  else if(key==="pct"){S.pct=v;S.page=Math.max(1,Math.round(v/100*S.pages))}
+}
+function slider(key,val,lo,hi,left,right,thumb,thumbIcon){
+  const f=(val-lo)/(hi-lo)*100;
+  return `<div class="slider" data-key="${key}" style="background:var(--ch-panel)">
+    <div class="fill" style="width:${f}%;background:var(--ch-accent);opacity:.22"></div>
+    <span class="end l">${left}</span><span class="end r">${right}</span>
+    <div class="thb" style="left:${f}%;background:var(--ch-card);color:var(--ch-ink)">${thumbIcon?svg(thumbIcon,16):thumb}</div>
+  </div>`;
+}
+function renderPanel(ph){
+  const p=ph.q("panel"),pin=ph.q("pin");
+  const open=!!ph.panel;
+  p.classList.toggle("closed",!open);
+  if(!open){setTimeout(()=>{if(!ph.panel)pin.innerHTML=""},170);return}
+  const c="color:var(--ch-ink2)";
+  if(ph.panel==="typo"){
+    pin.innerHTML=`
+      ${slider("font",S.fontSize,12,36,"A","A",S.fontSize+"",null)}
+      <div class="p-gap"></div>
+      <div class="p-row">${slider("margin",S.margin,0,48,"小","大",null,"margin")}${slider("line",S.line,0,20,"小","大",null,"linesp")}</div>
+      <div class="p-foot"><button style="${c}">${svg("gear",14)} 更多设置</button></div>`;
+  }else if(ph.panel==="progress"){
+    pin.innerHTML=`
+      <div style="display:flex"><span class="pill" style="background:var(--ch-card);color:var(--ch-ink)">${S.page} / ${S.pages}</span></div>
+      <div class="p-gap"></div>
+      ${slider("pct",S.pct,0,100,"","",S.pct+"%",null)}
+      <div class="navrow" style="color:var(--ch-ink)">
+        <button class="ib" aria-label="上一章">${svg("dblL",20)}</button>
+        <button class="ib" aria-label="上一页">${svg("sglL",20)}</button>
+        <button class="ib off" aria-label="返回上次位置">${svg("undo",20)}</button>
+        <button class="ib off" aria-label="前进到下次位置">${svg("redo",20)}</button>
+        <button class="ib" aria-label="下一页">${svg("sglR",20)}</button>
+        <button class="ib" aria-label="下一章">${svg("dblR",20)}</button>
+      </div>`;
+  }else{
+    const sw=PAPER.map(([bg,ink,nm],i)=>
+      `<div class="sw" data-sw="${i}" aria-pressed="${i===S.paper}" style="background:${hex(bg)};color:${hex(ink)}">${nm}</div>`).join("");
+    pin.innerHTML=`
+      <div class="p-row">${slider("bright",S.bright,5,100,"暗","亮",S.follow?"自动":S.bright+"%",null)}
+        <span class="pill" data-follow style="background:${S.follow?"var(--ch-accent)":"var(--ch-card)"};
+          color:${S.follow?"#fff":"var(--ch-ink)"};margin:0;box-shadow:none;cursor:pointer">系统</span></div>
+      <div class="swatches">${sw}</div>
+      <div class="p-foot"><button style="${c}">墨水屏模式</button><button style="${c}">配色方案 ›</button></div>`;
+    pin.querySelectorAll("[data-sw]").forEach(n=>n.addEventListener("click",()=>{
+      setPaper(+n.dataset.sw)}));
+    const fl=pin.querySelector("[data-follow]");
+    if(fl)fl.addEventListener("click",()=>{S.follow=!S.follow;renderPanel(ph)});
+  }
+  pin.querySelectorAll(".ib").forEach(b=>b.addEventListener("click",()=>{
+    logTo(ph,"点击面板导航键（原型未实现翻页）","");paintLogs()}));
+}
+function paintReader(ph){
+  const [paper,ink]=PAPER[S.paper];
+  const th=chromeTheme(ph.mode);
+  applyChrome(ph.el,th);
+  ph.el.style.background=hex(paper);
+  const txt=ph.q("text");
+  txt.style.color=hex(ink);
+  txt.style.fontSize=S.fontSize+"px";
+  txt.style.lineHeight=(1.55+S.line*0.035).toFixed(2);
+  txt.style.paddingLeft=txt.style.paddingRight=S.margin+"px";
+  if(!txt.dataset.built){
+    txt.innerHTML=TEXT.map(p=>`<p>${p}</p>`).join("");
+    txt.dataset.built="1";
+  }
+  const chap=ph.q("chap"),mini=ph.q("mini");
+  chap.style.color=hex(ink);chap.style.background=hex(paper);
+  mini.style.color=hex(ink);mini.style.background=hex(paper);
+  chap.textContent="荷塘月色 · 朱自清";
+  mini.textContent=`第 ${S.page} / ${S.pages} 页 · ${S.pct}% · 22:41`;
+  mini.style.visibility=ph.full?"visible":"hidden";
+  ph.q("tapmap").classList.toggle("show",S.showTap&&!ph.full);
+  ph.q("tapmap").style.top=ph.chrome?"46px":"0";
+  ph.q("tapmap").style.bottom=ph.chrome?"48px":"0";
+  ph.el.querySelectorAll(".ib[data-act]").forEach(b=>{
+    const a=b.dataset.act;
+    b.classList.toggle("on",ph.panel===a);
+  });
+}
+
+/* ═══════════ 02 音频 ═══════════ */
+function buildAudio(ph,mode){
+  const el=document.getElementById(ph.id);
+  el.innerHTML=`<div class="a-page" data-r="page"></div>`;
+  ph.el=el; ph.mode=mode;
+  el.addEventListener("click",e=>{
+    const b=e.target.closest("[data-act]"); if(!b)return;
+    const act=b.dataset.act;
+    if(act==="play"){S.playing=!S.playing;both(audioLog,`${S.playing?"播放":"暂停"}`)}
+    else if(act==="prev"){S.track=(S.track+TRACKS.length-1)%TRACKS.length;S.pos=0;both(audioLog,"上一首")}
+    else if(act==="next"){S.track=(S.track+1)%TRACKS.length;S.pos=0;both(audioLog,"下一首")}
+    else if(act==="shuffle"){S.shuffle=!S.shuffle;both(audioLog,`随机播放：${S.shuffle?"开":"关"}`)}
+    else if(act==="repeat"){S.repeat=(S.repeat+1)%3;both(audioLog,`循环：${["关","全部","单曲"][S.repeat]}`)}
+    else if(act==="stage"){S.immLyric=!S.immLyric;both(audioLog,S.immLyric?"切到沉浸歌词":"回到唱片视图")}
+    else if(act==="sleep"){
+      S.sleepLeft=S.sleepLeft?0:1800;
+      both(audioLog,S.sleepLeft?"设定睡眠 30 分钟":"取消睡眠");
+    }
+    else{both(audioLog,`点击「${act}」（原型未实现）`)}
+    paintAudio();paintLogs();
+  });
+}
+function both(fn,msg){fn("A",msg,"");fn("B",msg,"")}
+function audioLog(k,msg,kind){logTo(AU[k],msg,kind)}
+function paintAudio(){
+  [["audA","legacy"],["audB","token"]].forEach(([id,mode])=>{
+    const el=document.getElementById(id);
+    const tr=TRACKS[S.track];
+    const t=TOK.A;
+    const bg=hex(t.BACKGROUND),ink=hex(t.PRIMARY),ink2=hex(t.SECONDARY),acc=hex(t.ACCENT);
+    const vec=mode==="token";
+    const ic=(name,size)=>vec?svg(name,size):null;
+    const gl=(uni,name,size)=>vec?svg(name,size):uni;
+    const f=Math.min(1,S.pos/tr.d);
+    const mm=s=>String(Math.floor(s/60)).padStart(2,"0")+":"+String(Math.floor(s%60)).padStart(2,"0");
+    el.style.background=bg;
+    el.innerHTML=`
+    <div class="a-page">
+      <div class="a-bar">
+        <button class="ib t48" data-act="back" style="color:${ink}" aria-label="返回">${gl("⌄","chevD",22)}</button>
+        <div class="a-titles"><div class="a-title" style="color:${ink}">${tr.t}</div>
+          <div class="a-sub" style="color:${ink2}">${tr.s}</div></div>
+        <button class="ib t48" data-act="more" style="color:${ink}" aria-label="更多播放操作">${gl("⋯","more",22)}</button>
+      </div>
+      <div class="a-stage ${S.immLyric?"imm":""}" data-act="stage"
+        style="height:206px;background:linear-gradient(135deg,#1F1C1A,#2B241E 55%,#3E3024)">
+        <div class="a-disc"><div class="hole"></div></div>
+        <div class="a-lyric base">${LYRICS[1]}</div>
+        <div class="a-lyric imm">${LYRICS.map((l,i)=>
+          `<div class="a-ln ${i===1?"cur":""}">${l}</div>`).join("")}</div>
+      </div>
+      <div class="a-state"><span style="color:${acc}">${S.playing?"正在播放":"已暂停"}</span>
+        <span style="color:${ink2}">点击唱片切换歌词</span></div>
+      <div class="a-seek"><div class="bar" style="background:rgba(0,0,0,.12)">
+        <i style="width:${f*100}%;background:${acc}"></i><b style="left:${f*100}%;background:${acc}"></b></div></div>
+      <div class="a-time" style="color:${ink2}"><span>${mm(S.pos)}</span><span>${mm(tr.d)}</span></div>
+      <div class="a-modes">
+        <button class="ib t48" data-act="shuffle" style="color:${S.shuffle?acc:ink2}" aria-label="随机播放">
+          ${vec?svg("shuffle",22):'<span style="font-size:17px">⤮</span>'}</button>
+        <button class="ib t48" data-act="repeat" style="color:${S.repeat?acc:ink2}" aria-label="循环播放">
+          ${vec?svg("repeat",22)+(S.repeat===2?'<span style="position:absolute;font-size:9px;font-weight:700;margin:-9px 0 0 9px">1</span>':"")
+               :`<span style="font-size:17px">${S.repeat===2?"↻¹":"↻"}</span>`}</button>
+      </div>
+      <div class="a-ctrl">
+        <button class="ib t48" data-act="prev" style="color:${ink}" aria-label="上一首">${gl("⏮","prev",24)}</button>
+        <button class="a-play" data-act="play" style="background:${acc};color:#fff"
+          aria-label="${S.playing?"暂停":"播放"}">${gl(S.playing?"Ⅱ":"▶",S.playing?"pause":"play",28)}</button>
+        <button class="ib t48" data-act="next" style="color:${ink}" aria-label="下一首">${gl("⏭","next",24)}</button>
+      </div>
+      <div class="a-tools" style="color:${ink2}">
+        <div class="a-tool" data-act="歌词">${gl("♩","lyrics",18)}<span>歌词</span></div>
+        <div class="a-tool" data-act="队列">${gl("≡","queue",18)}<span>队列</span></div>
+        <div class="a-tool" data-act="音效">${gl("≋","eq",18)}<span>音效</span></div>
+        <div class="a-tool" data-act="sleep">${svg("clock",18)}<span>睡眠</span></div>
+      </div>
+      ${mode==="token"?`<div class="a-sleep" style="color:${S.sleepLeft?acc:ink2}">
+        ${S.sleepLeft?"睡眠 "+mm(S.sleepLeft):"睡眠：关"}</div>`:""}
+    </div>`;
+  });
+}
+
+/* ═══════════ 03 视频 ═══════════ */
+function buildVideo(ph,mode,key){
+  const el=document.getElementById(ph.id);
+  el.innerHTML=`<div class="v-stage" data-r="st">
+    <div class="v-fake"></div>
+    <div class="v-osd" data-r="osd"></div>
+    <div class="v-top" data-r="top"></div>
+    <div class="v-bot" data-r="bot"></div>
+    <button class="v-unlock" data-r="unlock">解锁</button>
+  </div>`;
+  ph.el=el; ph.mode=mode; ph.key=key;
+  const st=el.querySelector('[data-r="st"]');
+  st.addEventListener("click",e=>{
+    if(e.target.closest("button")||e.target.closest(".v-seek"))return;
+    const r=st.getBoundingClientRect();
+    onVideoTap(ph,(e.clientX-r.left)/r.width);
+  });
+  el.querySelector('[data-r="unlock"]').addEventListener("click",()=>{
+    ph.locked=false;logTo(ph,"解锁","good");paintVideo();paintLogs()});
+  el.addEventListener("click",e=>{
+    const b=e.target.closest("[data-v]"); if(!b)return;
+    const a=b.dataset.v;
+    if(a==="play"){S.vPlaying=!S.vPlaying;logTo(ph,S.vPlaying?"播放":"暂停","")}
+    else if(a==="b10"){S.vPos=Math.max(0,S.vPos-10);logTo(ph,"快退 10s","")}
+    else if(a==="f10"){S.vPos=Math.min(S.vDur,S.vPos+10);logTo(ph,"快进 10s","")}
+    else if(a==="lock"){ph.locked=true;logTo(ph,"锁屏","")}
+    else if(a==="speed"){S.vSpeed=S.vSpeed>=2?0.5:+(S.vSpeed+0.25).toFixed(2);logTo(ph,"倍速 "+S.vSpeed+"×","")}
+    else if(a==="resize"){S.vResize=(S.vResize+1)%4;logTo(ph,"画面比例 "+["适应","填充","缩放","原始"][S.vResize],"")}
+    else{logTo(ph,`点击「${a}」（原型未实现）`,"")}
+    paintVideo();paintLogs();
+  });
+}
+function onVideoTap(ph,fx){
+  if(ph.locked)return;   // 锁屏后画面点击不应响应（真实播放器行为）
+  const now=Date.now();
+  if(ph.key==="A"){
+    if(now-ph.lastTap<=280&&Math.abs(fx-ph.lastX)<0.3){
+      ph.lastTap=0; doDouble(ph,fx); return;
+    }
+    ph.lastTap=now; ph.lastX=fx;
+    ph.ctrl=!ph.ctrl;
+    logTo(ph,ph.ctrl?"单击 → 立即显示控件":"单击 → 立即隐藏控件","bad");
+    paintVideo();paintLogs();return;
+  }
+  if(ph.pending){clearTimeout(ph.pending);ph.pending=null}
+  if(now-ph.lastTap<=280&&Math.abs(fx-ph.lastX)<0.3){
+    ph.lastTap=0; doDouble(ph,fx); return;
+  }
+  ph.lastTap=now; ph.lastX=fx;
+  ph.pending=setTimeout(()=>{
+    ph.pending=null; ph.ctrl=!ph.ctrl;
+    logTo(ph,ph.ctrl?"单击 → 显示控件（延迟 280ms 判定）":"单击 → 隐藏控件（延迟 280ms 判定）","good");
+    paintVideo();paintLogs();
+  },280);
+  logTo(ph,"单击 → 先等 280ms 看是否双击","");
+  paintLogs();
+}
+function doDouble(ph,fx){
+  if(fx<0.33){S.vPos=Math.max(0,S.vPos-10);showOsd(ph,"快退 10s · "+fmt(S.vPos))}
+  else if(fx>0.67){S.vPos=Math.min(S.vDur,S.vPos+10);showOsd(ph,"快进 10s · "+fmt(S.vPos))}
+  else{S.vPlaying=!S.vPlaying;showOsd(ph,S.vPlaying?"继续播放":"已暂停")}
+  logTo(ph,fx<0.33?"双击左侧 → 快退 10s":fx>0.67?"双击右侧 → 快进 10s":"双击中间 → 播放/暂停","good");
+  paintVideo();paintLogs();
+}
+function fmt(s){return String(Math.floor(s/60)).padStart(2,"0")+":"+String(Math.floor(s%60)).padStart(2,"0")}
+function showOsd(ph,txt){
+  const o=ph.el.querySelector('[data-r="osd"]');
+  o.textContent=txt;o.classList.add("show");
+  clearTimeout(ph.osdT);ph.osdT=setTimeout(()=>o.classList.remove("show"),900);
+}
+function paintVideo(){
+  [["vidA","legacy","A"],["vidB","token","B"]].forEach(([id,mode,key])=>{
+    const ph=VD[key];
+    const el=document.getElementById(id);
+    const st=el.querySelector('[data-r="st"]');
+    st.classList.toggle("v-hide",!ph.ctrl);
+    st.classList.toggle("v-locked",ph.locked);
+    const f=S.vPos/S.vDur*100;
+    const vec=mode==="token";
+    const btn=(act,uni,name,label)=>vec
+      ? `<button class="v-btn token" data-v="${act}">${svg(name,19)}<span>${label}</span></button>`
+      : `<button class="v-btn legacy" data-v="${act}">${label}</button>`;
+    el.querySelector('[data-r="top"]').innerHTML=`
+      <div class="v-toprow">
+        ${vec?`<button class="ib t48" data-v="back" style="color:#F0EDDF">${svg("chevL",22)}</button>`
+             :`<button class="v-btn legacy" data-v="back" style="flex:none;padding:0 12px">返回</button>`}
+        <div class="v-titles"><div class="v-t1">荷塘月色 · 朗读版</div>
+          <div class="v-t2">${S.vSub?"字幕：中文":"无字幕"} · ${["适应","填充","缩放","原始"][S.vResize]}</div></div>
+        ${vec?`<button class="ib t48" data-v="pip" style="color:#F0EDDF">${svg("pip",21)}</button>
+               <button class="ib t48" data-v="rotate" style="color:#F0EDDF">${svg("rotate",21)}</button>`
+             :`<button class="v-btn legacy" data-v="pip" style="flex:none;padding:0 10px">画中画</button>
+               <button class="v-btn legacy" data-v="rotate" style="flex:none;padding:0 10px">横竖屏</button>`}
+      </div>`;
+    el.querySelector('[data-r="bot"]').innerHTML=`
+      <div class="v-prow"><span class="v-time">${fmt(S.vPos)} / ${fmt(S.vDur)}</span>
+        <div class="v-seek"><i style="width:${f}%"></i><b style="left:${f}%"></b></div></div>
+      <div class="v-btns">
+        ${btn("b10","-10s","back10","-10s")}
+        ${btn("play",S.vPlaying?"暂停":"播放",S.vPlaying?"pause":"play",S.vPlaying?"暂停":"播放")}
+        ${btn("f10","+10s","fwd10","+10s")}
+        ${btn("lock","锁屏","lock","锁屏")}
+      </div>
+      <div class="v-btns">
+        ${btn("speed","倍速 "+S.vSpeed+"×","speed","倍速 "+S.vSpeed+"×")}
+        ${btn("resize","画面","aspect","画面比例")}
+        ${btn("sub","音轨/字幕","sub","音轨/字幕")}
+      </div>`;
+  });
+}
+
+/* ═══════════ 04 规格表 ═══════════ */
+function paintSpec(){
+  const rows=[
+    ["墨绿 #24594E on 白 #FFFFFF",0x24594E,0xFFFFFF,"浅态主按钮 / 选中态，达标"],
+    ["墨绿 #24594E on 素笺 #F7F5F0",0x24594E,0xF7F5F0,"浅态页面底，达标"],
+    ["墨绿 #24594E on 浅 chrome #FAFAFC",0x24594E,0xFAFAFC,"浅态 chrome，达标"],
+    ["墨绿 #24594E on 深 chrome #17181C",0x24594E,0x17181C,"<b>深态不可用 — 这是不能无脑替换的原因</b>"],
+    ["现行蓝 #3B82F6 on 深 chrome #17181C",0x3B82F6,0x17181C,"深态唯一优于墨绿处"],
+    ["现行蓝 #3B82F6 on 浅 chrome #FAFAFC",0x3B82F6,0xFAFAFC,"<b>既有隐患：浅态本身不达 AA</b>"],
+    ["暖金 #DDC497 on 深 chrome #17181C",0xDDC497,0x17181C,"UiTokens C 方向现成值，无需新增色值"],
+    ["提亮墨绿 #4FA893 on 深 chrome #17181C",0x4FA893,0x17181C,"保持色相一致，但需新增色值"],
+    ["暖金 #DDC497 on C 底 #222923",0xDDC497,0x222923,"C 方向自洽"],
+    ["提亮墨绿 #4FA893 on C 底 #222923",0x4FA893,0x222923,"C 方向下也达标"],
+    ["A 次级 #5B5951 on A 底 #F7F5F0",0x5B5951,0xF7F5F0,"次级文字，达标"],
+    ["现行次级图标 #6B7280 on 浅 chrome",0x6B7280,0xFAFAFC,"现状次级图标，勉强达标"]
+  ];
+  document.getElementById("contrastBody").innerHTML=rows.map(([n,a,b,note])=>{
+    const r=ratio(a,b);
+    const cls=r>=4.5?"ok":r>=3?"mid":"no";
+    const verdict=r>=4.5?"AA 通过":r>=3?"仅 AA-large":"不达标";
+    return `<tr><td><span class="sw2" style="background:${hex(a)}"></span><span class="sw2" style="background:${hex(b)}"></span>${n}</td>
+      <td class="num">${r.toFixed(2)}:1</td><td class="${cls}">${verdict}</td><td style="color:var(--ink2)">${note}</td></tr>`;
+  }).join("");
+
+  const icons=[
+    ["返回","⌄","chevD","低","中"],
+    ["更多","⋯","more","低","低"],
+    ["循环","↻","repeat","中","低"],
+    ["单曲循环","↻¹","repeat+1","<b>高</b>","上标渲染不稳"],
+    ["上一首","⏮","prev","<b>高</b>","部分设备退化为 emoji"],
+    ["播放","▶","play","中","跨字体粗细不一"],
+    ["暂停","Ⅱ","pause","<b>高</b>","罗马数字，易带衬线"],
+    ["下一首","⏭","next","<b>高</b>","部分设备退化为 emoji"],
+    ["歌词","♩","lyrics","中","字形偏小"],
+    ["队列","≡","queue","中","与菜单图标撞脸"],
+    ["音效","≋","eq","中","语义不明确"],
+    ["随机","⤮","shuffle","<b>高</b>","多数字体无此字形"]
+  ];
+  document.getElementById("iconBody").innerHTML=icons.map(([u,uni,name,risk,why])=>
+    `<tr><td>${u}</td><td style="font-size:19px">${uni}</td>
+     <td class="${risk.includes("高")?"no":risk==="中"?"mid":"ok"}">${risk} · <span style="color:var(--ink2)">${why}</span></td>
+     <td style="color:var(--accent)">${svg(name.split("+")[0],18)}</td></tr>`).join("");
+  document.getElementById("iconGrid").innerHTML=icons.map(([u,uni,name,risk])=>{
+    const hi=risk.includes("高");
+    return `<div class="icell"><div class="pair"><span class="u">${uni}</span>${svg(name.split("+")[0],24)}</div>
+      <div class="nm">${u}</div><div class="vd ${hi?"bad":"good"}">${hi?"现状有风险":"现状可用"}</div></div>`;
+  }).join("");
+}
+
+/* ═══════════ 驱动 ═══════════ */
+function syncScroll(src){
+  [R.A,R.B].forEach(ph=>{
+    if(ph===src)return;
+    if(ph.scrollEl&&Math.abs(ph.scrollEl.scrollTop-S.scroll)>2){
+      ph.scrollEl.scrollTop=S.scroll;
+    }
+  });
+}
+function setPaper(i){
+  S.paper=i;
+  document.querySelectorAll("#paperSeg button").forEach(b=>
+    b.setAttribute("aria-pressed",+b.dataset.paper===i));
+  paintReader(R.A);paintReader(R.B);
+}
+function tick(){
+  if(S.playing){S.pos=Math.min(TRACKS[S.track].d,S.pos+1);paintAudio()}
+  if(S.sleepLeft>0){S.sleepLeft--;paintAudio()}
+  if(S.vPlaying&&!VD.A.locked&&!VD.B.locked){S.vPos=Math.min(S.vDur,S.vPos+1);paintVideo()}
+}
+function init(){
+  buildReader(R.A);buildReader(R.B);
+  buildAudio(AU.A,"legacy");buildAudio(AU.B,"token");
+  buildVideo(VD.A,"legacy","A");buildVideo(VD.B,"token","B");
+  paintReader(R.A);paintReader(R.B);paintAudio();paintVideo();paintSpec();paintLogs();
+
+  document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>{
+    document.querySelectorAll(".tab").forEach(x=>x.setAttribute("aria-selected",x===t));
+    S.scene=t.dataset.scene;
+    document.querySelectorAll("[data-panel]").forEach(p=>
+      p.classList.toggle("hide",p.dataset.panel!==S.scene));
+  }));
+  document.querySelectorAll("#paperSeg button").forEach(b=>
+    b.addEventListener("click",()=>setPaper(+b.dataset.paper)));
+  document.querySelectorAll("#darkAccSeg button").forEach(b=>
+    b.addEventListener("click",()=>{S.darkAcc=b.dataset.da;
+      document.querySelectorAll("#darkAccSeg button").forEach(x=>
+        x.setAttribute("aria-pressed",x===b));
+      paintReader(R.A);paintReader(R.B);paintSpec()}));
+  document.querySelectorAll("#immSeg button").forEach(b=>
+    b.addEventListener("click",()=>{S.immersive=b.dataset.imm==="1";
+      document.querySelectorAll("#immSeg button").forEach(x=>
+        x.setAttribute("aria-pressed",x===b));
+      if(!S.immersive){[R.A,R.B].forEach(p=>{clearTimeout(p.timer);setChrome(p,true)})}}));
+  document.querySelectorAll("#tapSeg button").forEach(b=>
+    b.addEventListener("click",()=>{S.showTap=b.dataset.tap==="1";
+      document.querySelectorAll("#tapSeg button").forEach(x=>
+        x.setAttribute("aria-pressed",x===b));
+      paintReader(R.A);paintReader(R.B)}));
+  setInterval(tick,1000);
+}
+init();
+</script>
+</body>
+</html>

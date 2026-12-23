@@ -78,7 +78,7 @@ test('dedupeByKey preserves source ID case and folds only fallback titles', () =
 
 test('ExploreScreen implements Hentai-Park inspired UI structure and controls', () => {
   const code = fs.readFileSync(exploreScreenPath, 'utf8');
-  assert.match(code, /来源范围/);
+  assert.match(code, /选择来源范围/);
   assert.match(code, /媒体类型/);
   assert.match(code, /全部频道/);
   assert.match(code, /进入域/);
@@ -86,6 +86,91 @@ test('ExploreScreen implements Hentai-Park inspired UI structure and controls', 
   assert.match(code, /CoverGridCard/);
   assert.match(code, /EyeOff/);
   assert.match(code, /parseDirectUrl/);
+});
+
+test('gridTileWidth floors the per-column width and rejects invalid input', () => {
+  // 期望值写死：若改用 logic.GRID_PAGE_PADDING / GRID_GAP 拼期望，改错常量测试仍会全绿。
+  assert.equal(logic.gridTileWidth(360, 3), 100); // (360 - 20*2 - 10*2) / 3
+  assert.equal(logic.gridTileWidth(360, 2), 155); // (360 - 20*2 - 10*1) / 2
+  assert.equal(logic.gridTileWidth(411, 3), 117); // (411 - 60) / 3
+  assert.equal(logic.gridTileWidth(400, 3), 113); // 340 / 3 = 113.33 → 向下取整，留出亚像素余量
+  assert.equal(logic.gridTileWidth(0, 3), 0);
+  assert.equal(logic.gridTileWidth(-100, 3), 0);
+  assert.equal(logic.gridTileWidth(360, 0), 0);
+  assert.equal(logic.gridTileWidth(Number.NaN, 3), 0);
+  assert.equal(logic.gridTileWidth(360, Number.NaN), 0);
+});
+
+test('grid page padding stays in sync with the feedWrap inset it was derived from', () => {
+  const theme = fs.readFileSync(path.join(root, 'rn-shell/src/theme.tsx'), 'utf8');
+  const token = theme.match(/'5xl':\s*(\d+)/);
+  assert.ok(token, "SPACE['5xl'] 应存在于 theme.tsx");
+  const code = fs.readFileSync(exploreScreenPath, 'utf8');
+  assert.match(code, /feedWrap: \{paddingHorizontal: SPACE\['5xl'\]\}/);
+  // 列宽按屏宽反算，页边距一旦与 feedWrap 内边距脱节就会整体错位，而单看列宽测试发现不了。
+  assert.equal(logic.GRID_PAGE_PADDING, Number(token[1]));
+});
+
+test('ExploreScreen pins the channel and search header and keeps the scope entry in the domain head', () => {
+  const code = fs.readFileSync(exploreScreenPath, 'utf8');
+  assert.match(code, /stickyHeaderIndices=\{\[2\]\}/);
+  assert.match(code, /styles\.stickyHead/);
+  assert.doesNotMatch(code, /filterCard|filterRow/);
+  assert.match(code, /styles\.scopeChip/);
+  assert.match(code, /hasSources \|\| meta\.id === 'WEB'/);
+  assert.match(code, /gridTileWidth\(screenWidth, columns\)/);
+  assert.match(code, /useWindowDimensions/);
+  // 无来源时域头不能再写「全部」：它下方就是「尚未导入来源」空态。
+  assert.match(code, /'未配置'/);
+});
+
+test('the pinned header is the third direct child of the scroll view', () => {
+  const code = fs.readFileSync(exploreScreenPath, 'utf8');
+  const sf = ts.createSourceFile('ExploreScreen.tsx', code, ts.ScriptTarget.ES2020, true, ts.ScriptKind.TSX);
+  let scroll = null;
+  (function walk(node) {
+    if (scroll) return;
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText() === 'ScrollView') { scroll = node; return; }
+    ts.forEachChild(node, walk);
+  })(sf);
+  assert.ok(scroll, '应能找到探索页的 ScrollView');
+  const attrsOf = kid => (kid.openingElement ?? kid).attributes.getText();
+  const isElement = kid => ts.isJsxElement(kid) || ts.isJsxSelfClosingElement(kid);
+  // RN 的 React.Children.toArray 会丢掉空白文本、注释和渲染为 null 的表达式，
+  // 只留下真实元素并按下标 map —— 所以「第 3 个子节点」要按过滤后的元素序列算。
+  const elements = scroll.children.filter(isElement);
+  const headIndex = elements.findIndex(kid => /styles\.stickyHead/.test(attrsOf(kid)));
+  // 注释在 JSX 里是 expression 为空的 JsxExpression，编译后不产生子节点。
+  const isComment = kid => ts.isJsxExpression(kid) && !kid.expression;
+  const firstCond = scroll.children.findIndex(kid => ts.isJsxExpression(kid) && !isComment(kid));
+  const headInChildren = scroll.children.findIndex(kid => isElement(kid) && /styles\.stickyHead/.test(attrsOf(kid)));
+  // 只锁字面量不够：把吸顶块挪到条件节点之后、或在它前面插入条件渲染，
+  // stickyHeaderIndices={[2]} 都会钉错节点而测试照绿。这里按 RN 的真实行为断言结构。
+  // 方案 C：band 2 是「全部频道」标题行，已移出吸顶区（回顶可见，滚动中不占视口）。
+  assert.match(attrsOf(elements[0]), /styles\.topBar/, '第 1 个直接子节点应是标题栏');
+  assert.match(attrsOf(elements[1]), /styles\.sectionHeadRow/, '第 2 个直接子节点应是频道总览标题行');
+  assert.doesNotMatch(attrsOf(elements[1]), /styles\.stickyHead/, '频道总览标题行不得再与吸顶块合并');
+  assert.match(attrsOf(elements[2]), /styles\.stickyHead/, '第 3 个直接子节点应是吸顶块');
+  assert.equal(headIndex, 2, '吸顶块应是元素序列里的第 3 个');
+  assert.ok(firstCond === -1 || firstCond > headInChildren, '条件渲染节点必须排在吸顶块之后');
+  // 吸顶块内部只剩标签行与搜索区，不能再把标题行塞回去（否则高度反弹）。
+  const sticky = elements[2];
+  const stickyText = sticky.getText();
+  assert.doesNotMatch(stickyText, /styles\.sectionHeadRow/, '吸顶块内不得再出现频道总览标题行');
+  assert.match(stickyText, /styles\.tileStrip/, '吸顶块应含频道标签行');
+  assert.match(stickyText, /styles\.searchSection/, '吸顶块应含搜索区');
+});
+
+test('ExploreScreen styles read shared design tokens instead of raw spacing literals', () => {
+  const code = fs.readFileSync(exploreScreenPath, 'utf8');
+  const styles = code.slice(code.indexOf('const styles = StyleSheet.create({'));
+  assert.ok(styles.length > 0, '应能找到 styles 块');
+  assert.match(styles, /SPACE\./);
+  assert.match(styles, /TYPE\./);
+  assert.match(styles, /RADIUS\./);
+  // 标题两行高度用 minHeight 而非 height：系统大字号下 lineHeight 会被放大，写死 height 会裁字。
+  assert.match(styles, /gridTitle: \{[^}]*minHeight: 40/);
+  assert.doesNotMatch(styles, /gridTitle: \{[^}]*\bheight: 40/);
 });
 
 // Control completion order while executing the search controller used by the overlay.

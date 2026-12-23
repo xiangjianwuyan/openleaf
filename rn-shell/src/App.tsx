@@ -5,7 +5,7 @@ import MiniPlayer from './components/MiniPlayer';
 import Icon from './components/Icon';
 import {PlaybackProvider} from './library';
 import OpenLeafNativeModule from './specs/OpenLeafNativeModule';
-import {safeNativeCall, SettingsProvider, useSettings} from './theme';
+import {RADIUS, safeNativeCall, SettingsProvider, SPACE, TYPE, useSettings} from './theme';
 import ShelfScreen from './screens/ShelfScreen';
 import ExploreScreen from './screens/ExploreScreen';
 import MediaScreen from './screens/MediaScreen';
@@ -72,9 +72,9 @@ export default function App(): React.JSX.Element {
 const styles = StyleSheet.create({
   app: {flex: 1},
   content: {flex: 1},
-  bottomNav: {flexDirection: 'row', borderTopWidth: 1, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 8},
-  navBtn: {flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: 2},
-  navPill: {width: 56, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center'},
-  navIcon: {fontSize: 17},
-  navLabel: {fontSize: 11},
+  bottomNav: {flexDirection: 'row', borderTopWidth: 1, paddingHorizontal: SPACE.sm, paddingTop: SPACE.sm, paddingBottom: SPACE.md},
+  navBtn: {flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: SPACE.xxs},
+  navPill: {width: 56, height: 28, borderRadius: RADIUS.large, alignItems: 'center', justifyContent: 'center'},
+  navIcon: {fontSize: TYPE.titleSmall},
+  navLabel: {fontSize: TYPE.caption},
 });

@@ -79,12 +79,14 @@ public final class EpubOptimizationInstrumentation extends Instrumentation {
     private int passed;
     private int failed;
     private boolean backOnly;
+    private String onlyCheck;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         Object backOnlyArgument = arguments == null ? null : arguments.get("backOnly");
         backOnly = backOnlyArgument instanceof Boolean
                 ? (Boolean) backOnlyArgument : Boolean.parseBoolean(String.valueOf(backOnlyArgument));
+        onlyCheck = arguments == null ? null : arguments.getString("only");
         start();
     }
 
@@ -107,7 +109,11 @@ public final class EpubOptimizationInstrumentation extends Instrumentation {
                     .putBoolean(CjkTypography.PUNCT_COMPACT, false)
                     .putBoolean(CjkTypography.CJK_LATIN_SPACE, false)
                     .putBoolean(CjkTypography.STRICT_LINE_BREAK, false).commit();
-            if (backOnly) {
+            if ("txtUnderline".equals(onlyCheck)) {
+                check("TXT underline through selection menu", this::txtUnderline);
+            } else if (onlyCheck != null && !onlyCheck.isBlank()) {
+                throw new AssertionError("unsupported focused check: " + onlyCheck);
+            } else if (backOnly) {
                 check("EPUB Back closes inline panels and restores hidden toolbar", this::epubBackBehavior);
                 check("TXT Back restores hidden toolbar before leaving reader", this::readerBackBehavior);
             } else {
@@ -279,7 +285,8 @@ public final class EpubOptimizationInstrumentation extends Instrumentation {
         require("fixed".equals(style(activity).getString("background")), "paged font22 background attachment fixed");
         require(style(activity).getString("font").endsWith("sans-serif"), "serif fallback initially disabled");
         require(style(activity).getDouble("height") != 120d, "ordinary mode applies automatic image height");
-        require(main(() -> integer(activity, "pageCount")) > 1, "fixture has multiple real WebView pages");
+        int pageCount = awaitStablePageCount(activity);
+        require(pageCount > 1, "fixture has multiple real WebView pages: " + pageCount);
         main(() -> {
             ViewGroup footer = (ViewGroup) field(activity, "footer");
             View web = (View) field(activity, "web");
@@ -583,7 +590,11 @@ public final class EpubOptimizationInstrumentation extends Instrumentation {
             for (var window : automation.getWindows()) {
                 var root = window.getRoot();
                 if (root == null) continue;
-                if (clickSelectionNode(root, "划线")) return true;
+                if (clickSelectionNode(root, "划线")) {
+                    log("TXT selection action click accepted; window=" + window.getType()
+                            + " package=" + root.getPackageName());
+                    return true;
+                }
                 if (!overflowOpened[0]) overflowOpened[0] = clickSelectionNode(root, "更多选项")
                         || clickSelectionNode(root, "更多") || clickSelectionNode(root, "More options")
                         || clickSelectionNode(root, "Open overflow");
@@ -592,11 +603,19 @@ public final class EpubOptimizationInstrumentation extends Instrumentation {
         });
     }
 
-    private static boolean clickSelectionNode(android.view.accessibility.AccessibilityNodeInfo node, String label) {
+    private boolean clickSelectionNode(android.view.accessibility.AccessibilityNodeInfo node, String label) {
         if (label.equals(String.valueOf(node.getText())) || label.equals(String.valueOf(node.getContentDescription()))) {
-            for (var n = node; n != null; n = n.getParent()) {
-                if (n.isClickable()) return n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
-            }
+            android.graphics.Rect bounds = new android.graphics.Rect();
+            node.getBoundsInScreen(bounds);
+            if (bounds.isEmpty()) return false;
+            int[] point = {bounds.centerX(), bounds.centerY()};
+            long downTime = SystemClock.uptimeMillis();
+            pointer(downTime, android.view.MotionEvent.ACTION_DOWN, point);
+            SystemClock.sleep(60);
+            pointer(downTime, android.view.MotionEvent.ACTION_UP, point);
+            log("TXT selection node tapped: label=" + label + " class=" + node.getClassName()
+                    + " bounds=" + bounds.flattenToString());
+            return true;
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             var child = node.getChild(i);
@@ -624,9 +643,40 @@ public final class EpubOptimizationInstrumentation extends Instrumentation {
             return p;
         });
         longPressAt(point);
+        waitFor("long-press selects OpenLeafSample", () -> main(() -> {
+            TextView text = (TextView) field(activity, "text");
+            int start = text.getSelectionStart(), end = text.getSelectionEnd();
+            return start >= 0 && end > start
+                    && "OpenLeafSample".contentEquals(text.getText().subSequence(start, end));
+        }));
+        String selectionBeforeMenu = main(() -> {
+            TextView text = (TextView) field(activity, "text");
+            int start = text.getSelectionStart(), end = text.getSelectionEnd();
+            String selected = start >= 0 && end > start
+                    ? text.getText().subSequence(start, end).toString() : "";
+            return "start=" + start + " end=" + end + " quote=[" + selected + "]";
+        });
+        log("TXT selection before underline menu: " + selectionBeforeMenu);
         clickSelectionUnderline();
+        String selectionAfterMenu = main(() -> {
+            TextView text = (TextView) field(activity, "text");
+            int start = text.getSelectionStart(), end = text.getSelectionEnd();
+            String selected = start >= 0 && end > start
+                    ? text.getText().subSequence(start, end).toString() : "";
+            return "start=" + start + " end=" + end + " quote=[" + selected + "]";
+        });
+        log("TXT selection after underline menu: " + selectionAfterMenu);
         AnnotationStore records = new AnnotationStore(target);
-        waitFor("saved TXT underline", () -> records.list(book.id, AnnotationStore.SORT_CHAPTER, -1).size() == 1);
+        try {
+            waitFor("saved TXT underline", () -> records.list(book.id, AnnotationStore.SORT_CHAPTER, -1).size() == 1);
+        } catch (AssertionError timeout) {
+            log("TXT underline save diagnostic: bookId=" + book.id
+                    + " annotationRows=" + records.list(book.id, AnnotationStore.SORT_CHAPTER, -1).size()
+                    + " allBooks=" + store.all().size()
+                    + " focusedPackage=" + String.valueOf(getUiAutomation().getRootInActiveWindow() == null
+                            ? null : getUiAutomation().getRootInActiveWindow().getPackageName()));
+            throw timeout;
+        }
         var record = records.list(book.id, AnnotationStore.SORT_CHAPTER, -1).get(0);
         require(AnnotationStore.STYLE_UNDERLINE.equals(record.style)
                 && "OpenLeafSample".equals(record.anchor.quote), "actual TXT selection persisted");
@@ -819,6 +869,44 @@ public final class EpubOptimizationInstrumentation extends Instrumentation {
 
     private void awaitPage(EpubActivity activity) throws Exception {
         waitFor("EPUB page ready", () -> main(() -> bool(activity, "pageReady") && !bool(activity, "turning")));
+    }
+
+    /**
+     * pageReady follows the first restored visual frame, but WebView can still publish a later
+     * layout after resource sizing. Require the DOM count and Java's published count to agree
+     * across consecutive samples before asserting the fixture's pagination.
+     */
+    private int awaitStablePageCount(EpubActivity activity) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + TIMEOUT_MS;
+        int previousJsCount = -1, previousJavaCount = -1, stableSamples = 0;
+        int lastJsCount = -1, lastJavaCount = -1, lastScrollWidth = -1, lastViewportWidth = -1;
+        while (SystemClock.uptimeMillis() < deadline) {
+            org.json.JSONArray metrics = new org.json.JSONArray(js(activity,
+                    "window.__openleafReader ? [window.__openleafReader.count(),"
+                            + "document.scrollingElement.scrollWidth,document.documentElement.clientWidth] : [-1,0,0]"));
+            lastJsCount = metrics.getInt(0);
+            lastScrollWidth = metrics.getInt(1);
+            lastViewportWidth = metrics.getInt(2);
+            lastJavaCount = main(() -> integer(activity, "pageCount"));
+            boolean ready = main(() -> bool(activity, "pageReady") && !bool(activity, "turning"));
+            if (ready && lastJsCount > 0 && lastJsCount == lastJavaCount
+                    && lastScrollWidth > 0 && lastViewportWidth > 0) {
+                if (lastJsCount == previousJsCount && lastJavaCount == previousJavaCount) {
+                    stableSamples++;
+                } else {
+                    stableSamples = 1;
+                }
+                if (stableSamples >= 3) return lastJavaCount;
+            } else {
+                stableSamples = 0;
+            }
+            previousJsCount = lastJsCount;
+            previousJavaCount = lastJavaCount;
+            SystemClock.sleep(100L);
+        }
+        throw new AssertionError("EPUB pagination did not stabilize: jsCount=" + lastJsCount
+                + " pageCount=" + lastJavaCount + " scrollWidth=" + lastScrollWidth
+                + " viewportWidth=" + lastViewportWidth + " stableSamples=" + stableSamples);
     }
 
     private void awaitNewPage(EpubActivity activity, Object previous) throws Exception {

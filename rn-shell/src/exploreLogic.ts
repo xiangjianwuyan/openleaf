@@ -95,6 +95,23 @@ export function gridColumnsForChannel(channel: ExploreChannelId): number {
   return channel === 'VIDEO' ? 2 : 3;
 }
 
+/** 封面网格的页边距与列间距（dp），与探索页 feedWrap 的水平内边距保持一致。 */
+export const GRID_PAGE_PADDING = 20;
+export const GRID_GAP = 10;
+
+/**
+ * 按屏宽反算单个封面卡片的宽度（dp），避免写死百分比导致换字号或宽屏时列宽错位。
+ * 借鉴 Hentai-Park Discovery 的 tileWidth 算法：可用宽度减去页边距与列间距后均分。
+ * 向下取整留出亚像素余量：Yoga 内部用 32 位浮点布局，卡片宽度贴着容器边界时
+ * 1e-5 级的溢出就足以让 flexWrap 把最后一张卡甩到下一行。
+ * 非正数屏宽或列数时返回 0，由调用方回退到百分比宽度。
+ */
+export function gridTileWidth(screenWidth: number, columns: number): number {
+  if (!Number.isFinite(screenWidth) || !Number.isFinite(columns) || screenWidth <= 0 || columns < 1) return 0;
+  const available = screenWidth - GRID_PAGE_PADDING * 2 - GRID_GAP * (columns - 1);
+  return available > 0 ? Math.floor(available / columns) : 0;
+}
+
 /**
  * Formats the live scope summary displayed beneath the capsule search bar.
  */

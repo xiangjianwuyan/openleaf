@@ -26,13 +26,19 @@ def profile_alias(profile):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--qa', action='store_true', help='Build the isolated localReaderQa debug APK')
+    parser.add_argument('--android-test', action='store_true',
+                        help='Build the isolated QA app and Android instrumentation APK')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Windows only. Use ./gradlew on other platforms.')
     root = Path(__file__).resolve().parents[1]
     profile = Path(os.environ['USERPROFILE'])
-    tasks = (['-PlocalReaderQa', ':app:assembleDebug'] if args.qa else
-             [':app:assembleDebug', ':app:testDebugUnitTest', ':app:lintDebug'])
+    if args.android_test:
+        tasks = ['-PlocalReaderQa', ':app:assembleDebug', ':app:assembleDebugAndroidTest']
+    elif args.qa:
+        tasks = ['-PlocalReaderQa', ':app:assembleDebug']
+    else:
+        tasks = [':app:assembleDebug', ':app:testDebugUnitTest', ':app:lintDebug']
     env = os.environ.copy()
     env.setdefault('GRADLE_USER_HOME', str(profile / '.gradle'))
     with profile_alias(profile) as alias:

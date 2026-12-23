@@ -8,6 +8,11 @@
         android:functionalTest="true"
         android:handleProfiling="false" />
     <instrumentation
+        android:name="org.openleaf.reader.ReaderPageMotionInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true"
+        android:handleProfiling="false" />
+    <instrumentation
         android:name="org.openleaf.reader.LocalFilesInstrumentation"
         android:targetPackage="org.openleaf.reader.localreaderqa"
         android:functionalTest="true" />
@@ -47,6 +52,10 @@
         android:functionalTest="true" />
     <instrumentation
         android:name="org.openleaf.reader.BackupReadbackInstrumentation"
+        android:targetPackage="org.openleaf.reader.localreaderqa"
+        android:functionalTest="true" />
+    <instrumentation
+        android:name="org.openleaf.reader.MediaLibraryDatabaseInstrumentation"
         android:targetPackage="org.openleaf.reader.localreaderqa"
         android:functionalTest="true" />
     <instrumentation

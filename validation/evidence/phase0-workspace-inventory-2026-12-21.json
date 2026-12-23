@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-21",
+  "phase": "模块成熟度提升动工方案阶段0：工作区与开工条件盘点",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "branch": "master",
+    "headCommit": "96ec5c3",
+    "shallow": false,
+    "dailyPauseMarkerPresent": false,
+    "workingTreeFrozen": false
+  },
+  "scope": {
+    "readOnlyInventory": true,
+    "testsRun": false,
+    "buildRun": false,
+    "deviceCommandsRun": false,
+    "sourceFilesChangedByThisPhase": false,
+    "existingChangesOverwritten": false
+  },
+  "workingTree": {
+    "modifiedTrackedPaths": [
+      "SOURCE-SHA256.txt",
+      "app/src/androidTest/AndroidManifest.xml",
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java",
+      "app/src/main/assets/index.android.bundle",
+      "app/src/main/java/org/openleaf/reader/LibraryDatabase.java"
+    ],
+    "deletedTrackedPathCount": 4,
+    "deletedTrackedPathsEncodingNote": "Git status reports four deleted Markdown paths. Their displayed names are encoding-garbled in the current Git/PowerShell output; no paths were restored or changed.",
+    "untrackedPathsObservedBeforeThisPhase": [
+      "app/src/androidTest/java/org/openleaf/reader/MediaLibraryDatabaseInstrumentation.java",
+      "app/src/main/java/org/openleaf/reader/core/MediaDuplicatePolicy.java",
+      "app/src/main/java/org/openleaf/reader/core/MediaImportPolicy.java",
+      "app/src/main/java/org/openleaf/reader/core/MediaLibraryIdentity.java",
+      "core-tests/MediaDuplicatePolicyTest.java",
+      "core-tests/MediaImportPolicyTest.java",
+      "core-tests/MediaLibraryIdentityTest.java",
+      "docs/development-history-2026-12-07-to-09.md",
+      "docs/superpowers/plans/2026-12-09-openleaf-explore-redesign-mapping.md",
+      "validation/evidence/android-build-qa-gate-2026-12-21.json",
+      "validation/evidence/database-v20-migration-2026-12-20.json",
+      "validation/evidence/reading-audio-closeout-2026-12-20.json",
+      "交接/模块成熟度提升动工方案-2026-12-21.md",
+      "报告/Android构建与QA门槛-2026-12-21.md",
+      "报告/OpenLeaf-0.66.0-本地阅读复现验证说明.md",
+      "报告/OpenLeaf-0.71.0-EPUB与中文排版优化报告.md",
+      "报告/数据库v20迁移实施与验证报告-2026-12-20.md",
+      "报告/阅读与音频近期改动闭环验收-2026-12-20.md",
+      "报告/项目模块功能成熟度评估-2026-12-21.md"
+    ],
+    "ownership": {
+      "status": "UNCONFIRMED",
+      "reason": "Git status and file contents do not identify owners or establish whether edits are still in progress.",
+      "impact": "Do not edit, restore, delete, stage, or attribute these changes. Phase 1 tests over this mixed working tree cannot be treated as an owner-approved frozen candidate."
+    }
+  },
+  "testCoverageInventory": {
+    "core": {
+      "testSourceFilesMatchingRunnerGlob": 157,
+      "runnerGlob": "core-tests/*Test.java",
+      "runnerExcludes": [
+        "CatalogProtocolTest.java"
+      ],
+      "mediaRelatedTestSourceFilesCurrentlyPresent": [
+        "MediaAttributionTest.java",
+        "MediaDownloadsTest.java",
+        "MediaDuplicatePolicyTest.java",
+        "MediaImportPolicyTest.java",
+        "MediaLibraryDedupTest.java",
+        "MediaLibraryIdentityTest.java",
+        "MediaLibraryScanTest.java",
+        "MediaSessionIdentityTest.java",
+        "MediaShadowPolicyTest.java"
+      ],
+      "newUntrackedMediaTestFiles": [
+        "MediaDuplicatePolicyTest.java",
+        "MediaImportPolicyTest.java",
+        "MediaLibraryIdentityTest.java"
+      ],
+      "currentExecutionStatus": "NOT RUN",
+      "latestRelevantRecordedResult": "2026-12-20 evidence reports 153/153 core tests passed; it does not establish execution of the three currently untracked media test files."
+    },
+    "reactNative": {
+      "nodeTestFiles": 8,
+      "commandConfigured": "npm test -> node --test rn-shell/__tests__/*.test.cjs",
+      "typecheckConfigured": "npm run typecheck",
+      "bundleConfigured": "npm run bundle:android",
+      "currentExecutionStatus": "NOT RUN in this phase",
+      "coverageLimit": "File inventory and bundle identity do not prove current UI navigation, rendering, accessibility, or device behavior."
+    },
+    "android": {
+      "localUnitTestJavaFiles": 11,
+      "instrumentationSourceFiles": 14,
+      "standardWorkflowTasks": [
+        ":app:assembleDebug",
+        ":app:testDebugUnitTest",
+        ":app:lintDebug"
+      ],
+      "newUntrackedInstrumentation": "MediaLibraryDatabaseInstrumentation.java",
+      "currentExecutionStatus": "NOT RUN in this phase",
+      "latestRelevantEvidence": "2026-12-21 QA gate evidence records QA app APK build/identity checks and installation as PASS; AndroidTest APK installation is BLOCKED, so instrumentation and UI QA did not start. That gate does not report testDebugUnitTest execution."
+    },
+    "ciClassification": {
+      "relevantRule": "Unknown/shared paths, native source and manifest changes fail closed to full checks; core-tests selects core; bundle selects RN plus Android.",
+      "currentWorkingTreeAssessment": "Mixed Android, core, RN bundle, documentation and untracked paths. A complete validation of an approved candidate should use the full applicable suite; no classifier was run in this phase."
+    },
+    "coveragePercentages": "NOT AVAILABLE: this inventory counts test source files and runner discovery only; no line, branch, behavior, or current-pass percentage was measured."
+  },
+  "preconditions": [
+    {
+      "id": "P0-PAUSE",
+      "item": "No current-day pause marker",
+      "status": "PASS",
+      "evidence": "OpenLeaf/build/daily-review/PAUSE-2026-12-21.md absent at inventory time."
+    },
+    {
+      "id": "P0-BASELINE",
+      "item": "Git baseline identifiable",
+      "status": "PASS_WITH_LIMITATION",
+      "evidence": "master at 96ec5c3; repository is not shallow; working tree has tracked edits, deletions, and untracked files."
+    },
+    {
+      "id": "P0-OWNERSHIP",
+      "item": "Existing changes and parallel editing are attributed or confirmed paused",
+      "status": "BLOCKED",
+      "evidence": "No owner or in-progress metadata is available from Git status. User confirmation is required before treating the current tree as a frozen test candidate."
+    },
+    {
+      "id": "P0-TEST-BASELINE",
+      "item": "Current candidate test coverage is established",
+      "status": "BLOCKED",
+      "evidence": "Runner discovery finds new untracked media tests, but no current-run evidence executes them; latest 153/153 result predates/does not prove their execution."
+    },
+    {
+      "id": "P0-DEVICE",
+      "item": "Instrumentation-capable QA device path is available",
+      "status": "BLOCKED",
+      "evidence": "2026-12-21 QA gate report says the isolated app APK installed and matched its hash, but AndroidTest APK install was rejected with INSTALL_FAILED_USER_RESTRICTED; no instrumentation or UI test began."
+    },
+    {
+      "id": "P0-ANDROID15",
+      "item": "Android 15/API 35 device available",
+      "status": "UNKNOWN",
+      "evidence": "No current confirmation or device evidence was found during this inventory."
+    },
+    {
+      "id": "P0-V19-DATA",
+      "item": "Disposable v19 database fixture available",
+      "status": "UNKNOWN",
+      "evidence": "Existing migration evidence records device comparison blocked and does not confirm an available disposable v19 fixture."
+    },
+    {
+      "id": "P0-SCOPE",
+      "item": "PDF/video expansion and delivery boundary confirmed",
+      "status": "NOT REQUIRED_FOR_PHASE0",
+      "evidence": "Phase 0 performs inventory only; no product-scope expansion is included."
+    }
+  ],
+  "recommendation": {
+    "phase0Inventory": "COMPLETE",
+    "phase1Execution": "HOLD",
+    "reason": "Ownership/parallel-edit state is unconfirmed, the worktree is not frozen, and current test execution does not include proof for new media tests. Running the broad suite now could produce evidence against a mixed, unapproved candidate.",
+    "nextAction": "Ask the user to confirm the listed pre-existing edits are stable and may be tested as one current-worktree candidate, or identify which changes are still active. Separately confirm the QA AndroidTest installation path and availability of Android 15 and a disposable v19 fixture. Until then, preserve all existing files and do not run phase-1 tests/builds or device checks."
+  }
+}

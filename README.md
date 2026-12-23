@@ -244,7 +244,7 @@ Wrapper 首次运行会下载固定版本并校验 SHA-256，无需全局安装 
 python validation/check-rn-apk.py
 ```
 
-若 Windows 用户目录含中文，Prefab 可能在 `configureCMakeDebug` 报 `CXX1429` 并打印截断的命令。此时可用 `python validation/build-android-windows.py` 执行上述默认 Gradle 检查，加 `--qa` 构建隔离包。[脚本](validation/build-android-windows.py)在构建期间用 `subst` 为当前用户目录分配临时盘符，并在退出时解除映射。目录外的项目或工具路径需自行确保可被原生工具识别。
+若 Windows 用户目录含中文，Prefab 可能在 `configureCMakeDebug` 报 `CXX1429` 并打印截断的命令。此时可用 `python validation/build-android-windows.py` 执行上述默认 Gradle 检查，加 `--qa` 构建隔离包，或加 `--android-test` 同时构建隔离 QA 应用和 instrumentation APK。[脚本](validation/build-android-windows.py)在构建期间用 `subst` 为当前用户目录分配临时盘符，并在退出时解除映射。目录外的项目或工具路径需自行确保可被原生工具识别。
 
 两种构建共用 `app/build/outputs/apk/debug/`。[产物检查](validation/check-rn-apk.py)按当轮 `output-metadata.json` 逐包检查 JS bundle 内容和各 ABI 的 RN 启动库。需要保留两套产物时，先将第一套复制到独立目录。
 

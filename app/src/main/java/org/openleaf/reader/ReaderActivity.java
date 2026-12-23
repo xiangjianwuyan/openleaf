@@ -154,7 +154,7 @@ public final class ReaderActivity extends Activity {
         TextView presetTitle;
         Button[] presets;
         TextView sizeValue;
-        Button reflow;
+        android.widget.Switch reflow;
         final boolean[] cjkOptions = new boolean[3];
         final Button[] cjkButtons = new Button[3];
         Button[] options;
@@ -263,7 +263,8 @@ public final class ReaderActivity extends Activity {
     private ReaderPaging readerPages;
     private boolean horizontalPages;
     private int pageMotion, pageIndex, pageAnchor, enterPageDirection;
-    private static final String[] PAGE_MOTIONS = {"无动画", "平移", "淡化", "仿真翻页"};
+    // 保留既有 0–3 偏好值语义；4/5 追加 TaleTin 的覆盖与焚书坑儒效果。
+    private static final String[] PAGE_MOTIONS = ReaderPagePainter.NAMES;
     /** 阶段 4 精修： immersive 阅读（向下滚动隐藏工具栏/底栏，停止或上滑恢复），借鉴 baca. 形态。 */
     private boolean immersiveEnabled=false;
     private boolean chromeVisible = true;
@@ -1344,22 +1345,23 @@ public final class ReaderActivity extends Activity {
         }
     }
 
-    /** v4 I2b：chrome 描边卡片，底色与描边均走方向令牌（A11Y-1 的 Ui.LINE 常量值不动）。 */
-    private android.graphics.drawable.GradientDrawable chromeCard(int radiusDp) {
-        android.graphics.drawable.GradientDrawable d =
-                Ui.shape(Ui.color(this, UiTokens.Role.SURFACE), radiusDp, this);
-        d.setStroke(Ui.dp(this, 1), Ui.color(this, UiTokens.Role.DIVIDER));
-        return d;
+    /** 两个排版面板使用相同的细边框，不影响正文背景。 */
+    private android.graphics.drawable.GradientDrawable chromeCard(android.content.Context c) {
+        return Ui.borderedCard(c, Ui.color(c, UiTokens.Role.SURFACE), Ui.color(c, UiTokens.Role.DIVIDER), 16);
     }
 
     /** 设置面板分组小标题：无框清爽分组标签，避免与操作按钮混淆。 */
     private TextView sectionTitle(String label) {
-        TextView t = Ui.text(this, label, 12, Ui.color(this, UiTokens.Role.SECONDARY));
+        return sectionTitle(this, label);
+    }
+
+    private TextView sectionTitle(android.content.Context c, String label) {
+        TextView t = Ui.text(c, label, 14, Ui.color(c, UiTokens.Role.SECONDARY));
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        t.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 4));
+        t.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 5));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, Ui.dp(this, 4), 0, Ui.dp(this, 2));
+        lp.setMargins(0, Ui.dp(this, 6), 0, Ui.dp(this, 2));
         t.setLayoutParams(lp);
         return t;
     }
@@ -1367,13 +1369,32 @@ public final class ReaderActivity extends Activity {
     private Button settingsItemButton(String label, Runnable onClick, String desc) {
         Button b = Ui.secondaryToken(this, label, onClick, desc);
         b.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.LEFT);
-        // 底色/文字/描边已由 secondaryToken 走方向令牌，不再用旧常量覆写。
+        styleSettingsItem(b);
+        b.setOnClickListener(v -> onClick.run());
+        return b;
+    }
+
+    /** 设置行沿用原按钮和点击区域，仅统一为截图中的浅灰底、细描边与更清晰文字。 */
+    private void styleSettingsItem(Button b) {
+        b.setTextSize(16);
+        b.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
+        android.graphics.drawable.GradientDrawable normal =
+                Ui.shape(0xFFF4F4F1, 12, this);
+        normal.setStroke(Ui.dp(this, 1), 0xFFC9CBC7);
+        android.graphics.drawable.GradientDrawable pressed =
+                Ui.shape(0xFFE9EBE8, 12, this);
+        pressed.setStroke(Ui.dp(this, 1), 0xFFB8BCB8);
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x223F5F8F),
+                states, null));
         b.setMinHeight(Ui.dp(this, 52));
         b.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, Ui.dp(this, 3), 0, Ui.dp(this, 3));
         b.setLayoutParams(lp);
-        return b;
     }
 
     /**
@@ -1389,12 +1410,7 @@ public final class ReaderActivity extends Activity {
             holder[0].setContentDescription(labelSupplier.get());
         }, desc);
         holder[0].setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.LEFT);
-        // 底色/文字/描边已由 secondaryToken 走方向令牌，不再用旧常量覆写。
-        holder[0].setMinHeight(Ui.dp(this, 52));
-        holder[0].setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
-        LinearLayout.LayoutParams dynamicLp = new LinearLayout.LayoutParams(-1, -2);
-        dynamicLp.setMargins(0, Ui.dp(this, 3), 0, Ui.dp(this, 3));
-        holder[0].setLayoutParams(dynamicLp);
+        styleSettingsItem(holder[0]);
         return holder[0];
     }
 
@@ -2437,6 +2453,9 @@ public final class ReaderActivity extends Activity {
             enterPageDirection = direction;
             showChapter(0, direction < 0, 0);
         } else {
+            // 布局未稳定时不提交页码，避免返回失败但内部页码已前进。
+            Layout layout = verticalReadingEnabled() ? null : text.getLayout();
+            if (!verticalReadingEnabled() && (layout == null || text.isLayoutRequested())) return false;
             scroll.preparePaperTurn(motion, paperColor);
             pageIndex = next;
             if (verticalReadingEnabled() && verticalText != null) {
@@ -2444,8 +2463,6 @@ public final class ReaderActivity extends Activity {
                 verticalText.setVerticalPage(next);
                 showPageFrame(text.getLayout());
             } else {
-                Layout layout = text.getLayout();
-                if (layout == null || text.isLayoutRequested()) return false;
                 pageAnchor = layout.getLineStart(readerPages.firstLine(next));
                 showPageFrame(layout);
             }
@@ -4294,108 +4311,139 @@ public final class ReaderActivity extends Activity {
         views.cjkOptions[1] = prefs.getBoolean(CjkTypography.CJK_LATIN_SPACE, false);
         views.cjkOptions[2] = prefs.getBoolean(CjkTypography.STRICT_LINE_BREAK, false);
         stylePanelViews = views;
-        LinearLayout panel = Ui.column(this);
+        TypographyPanel c = new TypographyPanel(this, paperColor, einkMode);
+        LinearLayout panel = Ui.column(c);
         Ui.pad(panel, 14);
 
-        views.presetTitle = Ui.text(this, "", 13, Ui.color(this, UiTokens.Role.SECONDARY));
+        views.presetTitle = Ui.text(c, "", 13, c.color(UiTokens.Role.SECONDARY));
         views.presetTitle.setContentDescription("当前预设");
         panel.addView(views.presetTitle);
-        Ui.gap(panel, 4);
+        Ui.gap(panel, 8);
+        LinearLayout density = Ui.groupCard(c);
+        Ui.pad(density, 10);
+        density.addView(c.label("排版密度"));
+        Ui.gap(density, 6);
         android.widget.HorizontalScrollView presetScroll = new android.widget.HorizontalScrollView(this);
         presetScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout presetRow = Ui.row(this);
+        LinearLayout presetRow = Ui.row(c);
         views.presets = new Button[PRESET_NAMES.length];
         for (int i = 0; i < PRESET_NAMES.length; i++) {
             final int presetId = ReaderPresets.COMPACT + i; // 与 PRESET_NAMES 顺序一致
-            views.presets[i] = Ui.secondaryToken(this, PRESET_NAMES[i], () -> {
+            views.presets[i] = Ui.secondaryToken(c, PRESET_NAMES[i], () -> {
                 if (styleDraft == null) return;
                 styleDraft.applyPreset(presetId);
                 refreshStylePreview();
             }, "预设-" + PRESET_NAMES[i]);
+            c.choice(views.presets[i], false);
+            views.presets[i].setTextSize(13);
             views.presets[i].setSingleLine(true);
-            views.presets[i].setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-            if (i > 0) Ui.hgap(presetRow, 6);
+            // 常规手机宽度下尽量完整显示五项，大字体仍可横滑。
+            views.presets[i].setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+            if (i > 0) Ui.hgap(presetRow, 4);
             presetRow.addView(views.presets[i], new LinearLayout.LayoutParams(-2, -2));
         }
         presetScroll.addView(presetRow);
-        panel.addView(presetScroll, new LinearLayout.LayoutParams(-1, -2));
+        density.addView(presetScroll, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(density);
         Ui.gap(panel, 8);
 
-        // 字号纳入草稿：−/＋ 各 ±2，clamp 与 settings() 的既有入口一致（14–32）。
-        LinearLayout sizeRow = Ui.row(this);
-        sizeRow.addView(Ui.secondaryToken(this, "字号 −", () -> {
+        // 字号纳入草稿：−/＋ 各 ±2，clamp 与 settings() 的既有入口一致（14–40）。
+        LinearLayout sizeRow = Ui.row(c);
+        sizeRow.addView(Ui.secondaryToken(c, "−", () -> {
             if (styleDraft == null) return;
             styleDraft.setFontSize(Math.max(StyleDraft.MIN_FONT_SIZE, styleDraft.fontSize() - 2));
             refreshStylePreview();
         }, "字号减小"));
-        views.sizeValue = Ui.text(this, "", 16, Ui.color(this, UiTokens.Role.PRIMARY));
+        sizeRow.setBackground(chromeCard(c));
+        Ui.pad(sizeRow, 8);
+        views.sizeValue = Ui.text(c, "", 19, c.color(UiTokens.Role.PRIMARY));
+        views.sizeValue.setTypeface(Typeface.DEFAULT_BOLD);
         views.sizeValue.setGravity(android.view.Gravity.CENTER);
         views.sizeValue.setContentDescription("当前字号");
         sizeRow.addView(views.sizeValue, Ui.weight());
-        sizeRow.addView(Ui.secondaryToken(this, "字号 ＋", () -> {
+        sizeRow.addView(Ui.secondaryToken(c, "＋", () -> {
             if (styleDraft == null) return;
             styleDraft.setFontSize(Math.min(StyleDraft.MAX_FONT_SIZE, styleDraft.fontSize() + 2));
             refreshStylePreview();
         }, "字号增大"));
-        panel.addView(sizeRow);
+        LinearLayout sizeBox = Ui.column(c);
+        sizeBox.addView(c.label("正文字号"));
+        Ui.gap(sizeBox, 4);
+        sizeBox.addView(sizeRow);
+        panel.addView(sizeBox);
         Ui.gap(panel, 8);
 
         // 静态小样：紧凑 4 行预览，避免大段重排卡顿并把微调项挤出首屏。
         VerticalTextView preview = new VerticalTextView(this);
         preview.setText(STYLE_SAMPLE_TEXT);
         preview.setTextSize(styleDraft.fontSize());
-        preview.setTextColor(Ui.INK);
+        preview.setTextColor(c.color(UiTokens.Role.PRIMARY));
         views.preview = preview;
         views.preview.setMaxLines(4);
         views.preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
         views.preview.setContentDescription("排版小样预览");
-        LinearLayout previewBox = Ui.column(this);
+        LinearLayout previewBox = Ui.column(c);
         Ui.pad(previewBox, 10);
-        previewBox.setBackground(chromeCard(8));
+        previewBox.setBackground(chromeCard(c));
+        previewBox.addView(c.label("效果预览"));
+        Ui.gap(previewBox, 6);
+        preview.setBackground(Ui.borderedCard(c, c.color(UiTokens.Role.SOFT), c.color(UiTokens.Role.DIVIDER), 12));
         previewBox.addView(views.preview, new LinearLayout.LayoutParams(-1, -2));
         panel.addView(previewBox, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(panel, 8);
 
-        views.reflow = Ui.secondaryToken(this, "", () -> {
-            if (styleDraft == null) return;
-            styleDraft.setParagraphReflow(!styleDraft.paragraphReflow());
+        // 点击与拖动都按最终状态更新；刷新小样回填相同值时不再触发重算。
+        views.reflow = new android.widget.Switch(c);
+        views.reflow.setContentDescription("段落重排开关");
+        views.reflow.setBackground(chromeCard(c));
+        views.reflow.setMinHeight(Ui.dp(c, 52));
+        Ui.pad(views.reflow, 12);
+        views.reflow.setTextSize(14);
+        views.reflow.setTextColor(c.color(UiTokens.Role.PRIMARY));
+        views.reflow.setTrackTintList(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{c.color(UiTokens.Role.ACCENT), c.color(UiTokens.Role.SECONDARY)}));
+        views.reflow.setThumbTintList(android.content.res.ColorStateList.valueOf(c.color(UiTokens.Role.ON_ACCENT)));
+        views.reflow.setOnCheckedChangeListener((v, checked) -> {
+            if (styleDraft == null || stylePanelViews != views || styleDraft.paragraphReflow() == checked) return;
+            styleDraft.setParagraphReflow(checked);
             refreshStylePreview();
-        }, "段落重排开关");
+        });
         panel.addView(views.reflow, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(panel, 8);
 
         // 字体/颜色是独立即时入口，不进草稿；面板内只静态展示当前生效字体与范围。
         // v4 I2：把即时生效与草稿语义写进界面，避免用户误以为「取消」会撤销字体/资源操作。
-        panel.addView(Ui.text(this, "字体与颜色为即时生效设置，不进草稿；取消排版不会撤销导入字体或下载资源。", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
-        panel.addView(Ui.text(this, "当前生效字体：" + effectiveFontDescription(), 13, Ui.color(this, UiTokens.Role.SECONDARY)));
-        panel.addView(Ui.text(this, "设置范围：" + ReaderFonts.describeMode(fonts.mode()), 13, Ui.color(this, UiTokens.Role.SECONDARY)));
+        panel.addView(Ui.text(c, "字体与颜色为即时生效设置，不进草稿；取消排版不会撤销导入字体或下载资源。", 12, c.color(UiTokens.Role.SECONDARY)));
+        panel.addView(Ui.text(c, "当前生效字体：" + effectiveFontDescription(), 13, c.color(UiTokens.Role.SECONDARY)));
+        panel.addView(Ui.text(c, "设置范围：" + ReaderFonts.describeMode(fonts.mode()), 13, c.color(UiTokens.Role.SECONDARY)));
         if (fonts.mode() == ReaderFonts.MODE_SYSTEM) {
-            panel.addView(Ui.text(this, "跟随系统时本书字体覆盖不生效", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+            panel.addView(Ui.text(c, "跟随系统时本书字体覆盖不生效", 12, c.color(UiTokens.Role.SECONDARY)));
         }
         Ui.gap(panel, 4);
         // 保留旧自动化钩子「排版项-8」；语义仍是跳独立字体对话框。
-        panel.addView(Ui.secondaryToken(this, "正文字体 ›", () -> {
+        panel.addView(c.link("正文字体", () -> {
             dialogHolder[0].dismiss();
             openFontSettings();
         }, "排版项-8"), new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(panel, 4);
-        panel.addView(Ui.secondaryToken(this, "背景色：" + colorLabel(true), () -> {
+        panel.addView(c.link("背景色：" + colorLabel(true), () -> {
             dialogHolder[0].dismiss();
             openColorPicker(true);
         }, "背景色"), new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(panel, 4);
-        panel.addView(Ui.secondaryToken(this, "字色：" + colorLabel(false), () -> {
+        panel.addView(c.link("字色：" + colorLabel(false), () -> {
             dialogHolder[0].dismiss();
             openColorPicker(false);
         }, "字色"), new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(panel, 8);
 
-        panel.addView(sectionTitle("逐项微调"));
-        views.typography = new ReaderTypographyUi(this, panel, styleDraft, this::refreshStylePreview);
+        panel.addView(sectionTitle(c, "逐项微调"));
+        views.typography = new ReaderTypographyUi(c, panel, styleDraft, this::refreshStylePreview);
         views.options = new Button[9];
         for (int i = 4; i < views.options.length; i++) {
             final int which = i;
-            views.options[i] = Ui.secondaryToken(this, "", () -> {
+            views.options[i] = Ui.secondaryToken(c, "", () -> {
                 if (styleDraft == null) return;
                 switch (which) {
                     case 4: styleDraft.setAlign((styleDraft.align() + 1) % 4); break;
@@ -4412,11 +4460,11 @@ public final class ReaderActivity extends Activity {
             Ui.gap(panel, 2);
         }
 
-        panel.addView(sectionTitle("高级"));
+        panel.addView(sectionTitle(c, "高级"));
         String[] cjkLabels = {"标点挤压", "中西文间距", "严格禁则"};
         for (int i = 0; i < cjkLabels.length; i++) {
             final int option = i;
-            views.cjkButtons[i] = Ui.secondaryToken(this, "", () -> {
+            views.cjkButtons[i] = Ui.secondaryToken(c, "", () -> {
                 if (styleDraft == null || stylePanelViews != views) return;
                 views.cjkOptions[option] = !views.cjkOptions[option];
                 refreshStylePreview();
@@ -4424,24 +4472,33 @@ public final class ReaderActivity extends Activity {
             if (i == 2 && Build.VERSION.SDK_INT < 33) views.cjkButtons[i].setEnabled(false);
             panel.addView(views.cjkButtons[i], new LinearLayout.LayoutParams(-1, -2));
         }
-        panel.addView(Ui.text(this, "仅调整显示，复制、搜索与标注仍按原文定位。严格禁则需 Android 13 及以上；旧系统沿用系统断行。", 12,
-                Ui.color(this, UiTokens.Role.SECONDARY)));
+        panel.addView(Ui.text(c, "仅调整显示，复制、搜索与标注仍按原文定位。严格禁则需 Android 13 及以上；旧系统沿用系统断行。", 12,
+                c.color(UiTokens.Role.SECONDARY)));
 
         ScrollView panelScroll = new ScrollView(this);
         panelScroll.addView(panel);
-        LinearLayout dialogRoot = Ui.column(this);
+        LinearLayout dialogRoot = Ui.column(c);
+        TextView heading = Ui.text(c, "排版设置", 21, c.color(UiTokens.Role.PRIMARY));
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        int edge = Ui.dp(c, 16);
+        heading.setPadding(edge, edge, edge, 0);
+        dialogRoot.addView(heading);
         dialogRoot.addView(panelScroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout actions = Ui.row(this);
+        dialogRoot.addView(Ui.rule(c));
+        LinearLayout actions = Ui.row(c);
         actions.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 12));
-        actions.addView(Ui.secondaryToken(this, "取消", () -> dialogHolder[0].dismiss(), "取消排版"), Ui.weight());
+        actions.addView(Ui.secondaryToken(c, "取消", () -> dialogHolder[0].dismiss(), "取消排版"), Ui.weight());
         Ui.hgap(actions, 8);
-        actions.addView(Ui.primaryToken(this, "应用", () -> applyStyleDraft(dialogHolder[0]), "应用排版"), Ui.weight());
+        actions.addView(Ui.primaryToken(c, "应用", () -> applyStyleDraft(dialogHolder[0]), "应用排版"), Ui.weight());
         dialogRoot.addView(actions, new LinearLayout.LayoutParams(-1, -2));
-        dialogHolder[0] = new AlertDialog.Builder(this).setTitle("排版设置")
+        dialogHolder[0] = new AlertDialog.Builder(this)
                 .setView(dialogRoot)
                 .setOnCancelListener(dialog -> clearStyleDraft())
                 .setOnDismissListener(dialog -> clearStyleDraft())
                 .create();
+        if (dialogHolder[0].getWindow() != null) {
+            dialogHolder[0].getWindow().setBackgroundDrawable(Ui.shape(c.color(UiTokens.Role.BACKGROUND), 20, c));
+        }
         refreshStylePreview();
         dialogHolder[0].show();
     }
@@ -4538,11 +4595,13 @@ public final class ReaderActivity extends Activity {
         if (views.presets != null) {
             for (int i = 0; i < views.presets.length; i++) {
                 int current = ReaderPresets.COMPACT + i;
+                views.presets[i].setSelected(preset == current);
                 views.presets[i].setText((preset == current ? "● " : "○ ") + presetNameFor(current));
             }
         }
         if (views.sizeValue != null) views.sizeValue.setText(String.valueOf(draft.fontSize()));
         if (views.reflow != null) {
+            views.reflow.setChecked(draft.paragraphReflow());
             views.reflow.setText("段落重排：" + (draft.paragraphReflow() ? "开（点击关闭）" : "关（点击开启）"));
         }
         if (views.typography != null) views.typography.refresh();
@@ -4924,7 +4983,7 @@ public final class ReaderActivity extends Activity {
 
     private AlertDialog createReaderOptions(String title, LinearLayout panel) {
         final View returnTo = lastOptionsTrigger; // 面板创建时快照，避免嵌套层覆盖字段
-        int surface = einkMode ? EinkMode.PAPER : Ui.color(this, UiTokens.Role.SURFACE);
+        int surface = einkMode ? EinkMode.PAPER : 0xFFF0F0ED;
         panel.setBackgroundColor(surface);
         panel.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 14));
         ScrollView settingsScroll = new ScrollView(this);
@@ -5098,7 +5157,10 @@ public final class ReaderActivity extends Activity {
     private void updateMiniStatus() {
         if (miniStatus == null) return;
         String time = android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date());
-        miniStatus.setText(globalPageLabel() + "  ·  " + statusPercent + "%  ·  " + time
+        // 沉浸分页时同时显示全书进度和本章页码，读者无需打开进度面板确认当前位置。
+        String chapterPage = horizontalPages && readerPages != null && readerPages.count() > 0
+                ? "  ·  本章 " + (pageIndex + 1) + "/" + readerPages.count() : "";
+        miniStatus.setText(globalPageLabel() + chapterPage + "  ·  " + statusPercent + "%  ·  " + time
                 + (statusEstimate.isEmpty() ? "" : "  ·  " + statusEstimate));
         // The reserved status strip keeps the body still even when the user turns it off.
         boolean enabled = prefs.getBoolean(ReaderBehavior.Option.SMALL_STATUS.key, true);
@@ -5318,16 +5380,20 @@ public final class ReaderActivity extends Activity {
         final String[] tabTitles = { "字体", "布局", "主题", "行为", "自定义样式" };
         final int[] currentTab = { Math.max(0, Math.min(tabIcons.length - 1, initialTab)) };
 
+        TypographyPanel c = new TypographyPanel(this, paperColor, einkMode);
         android.app.Dialog dialog = new android.app.Dialog(this);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(Ui.color(this, UiTokens.Role.BACKGROUND));
+        LinearLayout root = Ui.column(c);
+        var sheet = Ui.shape(c.color(UiTokens.Role.BACKGROUND), 0, c);
+        float radius = Ui.dp(c, 20);
+        sheet.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        root.setBackground(sheet);
         root.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 14));
 
         // 顶部拖拽条
         android.view.View handle = new android.view.View(this);
         android.graphics.drawable.GradientDrawable handleBg = new android.graphics.drawable.GradientDrawable();
-        handleBg.setColor(Ui.color(this, UiTokens.Role.DIVIDER));
+        handleBg.setColor(Ui.color(c, UiTokens.Role.DIVIDER));
         handleBg.setCornerRadius(Ui.dp(this, 3));
         handle.setBackground(handleBg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 4));
@@ -5336,40 +5402,38 @@ public final class ReaderActivity extends Activity {
         root.addView(handle, hlp);
 
         // 顶部标题栏：< 居中标题 详细
-        LinearLayout header = Ui.row(this);
+        LinearLayout header = Ui.row(c);
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView backBtn = Ui.text(this, "‹", 24, Ui.color(this, UiTokens.Role.PRIMARY));
-        backBtn.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 2));
-        backBtn.setOnClickListener(v -> dialog.dismiss());
+        Button backBtn = Ui.linkButton(c, "‹", dialog::dismiss, "返回");
+        backBtn.setTextSize(24);
         header.addView(backBtn);
 
-        TextView titleView = Ui.text(this, tabTitles[currentTab[0]], 17, Ui.color(this, UiTokens.Role.PRIMARY));
-        titleView.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD));
+        TextView titleView = Ui.text(c, tabTitles[currentTab[0]], 19, Ui.color(c, UiTokens.Role.PRIMARY));
+        titleView.setTypeface(Typeface.DEFAULT_BOLD);
         titleView.setGravity(android.view.Gravity.CENTER);
         header.addView(titleView, Ui.weight());
 
-        TextView legacyBtn = Ui.text(this, "高级", 13, Ui.color(this, UiTokens.Role.SECONDARY));
-        legacyBtn.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        legacyBtn.setOnClickListener(v -> {
+        Button legacyBtn = Ui.linkButton(c, "高级", () -> {
             dialog.dismiss();
             openStyleSettings();
-        });
+        }, "高级");
+        legacyBtn.setPadding(0, 0, 0, 0);
         header.addView(legacyBtn);
         root.addView(header);
         Ui.gap(root, 10);
 
         // 图标 Tab 栏
-        LinearLayout tabBar = Ui.row(this);
+        LinearLayout tabBar = Ui.row(c);
         tabBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
         final TextView[] tabViews = new TextView[tabIcons.length];
         android.widget.ScrollView bodyScroll = new android.widget.ScrollView(this);
-        LinearLayout body = Ui.column(this);
+        LinearLayout body = Ui.column(c);
         bodyScroll.addView(body, new LinearLayout.LayoutParams(-1, -2));
 
         final Runnable[] renderRef = new Runnable[1];
         for (int i = 0; i < tabIcons.length; i++) {
             final int idx = i;
-            TextView tv = Ui.text(this, tabIcons[i], 15, Ui.color(this, UiTokens.Role.PRIMARY));
+            TextView tv = Ui.text(c, tabIcons[i], 19, Ui.color(c, UiTokens.Role.PRIMARY));
             tv.setGravity(android.view.Gravity.CENTER);
             tv.setContentDescription(tabTitles[i]);
             tv.setMinHeight(Ui.dp(this, 48));
@@ -5378,6 +5442,9 @@ public final class ReaderActivity extends Activity {
                 currentTab[0] = idx;
                 renderRef[0].run();
             });
+            c.choice(tv, true);
+            tv.setFocusable(true);
+            if (i > 0) Ui.hgap(tabBar, 7);
             tabViews[i] = tv;
             tabBar.addView(tv, Ui.weight());
         }
@@ -5388,10 +5455,7 @@ public final class ReaderActivity extends Activity {
         renderRef[0] = () -> {
             titleView.setText(tabTitles[currentTab[0]]);
             for (int i = 0; i < tabViews.length; i++) {
-                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-                bg.setCornerRadius(Ui.dp(this, 10));
-                bg.setColor(i == currentTab[0] ? Ui.color(this, UiTokens.Role.ACCENT_SOFT) : 0x00000000);
-                tabViews[i].setBackground(bg);
+                tabViews[i].setSelected(i == currentTab[0]);
                 tabViews[i].setTypeface(i == currentTab[0] ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
             }
             body.removeAllViews();
@@ -5415,30 +5479,36 @@ public final class ReaderActivity extends Activity {
         dialog.show();
     }
 
-    private LinearLayout settingsCard() {
-        LinearLayout card = Ui.column(this);
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(Ui.color(this, UiTokens.Role.SURFACE));
-        bg.setCornerRadius(Ui.dp(this, 16));
-        card.setBackground(bg);
+    private LinearLayout settingsCard(android.content.Context c) {
+        LinearLayout card = Ui.groupCard(c);
         card.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
         return card;
     }
 
     /** 参数行：数值居左（与标签同一行），−/+ 圆按钮居右；圆按钮 description 仍是「标签＋减小/增大」。 */
     private LinearLayout stepperRow(String label, String value, Runnable onMinus, Runnable onPlus) {
-        LinearLayout row = Ui.row(this);
+        return stepperRow(this, label, value, onMinus, onPlus);
+    }
+
+    private LinearLayout stepperRow(android.content.Context c, String label, String value, Runnable onMinus, Runnable onPlus) {
+        LinearLayout row = Ui.row(c);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
         row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        row.addView(Ui.text(this, label + " " + value, 15, Ui.color(this, UiTokens.Role.PRIMARY)), Ui.weight());
-        row.addView(circleStepBtn("−", label + "减小", onMinus));
+        SpannableString summary = new SpannableString(label + " " + value);
+        summary.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), label.length() + 1, summary.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView caption = Ui.text(c, "", 15, Ui.color(c, UiTokens.Role.PRIMARY));
+        caption.setText(summary);
+        row.addView(caption, Ui.weight());
+        row.addView(circleStepBtn(c, "−", label + "减小", onMinus));
         Ui.hgap(row, 8);
-        row.addView(circleStepBtn("+", label + "增大", onPlus));
+        row.addView(circleStepBtn(c, "+", label + "增大", onPlus));
         return row;
     }
 
-    private Button circleStepBtn(String label, String description, Runnable onClick) {
-        Button button = Ui.secondaryToken(this, label, onClick == null ? () -> { } : onClick, description);
+    private Button circleStepBtn(android.content.Context c, String label, String description, Runnable onClick) {
+        Button button = Ui.secondaryToken(c, label, onClick == null ? () -> { } : onClick, description);
+        button.setTextSize(19);
         button.setPadding(0, 0, 0, 0);
         button.setGravity(android.view.Gravity.CENTER);
         button.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
@@ -5448,36 +5518,38 @@ public final class ReaderActivity extends Activity {
     }
 
     private void renderUnifiedFontTab(LinearLayout body, android.app.Dialog dialog, Runnable refresh) {
-        body.addView(Ui.text(this, "字号", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        android.content.Context c = body.getContext();
+        body.addView(Ui.text(c, "字号", 12, Ui.color(c, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 6);
-        LinearLayout sizeCard = settingsCard();
-        sizeCard.addView(stepperRow("默认字号", String.valueOf(fontSize),
+        LinearLayout sizeCard = settingsCard(c);
+        sizeCard.addView(stepperRow(c, "默认字号", String.valueOf(fontSize),
                 () -> { changeTextOrTheme(() -> fontSize = Math.max(14, fontSize - 2), false); refresh.run(); },
                 () -> { changeTextOrTheme(() -> fontSize = Math.min(40, fontSize + 2), false); refresh.run(); }));
         body.addView(sizeCard);
         Ui.gap(body, 14);
 
-        body.addView(Ui.text(this, "首选字体", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        body.addView(Ui.text(c, "首选字体", 12, Ui.color(c, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 6);
-        LinearLayout fontCard = settingsCard();
-        fontCard.addView(Ui.groupRow(this, "Aa", "正文字体管理",
+        LinearLayout fontCard = Ui.groupCard(c);
+        fontCard.addView(Ui.groupRow(c, "Aa", "正文字体管理",
                 effectiveFontDescription() + " · " + ReaderFonts.describeMode(fonts.mode()),
                 () -> { dialog.dismiss(); openFontSettings(); }, "打开正文字体管理"));
         body.addView(fontCard);
     }
 
     private void renderUnifiedLayoutTab(LinearLayout body, Runnable refresh) {
+        android.content.Context c = body.getContext();
         int currentPreset = StyleDraft.from(style, paragraphReflowEnabled(), fontSize).detectedPreset();
-        body.addView(Ui.text(this, "排版预设", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        body.addView(Ui.text(c, "排版预设", 12, Ui.color(c, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 6);
-        LinearLayout presetRow = Ui.row(this);
+        LinearLayout presetRow = Ui.row(c);
         for (int i = 0; i < PRESET_NAMES.length; i++) {
             final int presetId = ReaderPresets.COMPACT + i;
             boolean selected = currentPreset == presetId;
             Runnable select = () -> changeQuickLayout(() -> style.applyPreset(presetId), refresh);
             String description = "排版预设-" + PRESET_NAMES[i];
-            Button b = selected ? Ui.primaryToken(this, PRESET_NAMES[i], select, description)
-                    : Ui.secondaryToken(this, PRESET_NAMES[i], select, description);
+            Button b = selected ? Ui.primaryToken(c, PRESET_NAMES[i], select, description)
+                    : Ui.secondaryToken(c, PRESET_NAMES[i], select, description);
             b.setSelected(selected);
             b.setPadding(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
             if (Build.VERSION.SDK_INT >= 30 && selected) b.setStateDescription("当前预设");
@@ -5487,28 +5559,28 @@ public final class ReaderActivity extends Activity {
         body.addView(presetRow);
         Ui.gap(body, 14);
 
-        body.addView(Ui.text(this, "段落与页面", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        body.addView(Ui.text(c, "段落与页面", 12, Ui.color(c, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 6);
-        LinearLayout card = settingsCard();
+        LinearLayout card = settingsCard(c);
         ReaderStyle.Visual line = ReaderStyle.Visual.LINE, paragraph = ReaderStyle.Visual.PARAGRAPH;
         int lineValue = style.value(line, fontSize), paragraphValue = style.value(paragraph, fontSize);
-        card.addView(stepperRow("行间距", fmt2(style.lineSpacingMultiplier()),
+        card.addView(stepperRow(c, "行间距", fmt2(style.lineSpacingMultiplier()),
                 lineValue > line.min ? () -> stepQuickLayout(-1, refresh, line) : null,
                 lineValue < line.max ? () -> stepQuickLayout(1, refresh, line) : null));
-        card.addView(Ui.rule(this));
-        card.addView(stepperRow("段间距", String.format(Locale.ROOT, "%.1f sp", style.paraSpacingSp(fontSize)),
+        card.addView(Ui.rule(c));
+        card.addView(stepperRow(c, "段间距", String.format(Locale.ROOT, "%.1f sp", style.paraSpacingSp(fontSize)),
                 paragraphValue > paragraph.min ? () -> stepQuickLayout(-10, refresh, paragraph) : null,
                 paragraphValue < paragraph.max ? () -> stepQuickLayout(10, refresh, paragraph) : null));
-        card.addView(Ui.rule(this));
+        card.addView(Ui.rule(c));
         ReaderStyle.Visual left = ReaderStyle.Visual.LEFT, right = ReaderStyle.Visual.RIGHT;
         int l = style.value(left, fontSize), r = style.value(right, fontSize);
-        card.addView(stepperRow("页边距", (l == r ? String.valueOf(l) : l + " / " + r) + " dp",
+        card.addView(stepperRow(c, "页边距", (l == r ? String.valueOf(l) : l + " / " + r) + " dp",
                 l > left.min || r > right.min ? () -> stepQuickLayout(-4, refresh, left, right) : null,
                 l < left.max || r < right.max ? () -> stepQuickLayout(4, refresh, left, right) : null));
         if (supportsTextViewParagraphReflow()) {
-            card.addView(Ui.rule(this));
+            card.addView(Ui.rule(c));
             boolean reflowOn = paragraphReflowEnabled();
-            card.addView(Ui.groupRow(this, "¶", "段落智能重排", reflowOn ? "已开启 · 点击关闭" : "已关闭 · 点击开启",
+            card.addView(Ui.groupRow(c, "¶", "段落智能重排", reflowOn ? "已开启 · 点击关闭" : "已关闭 · 点击开启",
                     () -> changeQuickLayout(() -> prefs.edit().putBoolean(PARAGRAPH_REFLOW_KEY, !reflowOn).apply(), refresh),
                     "切换段落智能重排"));
         }
@@ -5554,7 +5626,8 @@ public final class ReaderActivity extends Activity {
     }
 
     private void renderUnifiedThemeTab(LinearLayout body, android.app.Dialog dialog, Runnable refresh) {
-        body.addView(Ui.text(this, "主题颜色", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        android.content.Context c = body.getContext();
+        body.addView(Ui.text(c, "主题颜色", 12, Ui.color(c, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 8);
         final String[] names = { "默认", "素雅", "旧韵", "青草", "樱粉", "天青", "日晖", "暖橘", "深夜" };
         final int[] bgs = { 0xFFFFFFFF, 0xFFE5E5E5, 0xFFF2EAD5, 0xFFD2DCC0, 0xFFEED3D7, 0xFFD4E0F5, 0xFFFCF6E3, 0xFFF8EAC0, 0xFF1A1C1E };
@@ -5562,24 +5635,24 @@ public final class ReaderActivity extends Activity {
         int currentBg = prefs.getInt(KEY_CUSTOM_BG, 0);
 
         for (int rowIdx = 0; rowIdx < 3; rowIdx++) {
-            LinearLayout row = Ui.row(this);
+            LinearLayout row = Ui.row(c);
             for (int col = 0; col < 3; col++) {
                 final int idx = rowIdx * 3 + col;
-                LinearLayout tile = Ui.column(this);
+                LinearLayout tile = Ui.column(c);
                 tile.setGravity(android.view.Gravity.CENTER);
                 tile.setPadding(Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14));
                 android.graphics.drawable.GradientDrawable tbg = new android.graphics.drawable.GradientDrawable();
                 tbg.setColor(bgs[idx]);
                 tbg.setCornerRadius(Ui.dp(this, 12));
                 boolean selected = (currentBg == bgs[idx]);
-                tbg.setStroke(Ui.dp(this, selected ? 2 : 1), selected ? Ui.color(this, UiTokens.Role.PRIMARY) : 0x22000000);
+                tbg.setStroke(Ui.dp(this, selected ? 2 : 1), selected ? Ui.color(c, UiTokens.Role.PRIMARY) : 0x22000000);
                 tile.setBackground(tbg);
 
-                TextView aa = Ui.text(this, "Aa", 18, fgs[idx]);
+                TextView aa = Ui.text(c, "Aa", 18, fgs[idx]);
                 aa.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                 tile.addView(aa);
                 Ui.gap(tile, 4);
-                tile.addView(Ui.text(this, names[idx], 13, fgs[idx]));
+                tile.addView(Ui.text(c, names[idx], 13, fgs[idx]));
                 tile.setOnClickListener(v -> {
                     changeTextOrTheme(() -> prefs.edit().putInt(KEY_CUSTOM_BG, bgs[idx])
                             .putInt(KEY_CUSTOM_INK, fgs[idx]).apply(), true);
@@ -5592,67 +5665,73 @@ public final class ReaderActivity extends Activity {
             Ui.gap(body, 8);
         }
         Ui.gap(body, 6);
-        LinearLayout customCard = settingsCard();
-        customCard.addView(Ui.groupRow(this, "调", "自定义背景与字色",
+        LinearLayout customCard = settingsCard(c);
+        customCard.addView(Ui.groupRow(c, "调", "自定义背景与字色",
                 "背景 " + colorLabel(true) + " · 字色 " + colorLabel(false),
                 () -> { dialog.dismiss(); openColorPicker(true); }, "自定义背景与字色"));
         body.addView(customCard);
     }
 
     private void renderUnifiedBehaviorTab(LinearLayout body, android.app.Dialog dialog, Runnable refresh) {
-        body.addView(Ui.text(this, "阅读与翻页", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        android.content.Context c = body.getContext();
+        body.addView(Ui.text(c, "阅读与翻页", 12, Ui.color(c, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 6);
-        LinearLayout card = settingsCard();
+        LinearLayout card = settingsCard(c);
         boolean keepOn = behavior(ReaderBehavior.Option.KEEP_AWAKE);
-        card.addView(Ui.groupRow(this, "☀", "屏幕常亮", keepOn ? "已开启 · 阅读时不自动息屏" : "已关闭 · 跟随系统息屏",
+        card.addView(Ui.groupRow(c, "☀", "屏幕常亮", keepOn ? "已开启 · 阅读时不自动息屏" : "已关闭 · 跟随系统息屏",
                 () -> {
                     prefs.edit().putBoolean(ReaderBehavior.Option.KEEP_AWAKE.key, !keepOn).apply();
                     applyBehavior();
                     refresh.run();
                 }, "切换屏幕常亮"));
-        card.addView(Ui.rule(this));
-        card.addView(Ui.groupRow(this, "👆", "控制与翻页选项", "点击翻页、音量键翻页、点击区域与动画",
+        card.addView(Ui.rule(c));
+        card.addView(Ui.groupRow(c, "👆", "控制与翻页选项", "点击翻页、音量键翻页、点击区域与动画",
                 () -> { dialog.dismiss(); controlSettings(); }, "打开控制选项"));
-        card.addView(Ui.rule(this));
-        card.addView(Ui.groupRow(this, "⚙", "其它阅读行为", "状态栏、自动翻页与交互偏好",
+        card.addView(Ui.rule(c));
+        card.addView(Ui.groupRow(c, "⚙", "其它阅读行为", "状态栏、自动翻页与交互偏好",
                 () -> { dialog.dismiss(); ReaderBehaviorOptions.show(this, prefs, this::applyBehavior); }, "打开其它阅读行为"));
         body.addView(card);
     }
 
     private void renderUnifiedCustomCssTab(LinearLayout body) {
-        body.addView(Ui.text(this, "自定义内容 CSS", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        android.content.Context c = body.getContext();
+        body.addView(Ui.text(c, "自定义内容 CSS", 12, Ui.color(c, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 6);
-        android.widget.EditText contentCss = new android.widget.EditText(this);
+        android.widget.EditText contentCss = new android.widget.EditText(c);
+        contentCss.setTextColor(Ui.color(c, UiTokens.Role.PRIMARY));
+        contentCss.setHintTextColor(Ui.color(c, UiTokens.Role.SECONDARY));
         contentCss.setMinLines(4);
         contentCss.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         contentCss.setHint("输入书籍内容样式的 CSS...");
         contentCss.setText(prefs.getString("customContentCss", ""));
         contentCss.setTextSize(13);
         android.graphics.drawable.GradientDrawable boxBg = new android.graphics.drawable.GradientDrawable();
-        boxBg.setColor(Ui.color(this, UiTokens.Role.SURFACE));
+        boxBg.setColor(Ui.color(c, UiTokens.Role.SURFACE));
         boxBg.setCornerRadius(Ui.dp(this, 14));
         contentCss.setBackground(boxBg);
         contentCss.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         body.addView(contentCss, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(body, 14);
 
-        body.addView(Ui.text(this, "自定义界面 CSS（预留扩展包槽）", 12, Ui.color(this, UiTokens.Role.SECONDARY)));
+        body.addView(Ui.text(c, "自定义界面 CSS（预留扩展包槽）", 12, Ui.color(c, UiTokens.Role.SECONDARY)));
         Ui.gap(body, 6);
-        android.widget.EditText uiCss = new android.widget.EditText(this);
+        android.widget.EditText uiCss = new android.widget.EditText(c);
+        uiCss.setTextColor(Ui.color(c, UiTokens.Role.PRIMARY));
+        uiCss.setHintTextColor(Ui.color(c, UiTokens.Role.SECONDARY));
         uiCss.setMinLines(4);
         uiCss.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         uiCss.setHint("输入阅读器界面样式的 CSS...");
         uiCss.setText(prefs.getString("customUiCss", ""));
         uiCss.setTextSize(13);
         android.graphics.drawable.GradientDrawable boxBg2 = new android.graphics.drawable.GradientDrawable();
-        boxBg2.setColor(Ui.color(this, UiTokens.Role.SURFACE));
+        boxBg2.setColor(Ui.color(c, UiTokens.Role.SURFACE));
         boxBg2.setCornerRadius(Ui.dp(this, 14));
         uiCss.setBackground(boxBg2);
         uiCss.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         body.addView(uiCss, new LinearLayout.LayoutParams(-1, -2));
         Ui.gap(body, 12);
 
-        body.addView(Ui.primaryToken(this, "保存自定义 CSS", () -> {
+        body.addView(Ui.primaryToken(c, "保存自定义 CSS", () -> {
             prefs.edit()
                     .putString("customContentCss", contentCss.getText().toString())
                     .putString("customUiCss", uiCss.getText().toString())

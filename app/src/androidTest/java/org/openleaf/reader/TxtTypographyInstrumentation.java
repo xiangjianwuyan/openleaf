@@ -50,7 +50,12 @@ public final class TxtTypographyInstrumentation extends Instrumentation {
     private int passed;
     private final StringBuilder report = new StringBuilder("\n");
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private boolean capturePanels;
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        capturePanels = args != null && "true".equals(args.getString("capturePanels"));
+        start();
+    }
 
     @Override public void onStart() {
         Throwable failure = null;
@@ -60,6 +65,7 @@ public final class TxtTypographyInstrumentation extends Instrumentation {
             check(Build.VERSION.SDK_INT >= 29, "API 29+ required for dialog discovery");
             ReaderDeviceTestSupport.foreground(this);
             provision(target);
+            if (capturePanels) verifyPanels();
             verifyMenuSeparation();
             quickLayout();
             advancedIndent();
@@ -117,6 +123,15 @@ public final class TxtTypographyInstrumentation extends Instrumentation {
         for (int preset = 1; preset < 4; preset++) {
             cycleThemeFromMenu();
             assertTheme(preset);
+            if (capturePanels && preset == 2) {
+                openTypographyFromMore();
+                capture("font-dark", "打开正文字体管理");
+                click("高级");
+                click("预设-小说");
+                capture("style-dark", "取消排版");
+                click("取消排版");
+                await("dark reader focus", () -> main(reader::hasWindowFocus));
+            }
         }
         // Close the real Activity, then re-open the same book through its normal launch intent.
         main(() -> { reader.finish(); return null; });
@@ -260,6 +275,52 @@ public final class TxtTypographyInstrumentation extends Instrumentation {
         clickCurrentMenuRow("完整排版设置");
     }
 
+    /** 可选的同条件面板取证：只导出隔离应用弹窗，不截取桌面、通知或其他窗口。 */
+    private void capture(String name, String selector) throws Exception {
+        waitForIdleSync();
+        await(name, () -> main(() -> panelRoot(selector) != null));
+        android.graphics.Bitmap image = main(() -> {
+            View root = panelRoot(selector);
+            // 导出静态终态，避免滑块的过渡帧与已更新的状态文字不一致。
+            root.jumpDrawablesToCurrentState();
+            var bitmap = android.graphics.Bitmap.createBitmap(root.getWidth(), root.getHeight(),
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            root.draw(new android.graphics.Canvas(bitmap));
+            return bitmap;
+        });
+        File file = new File(getTargetContext().getCacheDir(), "qa-panel-" + name + ".png");
+        try (var stream = new java.io.FileOutputStream(file)) {
+            check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream), name);
+        } finally { image.recycle(); }
+    }
+
+    private View panelRoot(String selector) {
+        for (View root : WindowInspector.getGlobalWindowViews()) {
+            if (root.hasWindowFocus() && root.isLaidOut() && !root.isLayoutRequested()
+                    && find(root, false, new String[]{selector}) != null) return root;
+        }
+        return null;
+    }
+
+    /** 先调字号和重排再取消，确认草稿没有写回，也没有滚动正文。 */
+    private void verifyPanels() throws Exception {
+        int y = main(() -> ((View) field("scroll")).getScrollY());
+        int size = prefs.getInt("fontSize", -1);
+        openTypographyFromMore();
+        capture("font", "打开正文字体管理");
+        click("高级");
+        click("预设-小说");
+        click("字号增大");
+        click("段落重排开关");
+        capture("style", "取消排版");
+        check(main(() -> ((StyleDraft) field("styleDraft")).paragraphReflow()), "draft switch");
+        click("取消排版");
+        await("reader focus", () -> main(reader::hasWindowFocus));
+        check(prefs.getInt("fontSize", -1) == size && !prefs.getBoolean("paragraph_reflow", false)
+                && main(() -> ((View) field("scroll")).getScrollY()) == y, "cancel keeps settings and position");
+        pass("font and style panels; cancel preserves font size, reflow and scroll position");
+    }
+
     private void quickLayout() throws Exception {
         openTypographyFromMore();
         click("布局", "⊞");
@@ -353,6 +414,14 @@ public final class TxtTypographyInstrumentation extends Instrumentation {
             for (View root : WindowInspector.getGlobalWindowViews()) {
                 if (!root.hasWindowFocus()) continue;
                 View view = find(root, prefix, labels);
+                // 原生 Switch 没有额外的点击监听时，performClick 可返回 false，但已切换状态。
+                // 校验实际变化，避免等待循环反复切换同一开关。
+                if (view instanceof android.widget.CompoundButton toggle) {
+                    boolean beforeClick = toggle.isChecked();
+                    toggle.performClick();
+                    check(toggle.isChecked() != beforeClick, "toggle " + labels[0]);
+                    return true;
+                }
                 if (view != null) return view.performClick();
             }
             return false;

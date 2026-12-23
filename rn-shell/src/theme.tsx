@@ -79,6 +79,57 @@ export const THEME_LABELS: Record<ThemeName, string> = {
 /** 设计包字体：标题衬线（宋体气质），正文无衬线。Android 上 serif 映射 Noto Serif CJK。 */
 export const FONTS = {serif: 'serif', sans: undefined as string | undefined};
 
+/**
+ * 全局几何与排版令牌：归并各页面已有数值，供探索页与 App/Chrome 共用同一套节奏。
+ * 取值来自 Hentai-Park ParkKit 的间距分级（4/8/12/16/24）与本项目既有界面数值，
+ * 新增的 micro/badge/sectionTitle 是探索页已用值，不引入新的视觉尺寸。
+ */
+export const SPACE = {
+  xxs: 2,
+  xs: 4,
+  sm: 6,
+  md: 8,
+  lg: 10,
+  xl: 12,
+  '2xl': 14,
+  '3xl': 16,
+  '4xl': 18,
+  '5xl': 20,
+  '6xl': 22,
+  '7xl': 24,
+  '8xl': 28,
+  '9xl': 32,
+  '10xl': 40,
+} as const;
+
+export const TYPE = {
+  micro: 10,
+  caption: 11,
+  footnote: 12,
+  bodySmall: 13,
+  body: 14,
+  label: 15,
+  titleMedium: 16,
+  titleSmall: 17,
+  title: 18,
+  displaySmall: 22,
+  sectionTitle: 23,
+  display: 26,
+  pageTitle: 30,
+} as const;
+
+export const RADIUS = {
+  micro: 5,
+  small: 6,
+  badge: 8,
+  control: 10,
+  card: 12,
+  large: 14,
+  panel: 16,
+  sheet: 22,
+  pill: 999,
+} as const;
+
 /** 素笺 .book-shadow / .book-shadow-sm 的 RN 近似（Android 用 elevation）。 */
 export const SHADOW = {
   book: {shadowColor: '#1E201D', shadowOpacity: 0.14, shadowRadius: 12, shadowOffset: {width: 0, height: 6}, elevation: 5},

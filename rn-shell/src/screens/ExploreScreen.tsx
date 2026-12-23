@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Alert, AppState, Image, Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, View} from 'react-native';
+import {Alert, AppState, Image, Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
 import OpenLeafNativeModule, {
   type ExploreComic,
   type ExplorePart,
@@ -17,6 +17,7 @@ import {
   buildSearchSummary,
   createExploreSearch,
   gridColumnsForChannel,
+  gridTileWidth,
   parseDirectUrl,
   sourceBadgeTone,
   sourceMonogram,
@@ -25,14 +26,16 @@ import {
   type SearchSection,
 } from '../exploreLogic';
 import {openNativeScreen} from '../native';
-import {FONTS, SHADOW, safeNativeCall, safeNativeCallAsync, useSettings} from '../theme';
+import {FONTS, RADIUS, safeNativeCall, safeNativeCallAsync, SPACE, TYPE, useSettings} from '../theme';
 
 /**
  * 探索页（借鉴 Hentai-Park 发现页暖纸编辑风与多源书架架构）：
- * 顶部衬线标题栏 + 双筛选胶囊（来源范围 / 媒体类型）+ 胶囊聚合搜索框（支持粘贴链接直达网页阅读）
- * → 横向方圆频道磁贴（「全部频道」）→ 频道域头（切换源 / 网格列表切换 / 管理）
+ * 顶部衬线标题栏 → 吸顶区（横向频道标签 + 胶囊聚合搜索框，支持粘贴链接直达网页阅读）
+ * → 最近阅读 → 频道域头（域名 + 来源范围 + 网格列表切换 + 进入域）
  * → 来源书架头（站点首字母徽章 + 眼睛显隐暂停自动加载 + 进入/搜索）→ 分类标签 → 3 列封面书架 / 详情列表 + {{page}} 分页。
  * 所有内容严格来自用户导入的外置源（Legado / Venera / OpenLeaf 媒体 JSON 源包 / OPDS）；不内置任何硬编码演示数据。
+ *
+ * 尺寸与圆角统一取自 theme.tsx 的 SPACE / TYPE / RADIUS，与 App.tsx、Chrome.tsx 共用同一套设计令牌。
  */
 type Channel = ExploreChannelId;
 type SourceKey = keyof Overview['sources'];
@@ -298,17 +301,34 @@ export default function ExploreScreen(): React.JSX.Element {
     });
   };
 
+  // 无来源时不能显示「全部」：域头下方就是「尚未导入来源」空态，写「全部」自相矛盾。
+  // sources 为 null 表示仍在加载，保持「全部」避免加载完成后文案闪动。
   const scopeLabel = meta.id === 'WEB'
     ? '网页直达'
-    : source?.name ?? (sources && sources.length > 1 ? `全部 ${sources.length} 源` : '全部');
+    : source?.name
+      ?? (sources && sources.length > 1
+        ? `全部 ${sources.length} 源`
+        : sources && sources.length === 1
+          ? '全部'
+          : sources
+            ? '未配置'
+            : '全部');
 
   const coverAspect = aspectForChannel(channel);
   const gridCols = gridColumnsForChannel(channel);
 
   return (
     <View style={[styles.root, {backgroundColor: p.paper}]}>
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {/* 1. 顶部暖纸编辑风标题栏（对标 Hentai-Park PageHeader：左侧衬线大标题 + 右侧轻量工具按钮） */}
+      {/* stickyHeaderIndices 的下标只对直接子节点生效；吸顶块固定为第 3 个子节点
+          （topBar → 频道总览标题行 → 吸顶块），其后才是可能为 null 的条件节点，
+          避免条件渲染改变吸顶位置。 */}
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        stickyHeaderIndices={[2]}
+      >
+        {/* 1. 轻量标题栏：延续项目衬线标题与语义色，右侧操作使用圆形工具按钮。 */}
         <View style={styles.topBar}>
           <Text accessibilityRole="header" style={[styles.brandTitle, {color: p.ink, fontFamily: FONTS.serif}]}>
             探索
@@ -319,10 +339,9 @@ export default function ExploreScreen(): React.JSX.Element {
                 accessibilityRole="button"
                 accessibilityLabel="管理来源"
                 onPress={manageAction}
-                style={({pressed}) => [styles.topToolBtn, pressed ? styles.pressed : null]}
+                style={({pressed}) => [styles.topToolBtn, {backgroundColor: p.paper2}, pressed ? styles.pressed : null]}
               >
-                <Icon name="SlidersHorizontal" size={16} color={p.ink2} />
-                <Text style={[styles.topToolText, {color: p.ink2}]}>源管理</Text>
+                <Icon name="SlidersHorizontal" size={17} color={p.ink2} />
               </Pressable>
             ) : null}
             <Pressable
@@ -334,79 +353,85 @@ export default function ExploreScreen(): React.JSX.Element {
                 else void loadSources();
                 flash('正在刷新');
               }}
-              style={({pressed}) => [styles.topToolBtn, pressed ? styles.pressed : null]}
+              style={({pressed}) => [styles.topToolBtn, {backgroundColor: p.paper2}, pressed ? styles.pressed : null]}
             >
-              <Icon name="RefreshCw" size={16} color={p.ink2} />
-              <Text style={[styles.topToolText, {color: p.ink2}]}>刷新</Text>
+              <Icon name="RefreshCw" size={17} color={p.ink2} />
             </Pressable>
           </View>
         </View>
 
-        {/* 2. 双筛选胶囊下拉（对标 Hentai-Park「内容范围 / 媒体类型」并排下拉卡） */}
-        <View style={styles.filterRow}>
+        {/* 2. 频道总览标题行：回顶可见，不吸顶。
+             方案 C：标题与「查看全部」是回顶导航，滚动中不带新信息；钉住它们等于用 47dp 换零动作。 */}
+        <View style={styles.sectionHeadRow}>
+          <Text style={[styles.sectionHeading, {color: p.ink, fontFamily: FONTS.serif}]}>全部频道</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="选择来源范围"
-            onPress={() => {
-              if (meta.id === 'WEB') {
-                setChannelPickerOpen(true);
-              } else if (hasSources) {
-                setSourcePickerOpen(true);
-              } else {
-                manageAction();
-              }
-            }}
-            style={({pressed}) => [
-              styles.filterCard,
-              {backgroundColor: p.card, borderColor: p.line},
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text style={[styles.filterLabel, {color: p.muted}]}>来源范围</Text>
-            <Text style={[styles.filterValue, {color: p.ink}]} numberOfLines={1}>
-              {scopeLabel}
-            </Text>
-            <Icon name="ChevronDown" size={15} color={p.ink2} />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="选择媒体类型"
             onPress={() => setChannelPickerOpen(true)}
-            style={({pressed}) => [
-              styles.filterCard,
-              {backgroundColor: p.card, borderColor: p.line},
-              pressed ? styles.pressed : null,
-            ]}
+            style={({pressed}) => [styles.sectionLinkBtn, pressed ? styles.pressed : null]}
           >
-            <Text style={[styles.filterLabel, {color: p.muted}]}>媒体类型</Text>
-            <Text style={[styles.filterValue, {color: p.ink}]} numberOfLines={1}>
-              {meta.label}
-            </Text>
-            <Icon name="ChevronDown" size={15} color={p.ink2} />
+            <Text style={[styles.sectionLinkText, {color: p.seal}]}>查看全部</Text>
+            <Icon name="ChevronRight" size={15} color={p.seal} />
           </Pressable>
         </View>
 
-        {/* 3. 通栏胶囊搜索框 + 聚合搜索范围摘要（对标 Hentai-Park ParkSearchField） */}
-        <View style={styles.searchSection}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="打开聚合搜索"
-            onPress={() => setSearchOpen(true)}
-            style={({pressed}) => [
-              styles.searchPill,
-              {backgroundColor: p.card, borderColor: p.line},
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Icon name="Search" size={17} color={p.muted} />
-            <Text style={[styles.searchPlaceholder, {color: p.muted}]} numberOfLines={1}>
-              搜索作品、作者，或粘贴网页链接
-            </Text>
-          </Pressable>
-          <Text style={[styles.searchScopeHint, {color: p.muted}]} numberOfLines={1}>
-            {buildSearchSummary(scopeLabel, meta.label)}
-          </Text>
+        {/* 3. 吸顶区：频道标签 + 聚合搜索入口（对标 XY-Music pinned 搜索头 / VeneraX 顶部分区标签）。
+             滚动时保持在视口顶部，切换频道与发起搜索不必回到页首。
+             方案 A：留白收紧到只隔开标签与搜索胶囊，吸顶块≈137dp（有来源）/112dp（无来源）。 */}
+        <View style={[styles.stickyHead, {backgroundColor: p.paper}]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tileStrip}>
+            {CHANNELS.map(c => {
+              const on = c.id === channel;
+              const n = countOf(c);
+              return (
+                <Pressable
+                  key={c.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{selected: on}}
+                  onPress={() => {
+                    setChannel(c.id);
+                    setSourceId('');
+                  }}
+                  style={({pressed}) => [
+                    styles.channelTile,
+                    {borderBottomColor: on ? p.cloth : 'transparent'},
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Icon name={c.icon} size={18} color={on ? p.cloth : p.ink2} />
+                  <Text style={[styles.tileLabel, {color: on ? p.ink : p.ink2, fontWeight: on ? '600' : '500'}]}>
+                    {c.label}
+                  </Text>
+                  {n !== null && n > 0 ? (
+                    <Text style={[styles.tileCount, {color: on ? p.cloth : p.muted}]}>{n}</Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <View style={styles.searchSection}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="打开聚合搜索"
+              onPress={() => setSearchOpen(true)}
+              style={({pressed}) => [
+                styles.searchPill,
+                {backgroundColor: p.card, borderColor: p.line},
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Icon name="Search" size={17} color={p.muted} />
+              <Text style={[styles.searchPlaceholder, {color: p.muted}]} numberOfLines={1}>
+                搜索作品、作者，或粘贴网页链接
+              </Text>
+            </Pressable>
+            {/* 无来源时不显示"全部"，避免与下方空态自相矛盾（基线实测缺陷）。 */}
+            {hasSources || meta.id === 'WEB' ? (
+              <Text style={[styles.searchScopeHint, {color: p.muted}]} numberOfLines={1}>
+                {buildSearchSummary(scopeLabel, meta.label)}
+              </Text>
+            ) : null}
+          </View>
         </View>
 
         {recentBooks.length ? (
@@ -443,84 +468,49 @@ export default function ExploreScreen(): React.JSX.Element {
           </View>
         ) : null}
 
-        {/* 4. 「全部频道」横向方圆磁贴行（对标 Hentai-Park「全部站点」+ 查看全部 >） */}
-        <View style={styles.sectionHeadRow}>
-          <Text style={[styles.sectionHeading, {color: p.ink, fontFamily: FONTS.serif}]}>全部频道</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setChannelPickerOpen(true)}
-            style={({pressed}) => [styles.sectionLinkBtn, pressed ? styles.pressed : null]}
-          >
-            <Text style={[styles.sectionLinkText, {color: p.seal}]}>查看全部</Text>
-            <Icon name="ChevronRight" size={15} color={p.seal} />
-          </Pressable>
-        </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tileStrip}>
-          {CHANNELS.map(c => {
-            const on = c.id === channel;
-            const n = countOf(c);
-            return (
-              <Pressable
-                key={c.id}
-                accessibilityRole="tab"
-                accessibilityState={{selected: on}}
-                onPress={() => {
-                  setChannel(c.id);
-                  setSourceId('');
-                }}
-                style={({pressed}) => [
-                  styles.channelTile,
-                  SHADOW.card,
-                  on
-                    ? {backgroundColor: p.card, borderColor: p.seal}
-                    : {backgroundColor: p.card, borderColor: p.line},
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <View style={[styles.tileIconWrap, on ? {backgroundColor: p.warmSoft} : null]}>
-                  <Icon name={c.icon} size={20} color={on ? p.seal : p.ink2} />
-                </View>
-                <Text style={[styles.tileLabel, {color: on ? p.ink : p.ink2, fontWeight: on ? '600' : '500'}]}>
-                  {c.label}
-                </Text>
-                {n !== null && n > 0 ? (
-                  <Text style={[styles.tileCount, {color: on ? p.seal : p.muted}]}>{n}</Text>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
         {countsError ? (
           <View style={styles.padded}>
             <Notice tone="warn">来源数量读取失败，点击右上角「源管理」仍可查看。</Notice>
           </View>
         ) : null}
 
-        {/* 5. 当前频道域内容区（对标 Hentai-Park 域头 + 分隔线 + 来源书架） */}
+        {/* 5. 当前频道域内容区：域头并入来源范围（对标 Hentai-Park 域头 + 分隔线 + 来源书架） */}
         <View style={styles.domainHeadRow}>
           <Text style={[styles.domainTitle, {color: p.ink, fontFamily: FONTS.serif}]}>{meta.label}</Text>
           <View style={styles.domainActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="选择来源范围"
+              onPress={() => {
+                if (meta.id === 'WEB') {
+                  setChannelPickerOpen(true);
+                } else if (hasSources) {
+                  setSourcePickerOpen(true);
+                } else {
+                  manageAction();
+                }
+              }}
+              style={({pressed}) => [
+                styles.scopeChip,
+                {backgroundColor: p.card, borderColor: p.line},
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text style={[styles.scopeChipLabel, {color: p.muted}]}>来源</Text>
+              <Text style={[styles.scopeChipValue, {color: p.ink}]} numberOfLines={1}>
+                {scopeLabel}
+              </Text>
+              <Icon name="ChevronDown" size={15} color={p.ink2} />
+            </Pressable>
             {hasSources ? (
-              <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="切换展示来源"
-                  onPress={() => setSourcePickerOpen(true)}
-                  style={({pressed}) => [styles.domainIconBtn, pressed ? styles.pressed : null]}
-                >
-                  <Icon name="SlidersHorizontal" size={17} color={p.ink2} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={layoutMode === 'grid' ? '切换为列表视图' : '切换为网格视图'}
-                  onPress={() => setLayoutMode(m => (m === 'grid' ? 'list' : 'grid'))}
-                  style={({pressed}) => [styles.domainIconBtn, pressed ? styles.pressed : null]}
-                >
-                  <Icon name={layoutMode === 'grid' ? 'List' : 'LayoutGrid'} size={17} color={p.ink2} />
-                </Pressable>
-              </>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={layoutMode === 'grid' ? '切换为列表视图' : '切换为网格视图'}
+                onPress={() => setLayoutMode(m => (m === 'grid' ? 'list' : 'grid'))}
+                style={({pressed}) => [styles.domainIconBtn, {backgroundColor: p.paper2}, pressed ? styles.pressed : null]}
+              >
+                <Icon name={layoutMode === 'grid' ? 'List' : 'LayoutGrid'} size={17} color={p.ink2} />
+              </Pressable>
             ) : null}
             {meta.id !== 'WEB' ? (
               <Pressable
@@ -628,7 +618,7 @@ export default function ExploreScreen(): React.JSX.Element {
                   accessibilityRole="button"
                   accessibilityLabel={sourceHidden ? '显示该来源预览并自动加载' : '隐藏该来源预览并停止自动加载'}
                   onPress={() => toggleSourceVisibility(source.id, source.name)}
-                  style={({pressed}) => [styles.domainIconBtn, pressed ? styles.pressed : null]}
+                  style={({pressed}) => [styles.domainIconBtn, {backgroundColor: p.paper2}, pressed ? styles.pressed : null]}
                 >
                   <Icon name={sourceHidden ? 'EyeOff' : 'Eye'} size={18} color={sourceHidden ? p.muted : p.ink2} />
                 </Pressable>
@@ -1012,16 +1002,20 @@ function CoverGridCard({
   onPress: (item: Item) => void;
 }): React.JSX.Element {
   const {palette: p} = useSettings();
-  const widthPct = columns === 2 ? '48.2%' : '31.4%';
+  const {width: screenWidth} = useWindowDimensions();
+  // 优先按屏宽反算列宽；取不到有效屏宽时回退到原百分比，保证不出现 0 宽度卡片。
+  const tileWidth = gridTileWidth(screenWidth, columns);
+  const widthStyle = tileWidth > 0 ? {width: tileWidth} : {width: columns === 2 ? '48.2%' : '31.4%' as const};
   const metaText = [...new Set([item.sourceName, item.author || item.subtitle, item.partTitle].filter(Boolean))].join(' · ');
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${item.title}，${item.sourceName}`}
       onPress={() => onPress(item)}
-      style={({pressed}) => [styles.gridCard, {width: widthPct}, pressed ? styles.pressed : null]}
+      style={({pressed}) => [styles.gridCard, widthStyle, pressed ? styles.pressed : null]}
     >
       <Cover item={item} aspectRatio={aspectRatio} fallbackIcon={fallbackIcon} />
+      {/* 标题固定两行高度，1 行标题也占两行，避免同排卡片底部错位。 */}
       <Text style={[styles.gridTitle, {color: p.ink, fontFamily: FONTS.serif}]} numberOfLines={2}>
         {item.title}
       </Text>
@@ -1721,243 +1715,245 @@ function WorkDetail({sourceId, engine, item, fallbackIcon, close}: {
 
 const styles = StyleSheet.create({
   root: {flex: 1},
-  scroll: {paddingBottom: 96},
+  // 104 是一次性底部留白，SPACE 分级里没有对应值；保留字面量，避免为了令牌化而改变视觉。
+  scroll: {paddingBottom: 104},
   flex: {flex: 1},
-  padded: {paddingHorizontal: 16, marginBottom: 8},
+  padded: {paddingHorizontal: SPACE['3xl'], marginBottom: SPACE.md},
   pressed: {opacity: 0.78},
   disabled: {opacity: 0.45},
-  rowBetween: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8},
+  rowBetween: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.md},
 
   /* 1. 顶部编辑风标题栏 */
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 12,
+    paddingHorizontal: SPACE['5xl'],
+    paddingTop: SPACE['4xl'],
+    paddingBottom: SPACE['2xl'],
   },
-  brandTitle: {fontSize: 28, fontWeight: '600', letterSpacing: 0.2},
-  topActions: {flexDirection: 'row', alignItems: 'center', gap: 14},
-  topToolBtn: {flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 6, paddingHorizontal: 4},
-  topToolText: {fontSize: 13, fontWeight: '500'},
+  brandTitle: {fontSize: TYPE.pageTitle, fontWeight: '600', letterSpacing: 0.2},
+  topActions: {flexDirection: 'row', alignItems: 'center', gap: SPACE.lg},
+  topToolBtn: {width: 40, height: 40, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center'},
 
-  /* 2. 双筛选胶囊下拉 */
-  filterRow: {flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginBottom: 12},
-  filterCard: {
-    flex: 1,
+  /* 2. 吸顶区：频道标签 + 胶囊搜索框（需自带底色，否则滚动内容会从下方透出） */
+  // 吸顶块自身不再留底：searchSection 已用 padding 收底，两层叠起来是 26dp。
+  stickyHead: {paddingBottom: 0},
+  scopeChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    height: 44,
-    paddingHorizontal: 14,
-    borderRadius: 14,
+    gap: SPACE.sm,
+    maxWidth: 168,
+    height: 36,
+    paddingHorizontal: SPACE.lg,
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
   },
-  filterLabel: {fontSize: 13, fontWeight: '400'},
-  filterValue: {flex: 1, fontSize: 14, fontWeight: '600'},
+  scopeChipLabel: {fontSize: TYPE.footnote},
+  scopeChipValue: {flexShrink: 1, fontSize: TYPE.bodySmall, fontWeight: '600'},
 
   /* 3. 通栏胶囊搜索框 */
-  searchSection: {paddingHorizontal: 16, marginBottom: 20},
+  // 吸顶块必须用 padding 而非 margin 收底：margin 底部不属吸顶块背景，滚动内容会从那里透出。
+  // 22 → 8（方案 A）：滚动时这段纯留白不对应任何动作。
+  searchSection: {paddingHorizontal: SPACE['5xl'], paddingBottom: SPACE.md},
   searchPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    height: 46,
-    paddingHorizontal: 16,
-    borderRadius: 999,
+    gap: SPACE.lg,
+    height: 50,
+    paddingHorizontal: SPACE['4xl'],
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
   },
-  searchPlaceholder: {flex: 1, fontSize: 14},
-  searchScopeHint: {fontSize: 12, marginTop: 7, paddingHorizontal: 4},
-  recentSection: {marginBottom: 4},
-  recentStrip: {flexDirection: 'row', gap: 14, paddingHorizontal: 16, paddingBottom: 18},
-  recentBook: {width: 80, gap: 5},
-  recentBookTitle: {fontSize: 12, lineHeight: 16, fontWeight: '500'},
-  recentBookProgress: {fontSize: 11, fontVariant: ['tabular-nums']},
+  searchPlaceholder: {flex: 1, fontSize: TYPE.body},
+  searchScopeHint: {fontSize: TYPE.footnote, marginTop: 7, paddingHorizontal: SPACE.xs},
+  recentSection: {marginBottom: SPACE.xs},
+  recentStrip: {flexDirection: 'row', gap: SPACE['2xl'], paddingHorizontal: SPACE['5xl'], paddingBottom: SPACE['5xl']},
+  recentBook: {width: 88, gap: SPACE.sm},
+  recentBookTitle: {fontSize: TYPE.footnote, lineHeight: 16, fontWeight: '500'},
+  recentBookProgress: {fontSize: TYPE.caption, fontVariant: ['tabular-nums']},
 
-  /* 4. 「全部频道」横向方圆磁贴 */
+  /* 4. 频道横向标签导航 */
+  // 频道总览标题行：已移出吸顶块（方案 C），marginBottom 12 只是它和吸顶块之间的视觉间距，
+  // 不再影响吸顶高度 —— 方案 A 原定的 12→0 在叠加后不适用，保留。
   sectionHeadRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    marginBottom: 12,
+    paddingHorizontal: SPACE['5xl'],
+    marginBottom: SPACE.xl,
   },
-  sectionHeading: {fontSize: 22, fontWeight: '600'},
-  sectionLinkBtn: {flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4},
-  sectionLinkText: {fontSize: 14, fontWeight: '500'},
-  tileStrip: {flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingBottom: 18},
+  sectionHeading: {fontSize: TYPE.sectionTitle, fontWeight: '600'},
+  sectionLinkBtn: {flexDirection: 'row', alignItems: 'center', gap: SPACE.xxs, paddingVertical: SPACE.xs},
+  sectionLinkText: {fontSize: TYPE.body, fontWeight: '500'},
+  // 标签行与搜索胶囊本就连读：18 → 6（方案 A），只保留一眼呼吸。
+  tileStrip: {flexDirection: 'row', gap: SPACE.xl, paddingHorizontal: SPACE['5xl'], paddingBottom: SPACE.sm},
   channelTile: {
-    width: 72,
-    height: 82,
-    borderRadius: 16,
-    borderWidth: 1,
+    minWidth: 58,
+    height: 48,
+    borderBottomWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 4,
+    flexDirection: 'row',
+    gap: SPACE.sm,
+    paddingHorizontal: SPACE.xs,
   },
-  tileIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tileLabel: {fontSize: 13},
-  tileCount: {position: 'absolute', top: 6, right: 8, fontSize: 10, fontWeight: '600', fontVariant: ['tabular-nums']},
+  tileLabel: {fontSize: TYPE.footnote},
+  tileCount: {fontSize: TYPE.micro, fontWeight: '600', fontVariant: ['tabular-nums']},
 
   /* 5. 当前频道域头 & 来源书架头 */
   domainHeadRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 4,
-    paddingBottom: 10,
+    paddingHorizontal: SPACE['5xl'],
+    paddingTop: SPACE.xs,
+    paddingBottom: SPACE.xl,
   },
-  domainTitle: {fontSize: 21, fontWeight: '600'},
-  domainActions: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  domainIconBtn: {width: 36, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
-  hairline: {height: StyleSheet.hairlineWidth, marginHorizontal: 16, marginBottom: 10},
+  domainTitle: {fontSize: TYPE.sectionTitle, fontWeight: '600'},
+  domainActions: {flexDirection: 'row', alignItems: 'center', gap: SPACE.md},
+  domainIconBtn: {width: 40, height: 40, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center'},
+  hairline: {height: StyleSheet.hairlineWidth, marginHorizontal: SPACE['3xl'], marginBottom: SPACE.lg},
 
-  srcStrip: {flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 10},
+  srcStrip: {flexDirection: 'row', gap: SPACE.md, paddingHorizontal: SPACE['5xl'], paddingBottom: SPACE.xl},
   srcPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
+    gap: SPACE.sm,
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.sm,
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
     maxWidth: 160,
   },
-  srcPillText: {fontSize: 13},
-  miniMark: {width: 18, height: 18, borderRadius: 5, alignItems: 'center', justifyContent: 'center'},
+  srcPillText: {fontSize: TYPE.bodySmall},
+  miniMark: {width: 18, height: 18, borderRadius: RADIUS.micro, alignItems: 'center', justifyContent: 'center'},
   miniMarkText: {fontSize: 9, fontWeight: '600'},
 
   shelfHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    marginBottom: 6,
+    gap: SPACE.lg,
+    paddingHorizontal: SPACE['5xl'],
+    paddingVertical: SPACE.md,
+    marginBottom: SPACE.sm,
   },
-  siteMark: {width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center'},
-  siteMarkText: {fontSize: 11, fontWeight: '600', letterSpacing: 0.3},
-  shelfSourceName: {fontSize: 15, fontWeight: '600'},
-  shelfEngine: {fontSize: 11, marginTop: 1},
-  enterBtn: {paddingHorizontal: 8, paddingVertical: 6},
-  enterBtnText: {fontSize: 14, fontWeight: '500'},
+  siteMark: {width: 28, height: 28, borderRadius: RADIUS.badge, alignItems: 'center', justifyContent: 'center'},
+  siteMarkText: {fontSize: TYPE.caption, fontWeight: '600', letterSpacing: 0.3},
+  shelfSourceName: {fontSize: TYPE.label, fontWeight: '600'},
+  shelfEngine: {fontSize: TYPE.caption, marginTop: 1},
+  enterBtn: {paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm},
+  enterBtnText: {fontSize: TYPE.body, fontWeight: '500'},
 
   collapsedCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 16,
-    marginBottom: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
+    gap: SPACE.md,
+    marginHorizontal: SPACE['3xl'],
+    marginBottom: SPACE['2xl'],
+    paddingHorizontal: SPACE['2xl'],
+    paddingVertical: SPACE.xl,
+    borderRadius: RADIUS.large,
     borderWidth: 1,
   },
-  collapsedText: {flex: 1, fontSize: 13},
+  collapsedText: {flex: 1, fontSize: TYPE.bodySmall},
 
-  partTabs: {flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12},
-  partChip: {paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1},
-  partChipText: {fontSize: 13},
+  partTabs: {flexDirection: 'row', gap: SPACE.md, paddingHorizontal: SPACE['5xl'], paddingBottom: SPACE['2xl']},
+  // 15 是分组标签的水平留白，不属字号体系；用 TYPE.label 虽等值但类别错位，保留字面量。
+  partChip: {paddingHorizontal: 15, paddingVertical: SPACE.md, borderRadius: RADIUS.pill, borderWidth: 1},
+  partChipText: {fontSize: TYPE.bodySmall},
 
   /* 6. 3 列封面网格 + 详情列表 */
-  feedWrap: {paddingHorizontal: 16},
+  feedWrap: {paddingHorizontal: SPACE['5xl']},
   coverGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    rowGap: 16,
-    paddingTop: 2,
+    rowGap: SPACE['5xl'],
+    paddingTop: SPACE.xxs,
   },
-  gridCard: {gap: 5},
-  gridTitle: {fontSize: 13, lineHeight: 18, fontWeight: '500', marginTop: 2},
-  gridMeta: {fontSize: 11, lineHeight: 15},
+  gridCard: {gap: SPACE.sm, paddingBottom: 3},
+  // minHeight 而非 height：单行标题也占两行高度避免同排错位；系统大字号时容器可撑开，不裁剪文字。
+  gridTitle: {fontSize: TYPE.body, lineHeight: 20, minHeight: 40, fontWeight: '600', marginTop: 3},
+  gridMeta: {fontSize: TYPE.caption, lineHeight: 15},
 
-  feedItem: {flexDirection: 'row', gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth},
-  feedBody: {justifyContent: 'space-between', gap: 4},
-  feedTitle: {fontSize: 16, fontWeight: '600'},
-  feedAuthor: {fontSize: 12},
-  feedDesc: {fontSize: 12, lineHeight: 18},
-  tags: {flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2},
-  tag: {paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6},
-  tagText: {fontSize: 11, fontWeight: '500'},
+  feedItem: {flexDirection: 'row', gap: SPACE.xl, paddingVertical: SPACE.xl, borderBottomWidth: StyleSheet.hairlineWidth},
+  feedBody: {justifyContent: 'space-between', gap: SPACE.xs},
+  feedTitle: {fontSize: TYPE.titleMedium, fontWeight: '600'},
+  feedAuthor: {fontSize: TYPE.footnote},
+  feedDesc: {fontSize: TYPE.footnote, lineHeight: 18},
+  tags: {flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.sm, marginTop: SPACE.xxs},
+  tag: {paddingHorizontal: SPACE.md, paddingVertical: SPACE.xxs, borderRadius: RADIUS.small},
+  tagText: {fontSize: TYPE.caption, fontWeight: '500'},
 
-  cover: {borderRadius: 10, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth},
-  coverFallback: {alignItems: 'center', justifyContent: 'center', padding: 8, gap: 6},
-  coverFallbackTitle: {fontSize: 11, textAlign: 'center', lineHeight: 15},
+  cover: {borderRadius: RADIUS.large, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth},
+  coverFallback: {alignItems: 'center', justifyContent: 'center', padding: SPACE.md, gap: SPACE.sm},
+  coverFallbackTitle: {fontSize: TYPE.caption, textAlign: 'center', lineHeight: 15},
 
-  pager: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 18},
-  pagerBtn: {flex: 1, height: 40, borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
-  pagerBtnText: {fontSize: 13, fontWeight: '600'},
-  pagerCenter: {paddingHorizontal: 14, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
-  pagerCenterText: {fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums']},
+  pager: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.lg, paddingTop: SPACE['4xl']},
+  pagerBtn: {flex: 1, height: 40, borderRadius: RADIUS.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
+  pagerBtnText: {fontSize: TYPE.bodySmall, fontWeight: '600'},
+  pagerCenter: {paddingHorizontal: SPACE['2xl'], height: 40, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center'},
+  pagerCenterText: {fontSize: TYPE.bodySmall, fontWeight: '600', fontVariant: ['tabular-nums']},
 
-  empty: {marginHorizontal: 16, marginTop: 6, borderRadius: 16, borderWidth: 1, padding: 20, alignItems: 'center', gap: 10},
-  emptyTile: {width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center'},
-  emptyTitle: {fontSize: 18, fontWeight: '600', textAlign: 'center'},
-  emptyText: {fontSize: 13, lineHeight: 20, textAlign: 'center'},
-  emptyActions: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 4},
+  empty: {marginHorizontal: SPACE['3xl'], marginTop: SPACE.sm, borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE['5xl'], alignItems: 'center', gap: SPACE.lg},
+  emptyTile: {width: 52, height: 52, borderRadius: RADIUS.large, alignItems: 'center', justifyContent: 'center'},
+  emptyTitle: {fontSize: TYPE.title, fontWeight: '600', textAlign: 'center'},
+  emptyText: {fontSize: TYPE.bodySmall, lineHeight: 20, textAlign: 'center'},
+  emptyActions: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.lg, marginTop: SPACE.xs},
 
-  card: {marginHorizontal: 16, borderRadius: 16, borderWidth: 1, padding: 16, gap: 10},
-  sectionTitle: {fontSize: 18, fontWeight: '600'},
-  cardNote: {fontSize: 12, lineHeight: 18},
-  inputBox: {borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, minHeight: 42, justifyContent: 'center'},
-  input: {fontSize: 14, paddingVertical: 8},
-  solidBtn: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 16, height: 40, borderRadius: 999},
-  solidBtnText: {fontSize: 13, fontWeight: '600'},
-  outlineBtn: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 14, height: 40, borderRadius: 999, borderWidth: 1},
-  outlineBtnText: {fontSize: 13, fontWeight: '600'},
-  hint: {fontSize: 13, textAlign: 'center', paddingVertical: 18},
+  card: {marginHorizontal: SPACE['3xl'], borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE['3xl'], gap: SPACE.lg},
+  sectionTitle: {fontSize: TYPE.title, fontWeight: '600'},
+  cardNote: {fontSize: TYPE.footnote, lineHeight: 18},
+  inputBox: {borderRadius: RADIUS.card, borderWidth: 1, paddingHorizontal: SPACE.xl, minHeight: 42, justifyContent: 'center'},
+  input: {fontSize: TYPE.body, paddingVertical: SPACE.md},
+  solidBtn: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm, paddingHorizontal: SPACE['3xl'], height: 40, borderRadius: RADIUS.pill},
+  solidBtnText: {fontSize: TYPE.bodySmall, fontWeight: '600'},
+  outlineBtn: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.sm, paddingHorizontal: SPACE['2xl'], height: 40, borderRadius: RADIUS.pill, borderWidth: 1},
+  outlineBtnText: {fontSize: TYPE.bodySmall, fontWeight: '600'},
+  hint: {fontSize: TYPE.bodySmall, textAlign: 'center', paddingVertical: SPACE['4xl']},
 
-  searchHead: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth},
+  searchHead: {flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingHorizontal: SPACE.xl, paddingVertical: SPACE.lg, borderBottomWidth: StyleSheet.hairlineWidth},
   backBtn: {width: 36, height: 36, alignItems: 'center', justifyContent: 'center'},
-  searchInputWrap: {flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, borderRadius: 999, borderWidth: 1, paddingHorizontal: 12},
-  searchInput: {flex: 1, fontSize: 14, paddingVertical: 0},
-  searchGo: {height: 40, paddingHorizontal: 16, borderRadius: 999, alignItems: 'center', justifyContent: 'center'},
-  searchGoText: {fontSize: 13, fontWeight: '600'},
-  searchBody: {padding: 16, gap: 12, paddingBottom: 48},
-  directLinkBanner: {flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, borderWidth: 1},
-  directLinkTitle: {fontSize: 13, fontWeight: '600'},
-  historyBlock: {gap: 8},
-  searchLabel: {fontSize: 14, fontWeight: '600'},
-  clearText: {fontSize: 12, fontWeight: '600'},
-  chipWrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
-  histChip: {flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1},
-  histChipText: {fontSize: 12},
-  srcSelectChip: {paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1},
-  srcSelectChipText: {fontSize: 12, fontWeight: '600'},
-  searchMetaRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4},
-  aggRow: {flexDirection: 'row', alignItems: 'center', gap: 6},
-  aggText: {fontSize: 13, fontWeight: '600'},
-  sortRow: {flexDirection: 'row', gap: 4},
-  sortBtn: {paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999},
-  sortText: {fontSize: 12, fontWeight: '600'},
+  searchInputWrap: {flex: 1, flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, height: 40, borderRadius: RADIUS.pill, borderWidth: 1, paddingHorizontal: SPACE.xl},
+  searchInput: {flex: 1, fontSize: TYPE.body, paddingVertical: 0},
+  searchGo: {height: 40, paddingHorizontal: SPACE['3xl'], borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center'},
+  searchGoText: {fontSize: TYPE.bodySmall, fontWeight: '600'},
+  searchBody: {padding: SPACE['3xl'], gap: SPACE.xl, paddingBottom: 48},
+  directLinkBanner: {flexDirection: 'row', alignItems: 'center', gap: SPACE.lg, padding: SPACE.xl, borderRadius: RADIUS.large, borderWidth: 1},
+  directLinkTitle: {fontSize: TYPE.bodySmall, fontWeight: '600'},
+  historyBlock: {gap: SPACE.md},
+  searchLabel: {fontSize: TYPE.body, fontWeight: '600'},
+  clearText: {fontSize: TYPE.footnote, fontWeight: '600'},
+  chipWrap: {flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.md},
+  histChip: {flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: SPACE.xl, paddingVertical: SPACE.sm, borderRadius: RADIUS.pill, borderWidth: 1},
+  histChipText: {fontSize: TYPE.footnote},
+  srcSelectChip: {paddingHorizontal: SPACE.xl, paddingVertical: SPACE.sm, borderRadius: RADIUS.pill, borderWidth: 1},
+  srcSelectChipText: {fontSize: TYPE.footnote, fontWeight: '600'},
+  searchMetaRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: SPACE.xs},
+  aggRow: {flexDirection: 'row', alignItems: 'center', gap: SPACE.sm},
+  aggText: {fontSize: TYPE.bodySmall, fontWeight: '600'},
+  sortRow: {flexDirection: 'row', gap: SPACE.xs},
+  sortBtn: {paddingHorizontal: SPACE.lg, paddingVertical: 5, borderRadius: RADIUS.pill},
+  sortText: {fontSize: TYPE.footnote, fontWeight: '600'},
 
   toastWrap: {position: 'absolute', left: 24, right: 24, bottom: 86, alignItems: 'center'},
-  toastText: {backgroundColor: 'rgba(28, 30, 27, 0.88)', color: '#F7F5F0', fontSize: 13, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, overflow: 'hidden'},
+  toastText: {backgroundColor: 'rgba(28, 30, 27, 0.88)', color: '#F7F5F0', fontSize: TYPE.bodySmall, paddingHorizontal: SPACE['2xl'], paddingVertical: SPACE.md, borderRadius: RADIUS.pill, overflow: 'hidden'},
 
   sheetBackdrop: {flex: 1, backgroundColor: 'rgba(0,0,0,0.38)', justifyContent: 'flex-end'},
-  sheet: {maxHeight: '86%', borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, overflow: 'hidden'},
-  sheetHead: {flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16, borderBottomWidth: StyleSheet.hairlineWidth},
-  editorial: {fontSize: 18, fontWeight: '600', fontFamily: FONTS.serif},
-  sheetBody: {padding: 16, gap: 10, paddingBottom: 32},
-  sheetCard: {borderRadius: 16, borderWidth: 1, padding: 14, gap: 8},
-  sheetIconTitle: {flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1},
-  sourceTitle: {fontSize: 15, fontWeight: '600'},
-  actionRow: {flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap'},
-  exploreButton: {paddingHorizontal: 14, height: 36, borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
-  smallBtnText: {fontSize: 12, fontWeight: '600'},
-  detailHero: {flexDirection: 'row', gap: 12, alignItems: 'flex-start'},
-  detailTitle: {fontSize: 18, fontWeight: '600', marginBottom: 4},
-  detailBookBtn: {marginTop: 8, alignSelf: 'flex-start'},
-  preview: {width: '100%', height: 420, borderRadius: 12},
+  // 与 Chrome.tsx 的全局弹层统一取 RADIUS.sheet（原探索页写死 24，差 2dp 属向全局规范对齐）。
+  sheet: {maxHeight: '86%', borderTopLeftRadius: RADIUS.sheet, borderTopRightRadius: RADIUS.sheet, borderWidth: 1, overflow: 'hidden'},
+  sheetHead: {flexDirection: 'row', alignItems: 'center', gap: SPACE.lg, padding: SPACE['3xl'], borderBottomWidth: StyleSheet.hairlineWidth},
+  editorial: {fontSize: TYPE.title, fontWeight: '600', fontFamily: FONTS.serif},
+  sheetBody: {padding: SPACE['3xl'], gap: SPACE.lg, paddingBottom: 32},
+  sheetCard: {borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE['2xl'], gap: SPACE.md},
+  sheetIconTitle: {flexDirection: 'row', alignItems: 'center', gap: SPACE.lg, flex: 1},
+  sourceTitle: {fontSize: TYPE.label, fontWeight: '600'},
+  actionRow: {flexDirection: 'row', alignItems: 'center', gap: SPACE.md, flexWrap: 'wrap'},
+  exploreButton: {paddingHorizontal: SPACE['2xl'], height: 36, borderRadius: RADIUS.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center'},
+  smallBtnText: {fontSize: TYPE.footnote, fontWeight: '600'},
+  detailHero: {flexDirection: 'row', gap: SPACE.xl, alignItems: 'flex-start'},
+  detailTitle: {fontSize: TYPE.title, fontWeight: '600', marginBottom: SPACE.xs},
+  detailBookBtn: {marginTop: SPACE.md, alignSelf: 'flex-start'},
+  preview: {width: '100%', height: 420, borderRadius: RADIUS.card},
 });

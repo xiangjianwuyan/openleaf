@@ -287,7 +287,7 @@
 
 ## 2026-12-04 · 0.71.0 音频生命周期与频谱优化
 
-目标：基于已学习项目和 GitHub 固定版本机制，完成可验证的下一轮优化，交付安装包与可构建源码。参考 XY-Music-Mobile 固定提交 52d9662aae8ad03a49eb15b2cf074ebdbe66e46e 的可见性订阅与陈旧样本清零机制，独立实现 Java 逻辑；研究、三种方案和后续优先级见 [优化方案](validation/optimization-plan-071.md)。
+目标：基于已学习项目和 GitHub 固定版本机制，完成可验证的下一轮优化，交付安装包与可构建源码。参考 XY-Music-Mobile 固定提交 52d9662aae8ad03a49eb15b2cf074ebdbe66e46e 的可见性订阅与陈旧样本清零机制，独立实现 Java 逻辑；研究、三种方案和后续优先级见 [优化方案](../validation/optimization-plan-071.md)。
 
 实现：
 - 页面可见且实际播放时才安排 UI 回调；可见频谱 100ms、普通播放 1000ms。离开页面停止 UI 与采样，后台播放保留。
@@ -554,4 +554,4 @@
 - EPUB 进度捕获基于可见字符，设备 EPUB／书库 6 项及批量导入 52 项通过。播放器重排后音频生命周期回归通过。
 - vivo V2185A 旧库首次导入对照 12 次／版本，旧版中位数 213.901 ms，新版 6.383 ms。数据限定于 64 本未存哈希的合成 TXT 及不同文件长度路径。
 - 主树和文档指定源码副本的应用及仪器测试 Java 编译通过。RN 测试 11/11，TypeScript 检查通过。
-- 交付 `openleaf-consolidated-source-20261209.zip`、`openleaf-consolidated-qa-20261209.apk` 与 `openleaf-consolidated-20261209.sha256`。细节见 [validation/20261209-consolidated.md](validation/20261209-consolidated.md)。
+- 交付 `openleaf-consolidated-source-20261209.zip`、`openleaf-consolidated-qa-20261209.apk` 与 `openleaf-consolidated-20261209.sha256`。细节见 [validation/20261209-consolidated.md](../validation/20261209-consolidated.md)。
