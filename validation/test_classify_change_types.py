@@ -180,6 +180,27 @@ class GitSelectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_archive(self.repo, [path])
 
+    def test_archive_rejects_ambiguous_results_and_invalid_device_references(self):
+        """结果不能被重复键覆盖；仅在提供同包设备证据时核验其仓库相对路径。"""
+        path = "validation/evidence/ci.json"
+        doc = {"schemaVersion": 1, "date": "2026-12-28", "workspace": {}, "release": {},
+               "change": {"goal": "核对候选"}, "checks": [{"id": "C", "name": "检查", "status": "PASS"}]}
+        self.commit({"device.txt": "fixture"})
+        for ref in ("", "device.txt", "build/run/device.xml"):
+            doc["candidate"] = {"samePackageDeviceEvidence": ref}
+            self.commit({path: json.dumps(doc)})
+            check_archive(self.repo, [path])
+        text = json.dumps(doc)
+        invalid = [text.replace('"status": "PASS"', '"status": "FAIL", "status": "PASS"'),
+                   *(text.replace('"workspace": {}', '"workspace": {"count": ' + value + '}')
+                     for value in ("NaN", "Infinity", "-Infinity")),
+                   *(json.dumps({**doc, "candidate": {"samePackageDeviceEvidence": ref}})
+                     for ref in ("../outside.txt", "missing.txt", 42))]
+        for case in invalid:
+            (self.repo / path).write_text(case, encoding="utf-8")
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "ci.json"):
+                check_archive(self.repo, [path])
+
     def test_archive_json_uses_the_same_suffix_rule_in_shadow_and_normal_runs(self):
         """真实差异中混合大小写的损坏台账在减量、影子全量两条路径都须阻断。"""
         start = self.commit({"README.md": "base"})

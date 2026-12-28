@@ -21,9 +21,24 @@ def local_path(root, parent, name):
         raise ValueError(f"Missing local reference: {name}")
 
 
+def unique_object(pairs):
+    """逐层检查原始键值对，防止后写的状态或摘要无声覆盖原始记录。"""
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"Duplicate JSON key: {key}")
+        obj[key] = value
+    return obj
+
+
+def reject_constant(value):
+    """Python 默认接受 NaN 和正负 Infinity，但它们不是合法 JSON 常量。"""
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
 def check_json(root, text):
     """兼容旧台账的可选字段；未知结果不能被静默归一为未执行。"""
-    doc = json.loads(text)
+    doc = json.loads(text, object_pairs_hook=unique_object, parse_constant=reject_constant)
     # Python 中 true、1.0 与 1 相等；台账版本必须是 JSON 整数。
     if not isinstance(doc, dict) or type(doc.get("schemaVersion")) is not int or doc["schemaVersion"] != 1:
         raise ValueError("Expected evidence schemaVersion 1")
@@ -32,6 +47,15 @@ def check_json(root, text):
         raise ValueError("Missing workspace, change or release")
     if not isinstance(doc["change"].get("goal"), str) or not doc["change"]["goal"].strip():
         raise ValueError("Missing evidence goal")
+    # 兼容没有候选字段的旧台账和没有设备验收的治理变更；非空路径沿用证据引用规则。
+    candidate = doc.get("candidate", {})
+    if not isinstance(candidate, dict):
+        raise ValueError("Invalid evidence candidate")
+    device_ref = candidate.get("samePackageDeviceEvidence", "")
+    if not isinstance(device_ref, str):
+        raise ValueError("Expected device evidence path")
+    if device_ref:
+        local_path(root, root, device_ref)
     checks = doc.get("checks")
     if not isinstance(checks, list) or not checks:
         raise ValueError("Missing evidence checks")
