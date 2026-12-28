@@ -2,7 +2,9 @@
 
 请先阅读 README 中的功能范围与格式边界。提交问题时说明 Android 版本、设备型号、操作步骤、预期与实际结果。若提供有问题的文件，请使用可公开授权的最小样本，不要上传私人书库。
 
-开发环境为 JDK 17、Android SDK 35、Build Tools 35.0.0、Gradle 8.13。保持 API 26 兼容，不使用仅在较新系统提供的 Java 标准库方法；如确有需要，应另行配置并验证 desugaring。
+开发环境为 JDK 17、Android SDK 36、Build Tools 35.0.0、Gradle 8.13。保持 API 26 兼容，不使用仅在较新系统提供的 Java 标准库方法；如确有需要，应另行配置并验证 desugaring。
+
+请按[评审模板](.github/pull_request_template.md)列出基线、逐文件作用、候选身份、验证证据及回退步骤。修改 CI 或归档规则前，请阅读[检查与候选核对流程](DEVELOPMENT_WORKFLOW.md)。
 
 提交前运行核心解析器测试、assembleDebug 和 lintDebug。解析、路径校验和数据持久化变更应增加覆盖实际边界的测试。界面变更应在至少一台设备或模拟器上检查文字放大、横屏、返回与进度恢复。
 

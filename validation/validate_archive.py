@@ -1,0 +1,86 @@
+"""文件名：validate_archive.py。模块：CI。职责：校验纯归档变更及仓库本地引用。"""
+
+import datetime
+import json
+from pathlib import Path
+import re
+import sys
+from urllib.parse import unquote, urlsplit
+
+from classify_change_types import is_archive, is_evidence
+
+
+def local_path(root, parent, name):
+    """任何本地引用均不得越出检出根；build/ 原始日志不随仓库发布。"""
+    if not name or "\\" in name or Path(name).is_absolute() or re.match(r"^\w:", name):
+        raise ValueError(f"Invalid local path: {name}")
+    target = (parent / name).resolve()
+    if not target.is_relative_to(root):
+        raise ValueError(f"Reference escapes the checkout: {name}")
+    if not target.is_relative_to(root / "build") and not target.exists():
+        raise ValueError(f"Missing local reference: {name}")
+
+
+def check_json(root, text):
+    """兼容旧台账的可选字段；未知结果不能被静默归一为未执行。"""
+    doc = json.loads(text)
+    # Python 中 true、1.0 与 1 相等；台账版本必须是 JSON 整数。
+    if not isinstance(doc, dict) or type(doc.get("schemaVersion")) is not int or doc["schemaVersion"] != 1:
+        raise ValueError("Expected evidence schemaVersion 1")
+    datetime.date.fromisoformat(doc["date"])
+    if not all(isinstance(doc.get(key), dict) for key in ("workspace", "change", "release")):
+        raise ValueError("Missing workspace, change or release")
+    if not isinstance(doc["change"].get("goal"), str) or not doc["change"]["goal"].strip():
+        raise ValueError("Missing evidence goal")
+    checks = doc.get("checks")
+    if not isinstance(checks, list) or not checks:
+        raise ValueError("Missing evidence checks")
+    seen = set()
+    for item in checks:
+        if not isinstance(item, dict) or any(not isinstance(item.get(k), str) or not item[k].strip()
+                                             for k in ("id", "name", "status")):
+            raise ValueError("Invalid evidence check")
+        if item["id"] in seen or item["status"] not in {"PASS", "FAIL", "BLOCKED", "NOT RUN"}:
+            raise ValueError("Duplicate check or unknown status")
+        seen.add(item["id"])
+        refs = item.get("evidence", [])
+        if not isinstance(refs, list) or not all(isinstance(ref, str) for ref in refs):
+            raise ValueError("Evidence references must be a list of paths")
+        for ref in refs:
+            local_path(root, root, ref)
+
+
+def check_archive(root, paths):
+    """按分类器留下的实际路径检查文件；不把新增的链接文件当作文档读取。"""
+    root = root.resolve()
+    for path in paths:
+        source = root / path
+        if not is_archive(path) or source.resolve() != source or not source.is_file():
+            raise ValueError(f"Invalid archive file: {path}")
+        try:
+            text = source.read_text(encoding="utf-8-sig")
+            if not text.strip() or "\0" in text:
+                raise ValueError("Empty or binary archive")
+            if is_evidence(path):
+                check_json(root, text)
+                continue
+            # 排除代码块和行内样例；检查行内链接、图片与引用式定义的文件部分。
+            prose = re.sub(r"(?ms)^```.*?^```[^\n]*|`[^`\n]*`", "", text)
+            for link in re.finditer(r'(?m)(?:\]\(\s*|^\s{0,3}\[[^]\n]+\]:\s*)(<[^>\n]+>|[^\s)]+)', prose):
+                url = urlsplit(link[1].strip("<>"))
+                if url.scheme in {"http", "https", "mailto"} or not url.path and not url.netloc:
+                    continue
+                if url.scheme or url.netloc:
+                    raise ValueError("Unsupported link target")
+                local_path(root, source.parent, unquote(url.path))
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f"{path}: {exc}") from exc
+
+
+if __name__ == "__main__":
+    selection = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    if selection.get("archive"):
+        check_archive(Path(__file__).resolve().parents[1], selection["paths"])
+        print(f"Archive OK: {len(selection['paths'])} files")
+    else:
+        print("Archive validation skipped: the selected change is not a pure archive change.")

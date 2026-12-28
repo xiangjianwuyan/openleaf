@@ -2,13 +2,59 @@ name: Android checks
 on:
   push:
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 1'
 permissions:
   contents: read
 jobs:
+  classify:
+    name: Classify changed files
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.classify.outputs.mode }}
+      archive: ${{ steps.archive.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test classification and required checks
+        run: python -m unittest discover -s validation -p 'test_classify_change_types.py'
+      - name: Select checks
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # 首次接入默认影子全量，只有明确设置 false 才按路径减量。
+          OPENLEAF_GATE_SHADOW: ${{ vars.OPENLEAF_GATE_SHADOW != 'false' }}
+        run: python validation/classify_change_types.py
+      - name: Validate changed archive documents and evidence
+        id: archive
+        run: python validation/validate_archive.py build/change-gate/classification.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: change-classification
+          path: build/change-gate/classification.json
+          if-no-files-found: error
+
   build:
+    needs: classify
+    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs') }}
+    outputs:
+      parser: ${{ steps.parser.outcome }}
+      features: ${{ steps.features.outcome }}
+      android_test: ${{ steps.android_test.outcome }}
+      gradle: ${{ steps.gradle.outcome }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -17,11 +63,12 @@ jobs:
         with:
           packages: 'platform-tools'
       - name: Install Android SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
       - name: Test parser (pure JVM core)
+        id: parser
         run: |
           mkdir -p core-tests/out
           # 固定 JDK 17：JDK 27 的 XML 深度限制会让 BookParserTest 深度用例误报失败。
@@ -37,6 +84,7 @@ jobs:
           java -Xmx512m -cp core-tests/out EpubCfiTest
           java -Xmx512m -cp core-tests/out EpubCfiRenderTest
       - name: Test feature cores
+        id: features
         run: |
           mkdir -p core-tests/features
           # 所有 core 类 + 纯 JVM 特性测试一起编译；依赖 Android 层的测试（如 CatalogProtocolTest）不在此组。
@@ -55,9 +103,34 @@ jobs:
                    PlaybackQueueTest ReadingPaceTest AudioCapabilityTest AudioSleepTimerTest ThemeResolverTest; do
             java -Xmx512m -cp core-tests/features "$t" || exit 1
           done
-      - name: Build and lint
-        run: gradle --no-daemon assembleDebug lintDebug
+      # 现有探针位于 debug；预留的 androidTest 目录为空时，后一个任务可为 NO-SOURCE。
+      - name: Compile debug and instrumentation sources
+        id: android_test
+        run: gradle --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac --console=plain
+      - name: Build, test and lint
+        id: gradle
+        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:
           name: openleaf-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  required-checks:
+    name: Required checks
+    needs: [classify, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: validation/require_checks.py
+          sparse-checkout-cone-mode: false
+      - name: Enforce selected checks
+        env:
+          CHECK_RESULTS: ${{ toJSON(needs) }}
+        run: python3 validation/require_checks.py
+      - name: Reject a cancelled workflow even if skips matched the plan
+        if: cancelled()
+        run: exit 1
