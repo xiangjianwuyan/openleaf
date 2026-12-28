@@ -10,7 +10,9 @@
 
 全量保留主线两组 JVM 测试、Debug 构建和 Lint，另执行 Android 单测任务、单独编译 `debug` 和 `androidTest`。当前调试探针在 `app/src/debug`；`androidTest` 缺少自有测试源时，不把生成代码的编译成功记作测试覆盖。主线没有 RN；引入 RN 时须同步评审工作流、依赖和分类策略。[Required checks](validation/require_checks.py)逐项核对分类、归档和必跑步骤，仅允许 `docs` 跳过构建。
 
-归档步骤始终执行，由脚本判断是否适用，汇总要求 `steps.archive.outcome` 为 `success`。台账 JSON 不允许重复键、`NaN` 或正负 `Infinity`。`candidate.samePackageDeviceEvidence` 可省略或留空；填写时使用仓库相对路径，与 `checks[].evidence` 的引用规则一致。
+每种模式都必须完成分类自测、归档校验和分类产物上传。归档脚本自行判断是否适用。全量模式还要求两组 JVM 测试、设备测试编译、Gradle 构建检查和 APK 上传均成功。汇总逐项检查步骤的实际结果，缺失、取消、失败或意外跳过都不能放行。
+
+台账 JSON 不允许重复键、`NaN` 或正负 `Infinity`。`candidate.samePackageDeviceEvidence` 可省略或留空；填写时须使用仓库相对文件路径，`build/` 下的离线文件允许缺失。Markdown 校验忽略反引号或波浪线围栏内的示例链接。
 
 ```sh
 python -B -m unittest discover -s validation -p 'test_classify_change_types.py'

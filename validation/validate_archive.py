@@ -10,13 +10,17 @@ from urllib.parse import unquote, urlsplit
 from classify_change_types import is_archive, is_evidence
 
 
-def local_path(root, parent, name):
+def local_path(root, parent, name, *, require_file=False):
     """任何本地引用均不得越出检出根；build/ 原始日志不随仓库发布。"""
     if not name or "\\" in name or Path(name).is_absolute() or re.match(r"^\w:", name):
         raise ValueError(f"Invalid local path: {name}")
     target = (parent / name).resolve()
     if not target.is_relative_to(root):
         raise ValueError(f"Reference escapes the checkout: {name}")
+    # 离线日志允许缺失；设备证据不能用目录代替文件，普通说明链接仍可指向目录。
+    if require_file and (name.split("/")[-1] in {"", ".", ".."} or target == root / "build"
+                         or (target.exists() and not target.is_file())):
+        raise ValueError(f"Expected an evidence file: {name}")
     if not target.is_relative_to(root / "build") and not target.exists():
         raise ValueError(f"Missing local reference: {name}")
 
@@ -55,7 +59,7 @@ def check_json(root, text):
     if not isinstance(device_ref, str):
         raise ValueError("Expected device evidence path")
     if device_ref:
-        local_path(root, root, device_ref)
+        local_path(root, root, device_ref, require_file=True)
     checks = doc.get("checks")
     if not isinstance(checks, list) or not checks:
         raise ValueError("Missing evidence checks")
@@ -74,6 +78,22 @@ def check_json(root, text):
             local_path(root, root, ref)
 
 
+def markdown_prose(text):
+    """忽略围栏代码块；只有同类且不短于起始围栏的标记才能结束示例。"""
+    closing = None
+    for line in text.splitlines():
+        if closing is not None:
+            if closing.fullmatch(line):
+                closing = None
+            continue
+        opening = re.fullmatch(r" {0,3}(`{3,})[^`]*| {0,3}(~{3,}).*", line)
+        if opening:
+            fence = opening[1] or opening[2]
+            closing = re.compile(r" {0,3}" + re.escape(fence) + fence[0] + r"*[ \t]*")
+            continue
+        yield re.sub(r"`[^`]*`", "", line)
+
+
 def check_archive(root, paths):
     """按分类器留下的实际路径检查文件；不把新增的链接文件当作文档读取。"""
     root = root.resolve()
@@ -89,7 +109,7 @@ def check_archive(root, paths):
                 check_json(root, text)
                 continue
             # 排除代码块和行内样例；检查行内链接、图片与引用式定义的文件部分。
-            prose = re.sub(r"(?ms)^```.*?^```[^\n]*|`[^`\n]*`", "", text)
+            prose = "\n".join(markdown_prose(text))
             for link in re.finditer(r'(?m)(?:\]\(\s*|^\s{0,3}\[[^]\n]+\]:\s*)(<[^>\n]+>|[^\s)]+)', prose):
                 url = urlsplit(link[1].strip("<>"))
                 if url.scheme in {"http", "https", "mailto"} or not url.path and not url.netloc:

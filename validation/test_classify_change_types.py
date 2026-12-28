@@ -195,10 +195,22 @@ class GitSelectionTests(unittest.TestCase):
                    *(text.replace('"workspace": {}', '"workspace": {"count": ' + value + '}')
                      for value in ("NaN", "Infinity", "-Infinity")),
                    *(json.dumps({**doc, "candidate": {"samePackageDeviceEvidence": ref}})
-                     for ref in ("../outside.txt", "missing.txt", 42))]
+                     for ref in ("../outside.txt", "missing.txt", ".", "validation",
+                                 "build", "build/run/", "build/run/.", "build/run/sub/..", 42))]
         for case in invalid:
             (self.repo / path).write_text(case, encoding="utf-8")
             with self.subTest(case=case), self.assertRaisesRegex(ValueError, "ci.json"):
+                check_archive(self.repo, [path])
+
+    def test_fenced_examples_are_not_links_but_following_prose_is_checked(self):
+        """示例里的相对路径无需存在，短围栏或不同字符不应提前结束代码块。"""
+        path = "交接/example.md"
+        for fence in ("~~~", "````"):
+            example = f"  {fence}md\n```\n[示例](missing.md)\n  {fence}\n"
+            self.commit({path: example + "[正文](example.md)"})
+            check_archive(self.repo, [path])
+            (self.repo / path).write_text(example + "[正文](bad.md)", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "bad.md"):
                 check_archive(self.repo, [path])
 
     def test_archive_json_uses_the_same_suffix_rule_in_shadow_and_normal_runs(self):
@@ -225,11 +237,20 @@ class RequiredChecksTests(unittest.TestCase):
     """按主线实际任务结构验证异常跳过、失败、取消和缺失输出。"""
 
     def results(self, mode="full"):
-        return {"classify": {"result": "success", "outputs": {"mode": mode, "archive": "success"}},
+        return {"classify": {"result": "success", "outputs": {
+                    "mode": mode, "self_test": "success", "archive": "success", "classification_upload": "success"}},
                 "build": {"result": "skipped" if mode == "docs" else "success",
                           "outputs": {} if mode == "docs" else {
                               "parser": "success", "features": "success",
-                              "android_test": "success", "gradle": "success"}}}
+                              "android_test": "success", "gradle": "success", "apk_upload": "success"}}}
+
+    def test_docs_also_require_self_tests_and_classification_artifact(self):
+        """文档模式只免构建，不免分类自测和证据上传。"""
+        for step in ("self_test", "classification_upload"):
+            needs = self.results("docs")
+            del needs["classify"]["outputs"][step]
+            with self.subTest(step=step), self.assertRaises(ValueError):
+                enforce(needs)
 
     def test_only_planned_skips_are_allowed(self):
         for mode in ("docs", "full"):

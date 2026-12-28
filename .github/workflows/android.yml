@@ -13,7 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.classify.outputs.mode }}
+      self_test: ${{ steps.self_test.outcome }}
       archive: ${{ steps.archive.outcome }}
+      classification_upload: ${{ steps.classification_upload.outcome }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,6 +25,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Test classification and required checks
+        id: self_test
         run: python -m unittest discover -s validation -p 'test_classify_change_types.py'
       - name: Select checks
         id: classify
@@ -37,6 +40,7 @@ jobs:
         id: archive
         run: python validation/validate_archive.py build/change-gate/classification.json
       - uses: actions/upload-artifact@v4
+        id: classification_upload
         with:
           name: change-classification
           path: build/change-gate/classification.json
@@ -50,6 +54,7 @@ jobs:
       features: ${{ steps.features.outcome }}
       android_test: ${{ steps.android_test.outcome }}
       gradle: ${{ steps.gradle.outcome }}
+      apk_upload: ${{ steps.apk_upload.outcome }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -111,6 +116,7 @@ jobs:
         id: gradle
         run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - uses: actions/upload-artifact@v4
+        id: apk_upload
         with:
           name: openleaf-debug
           path: app/build/outputs/apk/debug/app-debug.apk

@@ -9,8 +9,12 @@ def enforce(needs):
     """只允许文档计划跳过整组构建；影子模式和未知变更必须执行全部主线检查。"""
     classification = needs["classify"]
     selection = classification["outputs"]
-    if classification["result"] != "success" or selection.get("archive") != "success":
-        raise ValueError("Classification, self-tests or archive validation did not succeed")
+    if classification["result"] != "success":
+        raise ValueError("Classification did not succeed")
+    # 作业成功不代表每一步都执行了。文档计划也要留下分类产物，才能复核跳过依据。
+    for step in ("self_test", "archive", "classification_upload"):
+        if selection.get(step) != "success":
+            raise ValueError(f"Missing or unsuccessful required step: {step}")
     mode = selection.get("mode")
     if mode not in {"full", "docs"}:
         raise ValueError(f"Missing or invalid mode: {mode!r}")
@@ -19,7 +23,7 @@ def enforce(needs):
     if build["result"] != expected:
         raise ValueError(f"{mode}: expected build={expected}, got {build['result']!r}")
     if mode == "full":
-        for step in ("parser", "features", "android_test", "gradle"):
+        for step in ("parser", "features", "android_test", "gradle", "apk_upload"):
             if build["outputs"].get(step) != "success":
                 raise ValueError(f"Missing or unsuccessful required step: {step}")
     return mode
