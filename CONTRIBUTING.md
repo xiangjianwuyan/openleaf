@@ -1,6 +1,6 @@
 # 参与贡献
 
-请先阅读 README 中的功能范围与格式边界。提交问题时说明 Android 版本、设备型号、操作步骤、预期与实际结果。若提供有问题的文件，请使用可公开授权的最小样本，不要上传私人书库。
+请先阅读 README 的功能概览，以及 [docs/USAGE.md](docs/USAGE.md) 中的使用规则与格式边界。提交问题时说明 Android 版本、设备型号、操作步骤、预期与实际结果。若提供有问题的文件，请使用可公开授权的最小样本，不要上传私人书库。
 
 完整开发流程见 [`DEVELOPMENT_WORKFLOW.md`](DEVELOPMENT_WORKFLOW.md)。重复流程已拆成项目级 Skills，位于 [`skills/`](skills/)；需求澄清使用 `openleaf-change-intake`，core 回归使用 `openleaf-core-regression`，构建使用 `openleaf-build-pipeline`，设备验收使用 `openleaf-device-gate`，交付记录使用 `openleaf-evidence-ledger`。
 
@@ -45,7 +45,7 @@ Android 变更执行 Debug 构建、单元测试和 Lint。若同时修改了 RN
 python validation/check-rn-apk.py
 ```
 
-默认 Debug 按 ABI 拆包。设备验收使用 `-PlocalReaderQa` 构建的独立包 `org.openleaf.reader.localreaderqa`，详见 [构建说明](README.md#运行与构建)和[设备测试说明](TESTING.md)。单测与构建结果不能替代设备验收。
+默认 Debug 按 ABI 拆包。设备验收使用 `-PlocalReaderQa` 构建的独立包 `org.openleaf.reader.localreaderqa`，详见 [构建说明](docs/BUILD.md)和[设备测试说明](TESTING.md)。单测与构建结果不能替代设备验收。
 
 ## 新增排版项的流程
 
