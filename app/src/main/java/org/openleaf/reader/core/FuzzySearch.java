@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 /**
  * 本地容错搜索：拼写错误（含相邻字符转置）也能召回。
  *
- * 设计借鉴 Shelf（MIT）的「trigram 倒排召回 + Damerau-Levenshtein 复核 + 稀疏门控」思路，
+ * 设计借鉴 Shelf的「trigram 倒排召回 + Damerau-Levenshtein 复核 + 稀疏门控」思路，
  * 由 OpenLeaf 自行实现，无外部依赖，可在纯 JVM 下测试。中文不依赖分词词表，
  * 用单字 + 相邻双字 bigram 归一化，错一字时仍有一半 bigram 命中。
  *

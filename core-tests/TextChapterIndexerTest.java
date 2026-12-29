@@ -12,6 +12,8 @@ public final class TextChapterIndexerTest {
         dir = Files.createTempDirectory("openleaf-txt-index-");
         try {
             chapterParity();
+            numberedHeadingRecovery();
+            profiledNovelWithSceneBreaks();
             bomHandling();
             largeFileStreaming();
             gb18030();
@@ -40,6 +42,37 @@ public final class TextChapterIndexerTest {
             check(loaded.contains("正文"), "第" + i + "章含正文");
         }
         book.close();
+        passed++;
+    }
+
+    private static void numberedHeadingRecovery() throws Exception {
+        String text = "1.落难\n\n１．落难\n\n甲章正文\n99.未有序列的短句\n\n"
+                + "2.同行\n乙章正文\n\n3．你就给我吃这个？\n丙章正文\n\n"
+                + "第二卷 新卷\n\n1.落难\n\n下一卷正文\n";
+        File file = write("numbered.txt", text.getBytes(StandardCharsets.UTF_8));
+        String[] titles = {"1.落难", "2.同行", "3．你就给我吃这个？", "第二卷 新卷", "1.落难"};
+        try (LazyChapterBook book = LazyChapterBook.open(file, "txt", dir.toFile())) {
+            check(book.size() == titles.length, "编号续接、重复折叠、跨卷保留：" + book.size());
+            for (int i = 0; i < titles.length; i++) check(titles[i].equals(book.meta(i).title), "标题与原文一致：" + i);
+            check(book.load(0).contains("１．落难") && book.load(0).contains("99.未有序列的短句"),
+                    "重复标题及非连续候选仍保留在正文中");
+            check(book.load(1).contains("乙章正文") && book.load(4).contains("下一卷正文"), "识别不丢正文");
+        }
+        passed++;
+    }
+
+    private static void profiledNovelWithSceneBreaks() throws Exception {
+        String body = "　　正常的小说段落。\n".repeat(32);
+        String text = "1.出发\n" + body + "\n2.山道\n" + body + "　　~~~~~~~~~~~\n\n"
+                + "3.客栈......\n" + body + "\n３．客栈…\n" + body + "\n🍎 4.归家\n" + body;
+        File novel = write("profile.txt", text.getBytes(StandardCharsets.UTF_8));
+        var result = TextChapterIndexer.index(novel, dir.toFile());
+        var titles = result.chapters.stream().map(c -> c.title).collect(java.util.stream.Collectors.toList());
+        check(titles.equals(java.util.Arrays.asList("1.出发", "2.山道", "3.客栈......", "🍎 4.归家")), "小说目录及重复项: " + titles);
+        check(Files.readString(result.cacheFile.toPath(), StandardCharsets.UTF_16LE).equals(text), "索引正文逐字符一致");
+        String list = "1.备料\n准备食材\n\n2.洗菜\n清洗干净\n\n3.煮熟\n开火即可\n";
+        var ordinary = TextChapterIndexer.index(write("list.txt", list.getBytes(StandardCharsets.UTF_8)), dir.toFile());
+        check(ordinary.chapters.size() == 1, "紧凑编号列表不启用小说规则");
         passed++;
     }
 

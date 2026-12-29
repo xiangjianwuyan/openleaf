@@ -13,7 +13,7 @@ import java.util.zip.ZipEntry;
 /**
  * 漫画核心（纯 JVM，无 Android 依赖）：CBZ/ZIP 安全页索引 + 跨章连读分段全局索引。
  *
- * 设计借鉴 Venera-Next（GPL-3.0）的「分段 + 全局扁平索引 + 双向预取 + 锚点恢复」
+ * 设计借鉴 Venera-Next的「分段 + 全局扁平索引 + 双向预取 + 锚点恢复」
  * 与 XY-Music/Venera 的路径安全边界思想，由 OpenLeaf 自行用 Java 重写。
  */
 public final class ComicFlow {
@@ -24,24 +24,34 @@ public final class ComicFlow {
     public static final int MAX_ENTRIES = 30000;
     public static final long MAX_UNCOMPRESSED = 512L * 1024 * 1024;
     public static final long MAX_ENTRY_BYTES = 64L * 1024 * 1024;
-    private static final Pattern IMAGE_EXT = Pattern.compile("(?i)\\.(png|jpe?g|gif|webp|bmp)$");
+    // Venera 支持 .jpe 形式的 JPEG，扫描、解包和阅读须使用同一扩展名集合。
+    private static final Pattern IMAGE_EXT = Pattern.compile("(?i)\\.(png|jpe?g|jpe|gif|webp|bmp|avif|heic)$");
 
     /** ZIP 路径安全检查：拒绝绝对路径、反斜杠、盘符、.. 越界。 */
     public static boolean safeEntry(String name) {
-        if (name == null || name.isEmpty()) return false;
-        if (name.startsWith("/") || name.contains("\\") || name.indexOf(':') >= 0) return false;
-        for (String part : name.split("/")) {
-            if (part.equals("..") || part.equals(".")) return false;
-            if (part.isEmpty()) continue;
-        }
-        return true;
+        return VeneraComicsFormat.safeArchiveEntry(name);
     }
 
     /** 是否图片条目（按扩展名）。 */
     public static boolean isImage(String name) { return name != null && IMAGE_EXT.matcher(name).find(); }
 
+    /** 仅用于已有图片扩展名的路径。只有主名恰为 cover 的图片才是独立封面，不能吞掉 cover.extra.jpg。 */
+    public static boolean isNamedCoverImage(String path) {
+        int start = path.lastIndexOf('/') + 1;
+        return path.regionMatches(true, start, "cover.", 0, 6) && path.lastIndexOf('.') == start + 5;
+    }
+
     /** 自然排序：多位数字按数值比较（2 在 10 前），前导零不影响。 */
     public static int naturalCompare(String a, String b) {
+        if (a == null || b == null) {
+            if (a == b) return 0;
+            return a == null ? -1 : 1;
+        }
+        // VeneraNext compares filename parts case-insensitively. Keep the
+        // existing numeric-equivalence contract (001 == 1) and let callers
+        // add a deterministic raw-name tie-break when they need one.
+        a = a.toLowerCase(Locale.ROOT);
+        b = b.toLowerCase(Locale.ROOT);
         int i = 0, j = 0;
         while (i < a.length() && j < b.length()) {
             char ca = a.charAt(i), cb = b.charAt(j);
@@ -78,29 +88,70 @@ public final class ComicFlow {
         }
     }
 
-    /** 从条目名列表生成入库元数据（页数/封面），与 imagePages 同口径的安全过滤与自然排序。 */
+    /** 一次归档检索的结果。封面可以指向正文，也可以是正文列表之外的独立图片。 */
+    public static final class ArchivePages {
+        public final List<String> pages;
+        public final String coverEntry;
+
+        private ArchivePages(List<String> pages, String cover) {
+            this.pages = Collections.unmodifiableList(pages);
+            this.coverEntry = cover == null ? pages.get(0) : cover;
+        }
+    }
+
+    /** 入库和阅读共用同一套页序及封面规则。 */
     public static ComicMeta metaFrom(List<String> entryNames) throws IOException {
-        List<String> pages = imagePages(entryNames);
-        return new ComicMeta(pages.size(), pages.isEmpty() ? null : pages.get(0));
+        ArchivePages index = archivePages(entryNames);
+        return new ComicMeta(index.pages.size(), index.coverEntry);
     }
 
     /** 从 ZIP 条目列表提取安全图片页，按自然顺序返回相对路径。 */
     public static List<String> imagePages(List<String> entryNames) throws IOException {
+        return archivePages(entryNames).pages;
+    }
+
+    /** Next 的独立封面只出现在带清单的书根及其直接子章。普通 CBZ 和更深层目录不猜测封面。 */
+    public static ArchivePages archivePages(List<String> entryNames) throws IOException {
         if (entryNames == null) throw new IOException("条目列表为空");
         if (entryNames.size() > MAX_ENTRIES) throw new IOException("压缩包条目数超过 " + MAX_ENTRIES);
+        String root = VeneraComicsFormat.metadataRoot(entryNames);
+        boolean marked = !root.isEmpty() || entryNames.stream().anyMatch("metadata.json"::equalsIgnoreCase);
         List<String> pages = new ArrayList<>();
-        long total = 0;
+        List<String> covers = new ArrayList<>();
+        String firstChapter = null;
+        boolean rootPages = false;
         for (String name : entryNames) {
-            if (!safeEntry(name)) continue;
-            if (!isImage(name)) continue;
-            total++;
-            if (total > MAX_ENTRIES) throw new IOException("图片条目数超过 " + MAX_ENTRIES);
+            if (!safeEntry(name) || !isImage(name) || VeneraComicsFormat.hidden(name)) continue;
+            if (marked) {
+                int slash = name.indexOf('/', root.length());
+                if (slash == name.lastIndexOf('/') || slash < 0) {
+                    if (isNamedCoverImage(name)) {
+                        covers.add(name);
+                        continue;
+                    }
+                    if (slash < 0) rootPages = true;
+                    else {
+                        String chapter = name.substring(0, slash);
+                        if (firstChapter == null || VeneraComicsFormat.comparePaths(chapter, firstChapter) < 0)
+                            firstChapter = chapter;
+                    }
+                }
+            }
             pages.add(name);
         }
-        Collections.sort(pages, ComicFlow::naturalCompare);
         if (pages.isEmpty()) throw new IOException("未找到可用图片页");
-        if (total > MAX_ENTRIES) throw new IOException("总展开超过 " + BookParser.mib(MAX_UNCOMPRESSED));
-        return Collections.unmodifiableList(pages);
+        // 中央目录与本地文件头可以按不同次序排列；等值页名也必须落在同一章、同一页。
+        pages.sort(VeneraComicsFormat::comparePaths);
+        // 只有封面的目录不算章节。第一章无封面时沿用正文，不能让后面的章节抢占书架封面。
+        covers.sort(VeneraComicsFormat::comparePaths);
+        String chapterCover = null;
+        for (String cover : covers) {
+            int slash = cover.indexOf('/', root.length());
+            if (slash < 0) return new ArchivePages(pages, cover);
+            if (!rootPages && chapterCover == null && cover.substring(0, slash).equals(firstChapter))
+                chapterCover = cover;
+        }
+        return new ArchivePages(pages, chapterCover);
     }
 
     // ---------- 2. 分段 + 全局扁平索引 ----------

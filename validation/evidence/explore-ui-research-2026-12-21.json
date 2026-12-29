@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-21",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": "OpenLeaf source snapshot 2026-12-21"
+  },
+  "change": {
+    "goal": "根据五个公开参考项目的探索/发现页源码，优化 OpenLeaf 探索页频道导航和内容层级。",
+    "expected": "频道导航靠近页面顶部；媒体类型直接切换、来源范围、搜索、刷新、网格/列表、分页和内容打开均保持可达；视觉样式继续按 OpenLeaf 语义色板适配四种主题。",
+    "actual": "频道标签已前移并采用主题色下划线选中态；重复的媒体类型筛选卡已合并进频道标签，完整频道选择弹层保留；来源范围和搜索入口保留。RN 测试、类型检查和 bundle 构建通过。",
+    "rootCauseEvidence": "当前页将频道选择放在来源筛选、搜索和最近阅读之后；媒体类型筛选卡又重复提供频道选择。VeneraX Explore 和 Hentai-Park DomainNavigation 使用靠前的横向分类/域标签；Legado ExploreModernListScreen 将封面网格和列表模式分开呈现。OpenLeaf 已有频道 state、选择弹层、ThemePalette 和网格/列表实现可复用。",
+    "files": [
+      "rn-shell/src/screens/ExploreScreen.tsx",
+      "rn-shell/__tests__/exploreLogic.test.cjs",
+      "app/src/main/assets/index.android.bundle",
+      "报告/探索页参考项目调研与UI优化报告-2026-12-21.md",
+      "validation/evidence/explore-ui-research-2026-12-21.json"
+    ]
+  },
+  "sourceSnapshotHashes": {
+    "rn-shell/src/screens/ExploreScreen.tsx": "E35CB66F830A4E96D3B1FA6FF5EA697407DC0C8352BD26DC2115DA51C166DDD8",
+    "rn-shell/__tests__/exploreLogic.test.cjs": "41D21D7DB58C47FB4557673ECB7D182B3184F379095F0B5BD9F23F2CD26DB5D2",
+    "app/src/main/assets/index.android.bundle": "FDD7F220D617E46333401C21C47B0144D869095C8E25C43A8EB55A570AD2D24D"
+  },
+  "environment": {
+    "os": "Windows; PowerShell 7.7.0",
+    "jdk": "17.0.21.1",
+    "node": "v26.13.1",
+    "gradle": "",
+    "androidCompileSdk": "",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0,
+      "result": "PASS; 56 tests passed, 0 failed",
+      "evidence": [
+        "build/ui-reference-tests.log"
+      ]
+    },
+    {
+      "command": "npm run typecheck",
+      "exitCode": 0,
+      "result": "PASS; tsc --noEmit",
+      "evidence": [
+        "build/ui-reference-typecheck.log"
+      ]
+    },
+    {
+      "command": "npm run bundle:android",
+      "exitCode": 0,
+      "result": "PASS; wrote app/src/main/assets/index.android.bundle",
+      "evidence": [
+        "build/ui-reference-bundle.log"
+      ]
+    },
+    {
+      "command": "adb devices -l; adb -s 39e2e16f shell dumpsys window",
+      "exitCode": 0,
+      "result": "Device authorized; current focus is com.miui.home/com.miui.home.launcher.Launcher.",
+      "evidence": []
+    },
+    {
+      "command": "npm run visualize",
+      "exitCode": 0,
+      "result": "PASS; regenerated workflow dashboard and summary, including this evidence record.",
+      "evidence": [
+        "build/ui-reference-visualize.log",
+        "build/visualization/workflow-dashboard.html",
+        "build/visualization/workflow-summary.json"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "RN-TEST-001",
+      "name": "React Native automated tests",
+      "status": "PASS",
+      "passed": 56,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/ui-reference-tests.log"
+      ]
+    },
+    {
+      "id": "RN-TYPE-001",
+      "name": "TypeScript type check",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/ui-reference-typecheck.log"
+      ]
+    },
+    {
+      "id": "RN-BUNDLE-001",
+      "name": "Android React Native bundle",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/ui-reference-bundle.log"
+      ]
+    },
+    {
+      "id": "DEVICE-BASELINE-001",
+      "name": "Pre-change Explore screen baseline",
+      "status": "BLOCKED",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "The authorized device was on the MIUI Launcher rather than the Explore screen, so the required same-device and same-state baseline could not be captured.",
+      "evidence": [
+        "adb devices -l",
+        "adb -s 39e2e16f shell dumpsys window"
+      ]
+    },
+    {
+      "id": "DEVICE-UX-001",
+      "name": "Post-change Explore visual and interaction gate",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "No APK was built or installed in this round; device visual and interaction verification remains outstanding.",
+      "evidence": []
+    },
+    {
+      "id": "EVIDENCE-VISUAL-001",
+      "name": "Evidence workflow visualization",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/ui-reference-visualize.log",
+        "build/visualization/workflow-dashboard.html",
+        "build/visualization/workflow-summary.json"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/src/main/assets/index.android.bundle",
+      "packageName": "",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "FDD7F220D617E46333401C21C47B0144D869095C8E25C43A8EB55A570AD2D24D"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "No usable Git worktree metadata was available; do not infer a complete diff from Git.",
+    "No same-state pre-change Explore screenshot or device interaction baseline was available because the authorized device was showing the launcher.",
+    "The post-change UI was not installed or inspected on a device; automated pass results do not establish visual fidelity or device interaction behavior."
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "references": [
+    {
+      "repository": "Kyosee/VeneraX",
+      "commit": "4b8629537c20ac4f5c6db205a9dbb2c1c86da311",
+      "files": [
+        "lib/pages/explore_page.dart",
+        "lib/components/search_field.dart"
+      ]
+    },
+    {
+      "repository": "kaishui-server/XY-Music-Mobile",
+      "commit": "d706068d426b5b6f4e413137ed2ba9d523953f25",
+      "files": [
+        "lib/pages/explore/explore_page.dart",
+        "lib/src/widgets/frosted_search_field.dart",
+        "lib/src/ui/xy_theme.dart"
+      ]
+    },
+    {
+      "repository": "rimvoid/legado",
+      "commit": "e111bf666199505d783e6910d8609f0e5cb043e0",
+      "files": [
+        "app/src/main/java/io/legado/app/ui/main/explore/ExploreModernListScreen.kt",
+        "app/src/main/java/io/legado/app/ui/main/explore/ExploreFragment.kt",
+        "app/src/main/java/io/legado/app/ui/main/explore/DiscoverySuiteHomeScreen.kt"
+      ]
+    },
+    {
+      "repository": "breeze-project-org/Breeze",
+      "commit": "0912ec32ca6bf374783bfb3ad3a3674c57153201",
+      "files": [
+        "lib/page/discover/view/discover_page.dart",
+        "lib/page/discover/widgets/plugin_card.dart",
+        "lib/page/navigation_bar.dart"
+      ]
+    },
+    {
+      "repository": "twobirdsfly/Hentai-Park",
+      "commit": "25b6ab270feee4a5127b86b21c7a4b89e59355ce",
+      "files": [
+        "clients/android/app/src/main/kotlin/com/hentaipark/hentai_park/Discovery.kt",
+        "clients/android/app/src/main/kotlin/com/hentaipark/hentai_park/DiscoveryFilters.kt",
+        "clients/android/app/src/main/kotlin/com/hentaipark/hentai_park/DomainNavigation.kt"
+      ]
+    }
+  ]
+}

@@ -10,9 +10,9 @@ import android.widget.TextView;
 
 /** Debug-only, read-only report. One dialog owns one cancellable job. */
 final class ParagraphPreview {
-    private static final int PANEL = 0xFFF6F3EB;
-    private static final int SAGE = 0xFF315C48;
-    private static final int PALE = 0xFFE5EEE5;
+    private static final int PANEL = Ui.BG;          // 素笺 paper-bg
+    private static final int SAGE = Ui.GREEN;        // 素笺 accent
+    private static final int PALE = Ui.ACCENT_SOFT;  // 素笺 accent-soft
     private ParagraphPreview() { }
 
     static void show(Activity owner, String source) {
@@ -77,7 +77,7 @@ final class ParagraphPreview {
             Ui.gap(result, 12);
             LinearLayout card = Ui.column(owner);
             Ui.pad(card, 12);
-            card.setBackground(Ui.outline(owner, 0xFFFFFDF7, 12));
+            card.setBackground(Ui.outline(owner, Ui.SURFACE, 12));
             TextView heading = Ui.title(owner, label(kind) + " · " + count + " 处", 16);
             heading.setTextColor(SAGE);
             if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);

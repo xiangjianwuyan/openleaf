@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-25",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20 + pre-existing working-tree changes retained"
+  },
+  "change": {
+    "goal": "Prevent Text Cleaner from applying a preview generated from stale source bytes.",
+    "expected": "Before opening the destructive write stream, reread the selected document and reject the overwrite if any source byte differs from the preview snapshot.",
+    "actual": "The Activity now rereads and compares the complete source snapshot before opening the overwrite stream. A mismatch disables the stale save action and asks the user to reselect and preview. The guard and same-length/truncated/extended/missing snapshot cases pass in the full core suite.",
+    "rootCauseEvidence": "The previous overwrite path used the saved preview result and immediately opened the SAF target with mode rwt, without checking whether the selected document had changed since preview.",
+    "files": [
+      {
+        "path": "app/src/main/java/org/openleaf/reader/TextCleanerActivity.java",
+        "role": "Reread the SAF source before overwrite and reject stale previews; avoid attempting rollback when the pre-write verification failed."
+      },
+      {
+        "path": "app/src/main/java/org/openleaf/reader/core/TextCleaningPolicy.java",
+        "role": "Provide the byte-exact source snapshot comparison used by the Activity."
+      },
+      {
+        "path": "core-tests/TextCleaningPolicyTest.java",
+        "role": "Cover unchanged, same-length edited, truncated, extended, and missing byte snapshots."
+      },
+      {
+        "path": "validation/fixtures/text-cleaner/device-fixture-stale-preview.txt",
+        "role": "Same-length disposable external edit for real-device stale-preview acceptance."
+      },
+      {
+        "path": "validation/fixtures/text-cleaner/README.md",
+        "role": "Document the device procedure for replacing the fixture after preview and checking that the edit remains intact."
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "OpenJDK 17.0.21.1",
+    "node": "",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "",
+    "androidApi": "",
+      "adbSerial": ""
+  },
+  "commands": [
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/text-cleaner-snapshot-guard-core",
+      "result": "PASS: 157/157; CatalogProtocolTest.java excluded by the runner because it requires Android runtime and org.json."
+    },
+    {
+      "command": "git -c core.whitespace=cr-at-eol diff --check -- app/src/main/java/org/openleaf/reader/TextCleanerActivity.java app/src/main/java/org/openleaf/reader/core/TextCleaningPolicy.java core-tests/TextCleaningPolicyTest.java validation/fixtures/text-cleaner/README.md",
+      "result": "PASS: no scoped whitespace errors."
+    },
+    {
+      "command": ".\\gradlew.bat --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugKotlin :app:compileDebugAndroidTestJavaWithJavac :app:testDebugUnitTest :app:lintDebug --offline --console=plain --max-workers=2",
+      "result": "Initial Wrapper attempt was blocked by cache lock creation. Reused the installed Gradle 9.4.1 distribution with a workspace-local writable Gradle home and the existing dependency cache as a read-only dependency cache. Java/Kotlin and Android-test Java compilation passed; lintDebug passed. assembleDebug remains blocked at configureCMakeDebug[arm64-v8a] because the Prefab child process command fails on this Windows environment's non-ASCII user path. testDebugUnitTest remains blocked because Gradle test workers fail to load worker.org.gradle.process.internal.worker.GradleWorkerMain."
+    },
+    {
+      "command": "Direct Gradle 9.4.1 with project-local GRADLE_USER_HOME and --offline",
+      "result": "BLOCKED during Gradle startup while creating the virtual file system temporary file; no project task ran."
+    },
+    {
+      "command": "ADB devices -l using both PATH adb and Android SDK adb; retried on ports 5037 and 5038",
+      "result": "No serial was listed. Later SDK adb attempts could not start/connect to the ADB server (could not read ok from ADB Server); device acceptance was not run."
+    },
+    {
+        "command": "Android SDK adb nodaemon server on ports 5037 and 5038; adb -P 50357 devices -l; Windows PnP and pnputil read-only enumeration",
+        "result": "Ports 5037 and 5038 reported bind error 10048 but the ADB client could not connect to the existing listener. ADB server started successfully on port 50357, but listed no devices. Initial Get-PnpDevice query used an invalid multi-class parameter and was not evidence of absence. Corrected pnputil enumeration found REDMI K80 USB\\VID_2717&PID_FF48 with Android Composite ADB Interface status Started and stack WINUSB/usbccgp."
+      },
+      {
+        "command": "Android SDK adb -L tcp:5045 devices -l with isolated ANDROID_PREFS_ROOT, followed by kill-server on only port 5045",
+        "result": "Independent ADB server started, but listed no devices. This confirms the empty list is not explained by the existing 5037/5038 ADB server state or shared ADB preferences."
+      },
+      {
+        "command": "pnputil /remove-device \"USB\\VID_2717&PID_FF48&MI_01\\7&3b6ed9e9&0&0001\"; pnputil /scan-devices",
+        "result": "Both commands failed with Access is denied. No device instance or driver package was changed. The current shell lacks the required administrative rights."
+    },
+    {
+      "command": "Direct Gradle 9.4.1 with workspace-local GRADLE_USER_HOME, GRADLE_RO_DEP_CACHE pointing at the existing user dependency cache, and workspace-local TEMP/TMP: :app:compileDebugJavaWithJavac :app:compileDebugKotlin :app:compileDebugAndroidTestJavaWithJavac :app:testDebugUnitTest :app:lintDebug --offline --console=plain --max-workers=2",
+      "result": "Java/Kotlin and Android-test Java compilation tasks completed successfully. testDebugUnitTest failed before running tests because Gradle test worker processes could not load worker.org.gradle.process.internal.worker.GradleWorkerMain. lintDebug was then run separately and passed."
+    },
+    {
+      "command": "Direct Gradle 9.4.1 :app:assembleDebug --offline --console=plain --max-workers=2",
+      "result": "Blocked at :app:configureCMakeDebug[arm64-v8a] while invoking the Prefab CLI; the generated Windows child-process command was not handled correctly in the non-ASCII user path. Setting console code page to UTF-8 did not resolve it."
+    },
+    {
+      "command": "Direct Gradle 9.4.1 :app:lintDebug --offline --console=plain --max-workers=2",
+      "result": "BUILD SUCCESSFUL; lint report written to app/build/reports/lint-results-debug.html."
+    }
+  ],
+  "checks": [
+    {
+      "id": "TEXT-SNAPSHOT-CORE-001",
+      "name": "Full core regression including source snapshot comparison",
+      "status": "PASS",
+      "passed": 157,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/text-cleaner-snapshot-guard-core/results.json",
+        "org.openleaf.reader.core.TextCleaningPolicyTest"
+      ]
+    },
+    {
+      "id": "TEXT-SNAPSHOT-ANDROID-001",
+      "name": "Android Java/Kotlin compile, Android unit tests and lint",
+      "status": "PARTIAL",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "Java/Kotlin and Android-test Java compilation passed and lintDebug passed. assembleDebug is blocked in the Prefab/CMake child process by Windows path/command handling; testDebugUnitTest workers fail to load GradleWorkerMain.",
+      "evidence": [
+        "app/build/reports/lint-results-debug.html",
+        "app/build/intermediates/javac/debug/compileDebugJavaWithJavac",
+        "app/build/intermediates/javac/debugAndroidTest/compileDebugAndroidTestJavaWithJavac"
+      ]
+    },
+    {
+      "id": "TEXT-SNAPSHOT-DEVICE-001",
+      "name": "SAF same-length external edit after preview remains intact",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "Updated 2026-12-25: user reports successful installation of the localReaderQa APK from their terminal. This agent session still cannot connect to ADB on port 50357 (could not read ok from ADB Server). Awaiting preview counts, stale-preview rejection UI observations, and pulled-file byte comparison; installation alone does not pass this check. Earlier build and device failures remain recorded in commands.",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "applicationId": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 132954326,
+      "sha256": "7593557C5FE0DB18BBA1F1D5E8A518B90E2340C80355A22B332CD4E81241E415",
+      "identityEvidence": "Local output-metadata.json and Get-FileHash, checked 2026-12-25.",
+      "installation": {
+        "status": "USER_REPORTED_SUCCESS",
+        "serial": "39e2e16f",
+        "adbPort": 50357,
+        "command": "adb -P 50357 -s 39e2e16f install -r \"C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\app\\build\\outputs\\apk\\debug\\app-debug.apk\"",
+        "reportedOutput": "Success",
+        "deviceIdentityIndependentlyVerified": false
+      },
+      "buildLimitation": "Handoff records that localReaderQa packaging skipped CMake/Prefab tasks and reused existing native outputs. A full native rebuild is not established by this APK."
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "validation/fixtures/text-cleaner/device-fixture.txt",
+      "bytes": 295,
+      "sha256": "7C806D710316BB8BAB17E0F181A30FE275208D136B4BC5A5C04A59D071E62E5C",
+      "role": "Original disposable fixture to select and preview."
+    },
+    {
+      "path": "validation/fixtures/text-cleaner/device-fixture-stale-preview.txt",
+      "bytes": 295,
+      "sha256": "8C83798950E3C8400ED4751579ABFFB816F5805844D7520868BFB22A1649AD58",
+      "role": "Same-length edited fixture to push over the selected device URI after preview."
+    }
+  ],
+  "limitations": [
+    "Generic SAF providers do not expose a compare-and-swap write. Rereading immediately before opening the overwrite stream narrows, but cannot eliminate, a race where another process edits the document between the comparison and the write.",
+    "The existing best-effort restore after a write attempt remains provider-dependent and was not device-tested in this turn.",
+    "The same-length stale-preview scenario remains NOT RUN pending user-terminal device observations and byte comparison. The QA APK installation is user-reported successful; the agent session still cannot connect to ADB on port 50357.",
+    "The working tree contained pre-existing uncommitted changes; none were reverted or cleaned."
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

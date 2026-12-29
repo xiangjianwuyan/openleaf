@@ -928,7 +928,12 @@ final class BookSurveyCache {
                 try (BookAccess access = host.bookStore.open(record)) {
                     File file = access.file;
                     // R1：LazyChapterBook.open 必须在 access.close() 之前（file 可能是 /proc/self/fd/N）
-                    book = LazyChapterBook.open(file, record.format, host.getCacheDir());
+                    String ideasSha = host.bookStore.sourceUri(record) == null ? null : host.bookStore.storedHash(bookId);
+                    String ideasIdentity = ideasSha != null
+                            ? (bookId + ":" + ideasSha)
+                            : (bookId + ":" + file.length() + ":" + file.lastModified());
+                    book = LazyChapterBook.openCached(file, record.format, host.getCacheDir(),
+                            org.openleaf.reader.core.ChapterRule.conservative(), null, 0L, ideasIdentity);
                     ChapterSurvey survey = ChapterSurvey.read(book,
                             ChapterSurvey.DEFAULT_HEAD_CHARS, ChapterSurvey.DEFAULT_MAX_HEADS,
                             ChapterSurvey.DEFAULT_BUDGET_MS,

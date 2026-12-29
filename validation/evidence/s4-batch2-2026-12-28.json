@@ -1,0 +1,345 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "D:\\dev\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "head": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "commitOrSnapshotId": "9cf390b9b74f80c3ff55014b378deaae1e83fa4af7200caa95af3902b4f41f68",
+    "snapshotAt": "2026-12-28T15:40:21.393838+08:00",
+    "checkedAt": "2026-12-28T15:51:10.993356+08:00",
+    "manifest": "build/openleaf-ascii-qa-20261228-154021-124/workspace-manifest.json"
+  },
+  "change": {
+    "goal": "工程效率评审 S4 第二批：L4 隔离包 MOBI 与 L5 RN 源码一致性",
+    "expected": "显式要求 MOBI 时包内有对应 ABI 的非空库；过期的 RN 输入在 Gradle 前阻断。",
+    "actual": "x86_64 补编、同包四次开书与 JS 过期反例通过。启动等待超时另记。",
+    "rootCauseEvidence": "旧验包器只检查 RN 库及包内字节；预编译库仅 ARM，直接覆盖原 bundle 会掩盖差异。",
+    "files": [
+      "validation/build-current-ascii-android.ps1",
+      "validation/check-rn-apk.py",
+      "validation/test_check_rn_apk.py",
+      "validation/mobi-qa.init.gradle",
+      "validation/check_rn_bundle.py",
+      ".github/workflows/android.yml",
+      "CONTRIBUTING.md",
+      "TESTING.md",
+      "DEVELOPMENT_WORKFLOW.md"
+    ]
+  },
+  "environment": {
+    "python": "3.13.0",
+    "git": "git version 2.56.1.windows.2",
+    "jdk": "17.0.21.1",
+    "gradleWrapper": "9.4.1",
+    "androidCompileSdk": "37",
+    "node": "v26.13.1",
+    "os": "Windows-11-10.0.26300-SP0",
+    "gradle": "9.4.1",
+    "npm": "11.20.0",
+    "typescript": "6.0.3",
+    "ndk": "27.0.12077973",
+    "targetSdk": 35,
+    "deviceModel": "Android SDK built for x86_64",
+    "androidApi": "37",
+    "adbSerial": "emulator-5596",
+    "avd": "OpenLeafDocuments",
+    "abi": "x86_64"
+  },
+  "commands": [
+    "python -B -m unittest discover -s validation -p <test_check_rn_apk.py | test_classify_change_types.py | test_workspace_manifest.py> -v",
+    "python validation/classify_change_types.py --paths-file build/s4-b2-20261228/paths.json --evidence build/s4-b2-20261228/classification.json",
+    "python -B -X utf8 validation/run-core-tests.py --output-dir build/s4-b2-20261228/core",
+    "npm.cmd test",
+    "npm.cmd run typecheck",
+    "npm.cmd run bundle:android -- --bundle-output <run>/index.android.bundle --assets-dest <run>/res --max-workers 2 (two isolated runs)",
+    "python -B -X utf8 validation/check_rn_bundle.py",
+    "pwsh -File validation/build-current-ascii-android.ps1 -TargetAbi x86_64 -RequireMobi",
+    "gradlew.bat --offline --no-daemon --max-workers=1 --console=plain \"-Dorg.gradle.jvmargs=-Xmx1300m -XX:+UseSerialGC -Dfile.encoding=UTF-8\" \"-Pkotlin.compiler.execution.strategy=in-process\" -PlocalReaderQa -PtargetAbi=x86_64 --init-script validation/mobi-qa.init.gradle :app:testDebugUnitTest :app:lintDebug",
+    "python -B validation/workspace_manifest.py verify --run openleaf-ascii-qa-20261228-154021-124 --stage D:/qa/openleaf-ascii-qa-20261228-154021-124",
+    "python -B validation/require_checks.py (CHECK_RESULTS from check-results.json)",
+    "emulator -avd OpenLeafDocuments -no-snapshot -no-snapshot-save -no-window -no-audio -no-boot-anim -gpu swiftshader -port 5596 -memory 1536 -cores 2",
+    "python -B -X utf8 build/s4-b2-20261228/smoke.py install",
+    "python -B -X utf8 build/s4-b2-20261228/smoke.py smoke",
+    "adb -s emulator-5596 logcat -b events -d -T \"12-28 15:47:12.000\"",
+    "validation/rotate-build-runs.ps1 -RunName <run> -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "L4-01",
+      "name": "缺库、空库、额外 ABI 与包内陈旧 JS 回归",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/l4-baseline.json",
+        "build/s4-b2-20261228/apk-tests.log",
+        "build/s4-b2-20261228/arm-checks.log"
+      ],
+      "note": "改动前同类缺库样本误过。两种 ARM ABI 只测预编译分支。"
+    },
+    {
+      "id": "L4-02",
+      "name": "x86_64 独立补编、单 ABI 验包、NDK 与包内库摘要相同",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/qa.log",
+        "build/s4-b2-20261228/apk.json",
+        "build/s4-b2-20261228/verify.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "L4-03",
+      "name": "安装前后核对包名、版本、ABI 和 SHA-256",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/arm/before.json",
+        "build/s4-b2-20261228/arm/identity.json",
+        "build/s4-b2-20261228/arm/install.log",
+        "build/s4-b2-20261228/apk.json"
+      ],
+      "note": ""
+    },
+    {
+      "id": "L4-04",
+      "name": "TXT 与 MOBI 正文、EPUB 内容尺寸、返回重开",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/arm/txt-ui.xml",
+        "build/s4-b2-20261228/arm/mobi-ui.xml",
+        "build/s4-b2-20261228/arm/epub-ui.xml",
+        "build/s4-b2-20261228/arm/reopen-ui.xml",
+        "build/s4-b2-20261228/arm/epub-metrics.json",
+        "build/s4-b2-20261228/arm/reopen-metrics.json",
+        "build/s4-b2-20261228/arm/txt-back.txt",
+        "build/s4-b2-20261228/arm/mobi-back.txt",
+        "build/s4-b2-20261228/arm/epub-back.txt",
+        "build/s4-b2-20261228/arm/reopen-back.txt",
+        "build/s4-b2-20261228/device.log",
+        "build/s4-b2-20261228/arm/commands.txt"
+      ],
+      "note": "TXT 与首次 EPUB 的 am start -W 等待超时，随后前台、正文或布局以及退出均通过。"
+    },
+    {
+      "id": "L4-05",
+      "name": "同一设备自安装起崩溃与 ANR 检查",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/arm/start.txt",
+        "build/s4-b2-20261228/arm/crash-smoke.log",
+        "build/s4-b2-20261228/arm/events-full.json"
+      ],
+      "note": "crash 缓冲区为空，575 行事件中 140 行关联 QA，未见 am_anr/am_crash。另有 5 条 wm_failed_to_pause。"
+    },
+    {
+      "id": "L5-01",
+      "name": "固定本机工具链独立重打两次，原始输入与 APK 的 JS 字节一致",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/repro.json",
+        "build/s4-b2-20261228/repeat1/metro.log",
+        "build/s4-b2-20261228/repeat2/metro.log",
+        "build/s4-b2-20261228/qa.log",
+        "build/s4-b2-20261228/apk.json"
+      ],
+      "note": ""
+    },
+    {
+      "id": "L5-02",
+      "name": "只改 JS 时保留旧 bundle，验证比较器能拦截",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/metro-stage.log",
+        "build/s4-b2-20261228/isolated-base.log",
+        "build/s4-b2-20261228/isolated-stale.log",
+        "build/s4-b2-20261228/stale.json",
+        "build/s4-b2-20261228/verify.log"
+      ],
+      "note": "暂存工程直接运行 Metro 无法解析联接；仅对隔离样本临时指定依赖 watchFolders，再做同配置对照并恢复。正式入口在原工程重打。"
+    },
+    {
+      "id": "B2-01",
+      "name": "分类与汇总自测",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/classification.json",
+        "build/s4-b2-20261228/selftests.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "B2-02",
+      "name": "清单回归",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/manifest-tests.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "B2-03",
+      "name": "JVM 核心回归",
+      "status": "PASS",
+      "passed": 168,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/core/results.json",
+        "build/s4-b2-20261228/core.log"
+      ],
+      "note": "按 runner 默认排除 CatalogProtocolTest。"
+    },
+    {
+      "id": "B2-04",
+      "name": "RN 单测与类型检查",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/rn.log",
+        "build/s4-b2-20261228/typecheck.log"
+      ],
+      "note": ""
+    },
+    {
+      "id": "B2-05",
+      "name": "Android 单测与 Lint",
+      "status": "PASS",
+      "passed": 84,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/android-checks.log",
+        "build/s4-b2-20261228/android-quoted.log",
+        "build/s4-b2-20261228/unit-lint.json"
+      ],
+      "note": "初次 PowerShell 拆分点号参数，Gradle 未找到任务；完整引用参数后成功。Lint 0 错误、293 警告。"
+    },
+    {
+      "id": "B2-06",
+      "name": "本地 full 汇总与输入复核",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/check-results.json",
+        "build/s4-b2-20261228/required.log",
+        "build/s4-b2-20261228/verify.log",
+        "build/s4-b2-20261228/changes.json"
+      ],
+      "note": ""
+    },
+    {
+      "id": "B2-07",
+      "name": "工作树、AVD 收尾与本轮轮换",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/worktree-close.log",
+        "build/s4-b2-20261228/avd-close.log",
+        "build/s4-b2-20261228/rotation.json"
+      ],
+      "note": ""
+    },
+    {
+      "id": "B2-08",
+      "name": "远端 Actions 与真机验收",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [],
+      "note": "本批只做本地工作流核对和隔离模拟器冒烟。"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "bytes": 46602945,
+      "sha256": "cee80567a74f06c0c05987151582df0b21fc0d14d63087b715b54d2f5780199f",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "stagingRun": "openleaf-ascii-qa-20261228-154021-124",
+      "retained": false,
+      "installedSha256": "cee80567a74f06c0c05987151582df0b21fc0d14d63087b715b54d2f5780199f",
+      "mobiSha256": "0afd883ae7a1d5853dcd5154138b37167a71747a1015499b97c49d0d59b8203d",
+      "bundleSha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213"
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "s4b228.txt",
+      "sha256": "96ffb386bbb4fe2400ee2bba6320cd7ff75ed9760d94380ddcae43987180ace9"
+    },
+    {
+      "name": "s4b228.mobi",
+      "sha256": "bb33217f3369d8ca6c5a373ca8e21a151be5494f5de6623aa9e7f42fb5fed743"
+    },
+    {
+      "name": "qa-two-chapters.epub",
+      "sha256": "a8717bdbc50cbc75a80b28421fe2661cfe730c40226507385b86711fcfd22241"
+    }
+  ],
+  "limitations": [
+    "本地 Windows Node v26.13.1；未在 Linux Node 22 的远端 CI 执行，未实测 ARM 设备。",
+    "功能冒烟不评判启动性能。保留两次等待超时与 5 条 wm_failed_to_pause，原因未定。",
+    "本地存在未提交输入；临时包随 QA 工作树移除，摘要保留。未发布。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "deviceWaitMs": {
+    "txt": {
+      "status": "timeout",
+      "waitMs": 10842
+    },
+    "mobi": {
+      "status": "ok",
+      "waitMs": 8827
+    },
+    "epub": {
+      "status": "timeout",
+      "waitMs": 11370
+    },
+    "reopen": {
+      "status": "ok",
+      "waitMs": 8262
+    }
+  }
+}

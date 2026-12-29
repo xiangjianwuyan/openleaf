@@ -7,24 +7,31 @@ import android.os.Looper;
 
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
-import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.ByteArrayDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioOffloadSupport;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.extractor.Extractor;
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
+import androidx.media3.extractor.text.SubtitleExtractor;
 
 import org.openleaf.reader.core.AudioDsp;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -36,6 +43,7 @@ import java.util.Locale;
  * 音频焦点 / becoming-noisy 沿用 0.13.0 Activity 原逻辑（封装只暴露 setVolume 供 ducking），
  * 避免 ExoPlayer 内部焦点处理与既有回调双重管理造成行为漂移。</p>
  */
+@androidx.annotation.OptIn(markerClass = UnstableApi.class)
 public final class OpenLeafPlayer {
     /** debug-only 播放状态日志 tag；所有日志由 debugLog 守卫。 */
     private static final String TAG = "OL-PlaybackState";
@@ -49,15 +57,18 @@ public final class OpenLeafPlayer {
         void onCompletion();
         void onError(String reason);
         void onTracksChanged();
+        default void onIsPlayingChanged(boolean playing) { }
+        default void onPositionDiscontinuity() { }
     }
 
     private final ExoPlayer player;
+    private final Context appContext;
     /** 阶段 2-A 音效链；null 表示未启用（老构造路径，零回归）。 */
     private final AudioProcessorChain audioChain;
     private final Handler fadeHandler = new Handler(Looper.getMainLooper());
     private Runnable fadeRunnable;
     private Listener listener;
-    private MediaItem.SubtitleConfiguration subtitle;
+    private VideoSubtitle subtitle;
     private boolean preparedNotified, endedNotified;
 
     /** 原构造路径：无音效链，行为与 0.31.0 逐字一致。 */
@@ -68,6 +79,7 @@ public final class OpenLeafPlayer {
      * 并显式关闭 audio offload —— 否则 processor 会被静默绕过、开关无效且无报错。
      */
     @UnstableApi public OpenLeafPlayer(Context context, AudioProcessorChain chain) {
+        appContext = context.getApplicationContext();
         this.debugLog = (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         this.audioChain = chain;
         AudioAttributes attributes = new AudioAttributes.Builder()
@@ -104,6 +116,16 @@ public final class OpenLeafPlayer {
                 }
             }
 
+            @Override public void onIsPlayingChanged(boolean isPlaying) {
+                if (listener != null) listener.onIsPlayingChanged(isPlaying);
+            }
+
+            @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,
+                                                          Player.PositionInfo newPosition, int reason) {
+                if (audioChain != null) audioChain.clearSpectrum();
+                if (listener != null) listener.onPositionDiscontinuity();
+            }
+
             @Override public void onPlayerError(PlaybackException error) {
                 if (listener != null) {
                     listener.onError("未知错误（" + error.getClass().getSimpleName() + "）");
@@ -125,25 +147,18 @@ public final class OpenLeafPlayer {
 
     public void setListener(Listener l) { listener = l; }
 
-    /** 设置字幕（SAF 选 .srt/.vtt）；在 setMediaItem 之前或之后调用均可。 */
-    public void setSubtitle(Uri uri, String mime) {
-        if (uri == null) return;
-        String kind = mime;
-        if (kind == null || kind.isEmpty()) {
-            String name = uri.getLastPathSegment();
-            String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
-            kind = lower.endsWith(".vtt") ? MimeTypes.TEXT_VTT
-                    : lower.endsWith(".srt") ? MimeTypes.APPLICATION_SUBRIP : MimeTypes.TEXT_VTT;
-        }
-        subtitle = new MediaItem.SubtitleConfiguration.Builder(uri)
-                .setMimeType(kind)
-                .setLanguage("zh")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build();
+    /** 下次装载只使用已成功读取的字幕。移除或读取失败时传空，释放上次读取的内容。 */
+    void setSubtitle(VideoSubtitle value) {
+        subtitle = value;
     }
 
     /** 装载媒体并立即 prepare；重复调用会替换当前 item（Activity 切歌走 release + 重建）。 */
     public void setMediaItem(Uri uri, String mime) {
+        setMediaItem(uri, mime, C.TIME_UNSET);
+    }
+
+    /** 重新准备视频时直接从指定毫秒位置开始，避免先播片头再定位。 */
+    public void setMediaItem(Uri uri, String mime, long startPositionMs) {
         if (uri == null) throw new IllegalArgumentException("uri 不能为空");
         if (debugLog) {
             // 隐私：只打 URI 最后一段（文件名/文档 id），绝不打完整 content:// 或文件路径
@@ -153,11 +168,27 @@ public final class OpenLeafPlayer {
         }
         MediaItem.Builder builder = new MediaItem.Builder().setUri(uri);
         if (mime != null && !mime.isEmpty()) builder.setMimeType(mime);
-        if (subtitle != null) builder.setSubtitleConfigurations(Collections.singletonList(subtitle));
         preparedNotified = false;
         endedNotified = false;
-        player.setMediaItem(builder.build());
+        if (subtitle == null) player.setMediaItem(builder.build(), startPositionMs);
+        else player.setMediaSource(withSubtitle(builder.build(), subtitle), startPositionMs);
         player.prepare();
+    }
+
+    /**
+     * Media3 默认按主片起点延迟加载外挂字幕。起点晚于最后一条字幕时，首次提取
+     * 没有输出样本，向前回看仍可能无字幕。让独立的 SRT/VTT 源从文件头准备索引，
+     * 主片仍按原位置装载一次；普通跳转不重开主片，也不改变无字幕视频或音频的路径。
+     */
+    private MediaSource withSubtitle(MediaItem video, VideoSubtitle caption) {
+        Format format = new Format.Builder().setSampleMimeType(caption.mime())
+                .setLanguage("zh").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build();
+        // 合并源会等待字幕准备。即使重新定位，也只读本次拿到的字节，不再向提供器发起请求。
+        var captions = new ProgressiveMediaSource.Factory(() -> new ByteArrayDataSource(caption.bytes()),
+                () -> new Extractor[]{new SubtitleExtractor(new DefaultSubtitleParserFactory().create(format), format)})
+                .createMediaSource(MediaItem.fromUri(caption.uri()));
+        var picture = new DefaultMediaSourceFactory(appContext).createMediaSource(video);
+        return new MergingMediaSource(picture, captions);
     }
 
     public void play() { player.play(); }
@@ -166,6 +197,7 @@ public final class OpenLeafPlayer {
     public long duration() { return player.getDuration(); }
     public long position() { return player.getCurrentPosition(); }
     public boolean isPlaying() { return player.isPlaying(); }
+    boolean wantsPlayback() { return player.getPlayWhenReady(); }
     public void setVolume(float volume) { player.setVolume(volume); }
     /** 0.43.0 播放倍速：ExoPlayer 的 PlaybackParameters 倍速，切歌重建后需由调用方重施。 */
     public void setPlaybackSpeed(float speed) { player.setPlaybackSpeed(speed); }
@@ -187,38 +219,88 @@ public final class OpenLeafPlayer {
         fadeHandler.post(fadeRunnable);
     }
 
-    /** 音轨标签（多音轨 UI 在 T03；此处只提供数据）。 */
-    @UnstableApi public List<String> trackLabels() {
-        List<String> labels = new ArrayList<>();
-        Tracks tracks = player.getCurrentTracks();
-        for (Tracks.Group group : tracks.getGroups()) {
-            if (group.getType() != C.TRACK_TYPE_AUDIO) continue;
-            for (int i = 0; i < group.length; i++) {
-                androidx.media3.common.Format format = group.getTrackFormat(i);
-                String label = format.label;
-                if (label == null || label.isEmpty()) label = format.language;
-                labels.add(label == null || label.isEmpty() ? "音轨 " + (labels.size() + 1) : label);
-            }
+    static final class AudioTrack {
+        final androidx.media3.common.TrackGroup group;
+        final int index;
+        final String label;
+        final boolean selected, supported;
+        AudioTrack(Tracks.Group group, int index, String label) {
+            this.group=group.getMediaTrackGroup(); this.index=index; this.label=label;
+            selected=group.isTrackSelected(index); supported=group.isTrackSupported(index);
         }
-        return labels;
     }
 
-    /** 按 {@link #trackLabels()} 的下标选择音轨。 */
-    @UnstableApi public void selectTrack(int index) {
-        int seen = -1;
+    @UnstableApi List<AudioTrack> audioTracks() {
+        List<AudioTrack> result = new ArrayList<>();
         for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
             if (group.getType() != C.TRACK_TYPE_AUDIO) continue;
-            for (int i = 0; i < group.length; i++) {
-                if (++seen == index) {
-                    TrackSelectionParameters params = player.getTrackSelectionParameters()
-                            .buildUpon()
-                            .setOverrideForType(new TrackSelectionOverride(group.getMediaTrackGroup(), i))
-                            .build();
-                    player.setTrackSelectionParameters(params);
-                    return;
+            for (int i=0;i<group.length;i++) {
+                var format=group.getTrackFormat(i);
+                String label=format.label;
+                if(label==null||label.isEmpty())label=format.language;
+                result.add(new AudioTrack(group,i,label==null||label.isEmpty()?"音轨 "+(result.size()+1):label));
+            }
+        }
+        return result;
+    }
+
+    @UnstableApi boolean selectAudioTrack(AudioTrack choice) {
+        for(AudioTrack current:audioTracks()) {
+            if(current.index==choice.index&&current.group.equals(choice.group)&&current.supported) {
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .setOverrideForType(new TrackSelectionOverride(current.group,current.index)).build());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 0.68.0 音频解码规格摘要（如 "Hi-Res · FLAC · 96kHz · 1411kbps"），用于播放器音质徽章。 */
+    @UnstableApi public String audioFormatSummary() {
+        androidx.media3.common.Format fmt = player.getAudioFormat();
+        if (fmt == null) {
+            for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
+                if (group.getType() == C.TRACK_TYPE_AUDIO && group.length > 0 && group.isSelected()) {
+                    fmt = group.getTrackFormat(0);
+                    break;
                 }
             }
         }
+        if (fmt == null) return "";
+        String codec = formatCodecName(fmt.sampleMimeType, fmt.codecs);
+        List<String> parts = new ArrayList<>();
+        boolean hiRes = fmt.sampleRate > 48000 || "FLAC".equals(codec) || "ALAC".equals(codec) || "WAV".equals(codec) || "DSD".equals(codec);
+        if (hiRes) parts.add(fmt.sampleRate > 48000 ? "Hi-Res" : "无损");
+        if (!codec.isEmpty()) parts.add(codec);
+        if (fmt.sampleRate > 0) {
+            if (fmt.sampleRate % 1000 == 0) parts.add((fmt.sampleRate / 1000) + "kHz");
+            else parts.add(String.format(Locale.ROOT, "%.1fkHz", fmt.sampleRate / 1000f));
+        }
+        if (fmt.bitrate > 0) parts.add((fmt.bitrate / 1000) + "kbps");
+        if (fmt.channelCount == 1) parts.add("单声道");
+        else if (fmt.channelCount == 2) parts.add("立体声");
+        else if (fmt.channelCount > 2) parts.add(fmt.channelCount + "声道");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) sb.append(" · ");
+            sb.append(parts.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static String formatCodecName(String mime, String codecs) {
+        String s = mime != null ? mime.toLowerCase(Locale.ROOT) : "";
+        if (s.contains("flac")) return "FLAC";
+        if (s.contains("alac")) return "ALAC";
+        if (s.contains("opus")) return "OPUS";
+        if (s.contains("vorbis")) return "OGG";
+        if (s.contains("mpeg")) return "MP3";
+        if (s.contains("mp4a") || s.contains("aac")) return "AAC";
+        if (s.contains("raw") || s.contains("pcm")) return "WAV";
+        if (s.contains("ac3")) return "AC3";
+        if (s.contains("eac3")) return "E-AC3";
+        if (codecs != null && !codecs.isEmpty()) return codecs.toUpperCase(Locale.ROOT);
+        return "";
     }
 
     /** 释放播放器与淡入回调；调用后本实例不可再用。 */
@@ -226,6 +308,7 @@ public final class OpenLeafPlayer {
         if (debugLog) android.util.Log.d(TAG, "release");
         fadeHandler.removeCallbacks(fadeRunnable);
         fadeRunnable = null;
+        subtitle = null;
         listener = null;
         player.release();
     }

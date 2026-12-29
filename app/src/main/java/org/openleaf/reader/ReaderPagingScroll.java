@@ -1,6 +1,8 @@
 package org.openleaf.reader;
 
 import android.content.Context;
+import android.animation.ValueAnimator;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -16,22 +18,53 @@ import org.openleaf.reader.core.PageMotionPolicy;
 final class ReaderPagingScroll extends ScrollView {
     interface Turns { boolean turn(int direction); }
 
-    /** 短按分区：yFraction 为按下点在视口内的比例（0 顶、1 底）。 */
     interface Taps {
-        void tap(float yFraction);
-
-        /** 滚动模式已经到顶/到底还继续朝该方向滑：direction 1 向下、-1 向上。 */
-        default void edge(int direction) { }
+        void tap(float xFraction, float yFraction);
+        void edge(int direction);
+        default boolean adjusts(boolean left) { return false; }
+        default void adjust(boolean left, float change, boolean finish) { }
     }
 
     private final float slop;
     private final float swipeDistance;
     private final Turns turns;
     private final Taps taps;
-    private boolean paged, selection, swiping, multi, moved, previous, next;
-    private float downX, downY;
+    private boolean paged, selection, selectingGesture, swiping, multi, moved, previous, next;
+    private float downX, downY, topEdgeY, bottomEdgeY;
     private long downTime;
+    private int pageTop;
+    private android.widget.TextView body;
+
+    void setBody(android.widget.TextView body) { this.body = body; }
+
+    /** Bottom of the last complete text line, in viewport coordinates. */
+    int completeLineBottom() {
+        if (body == null || body.getLayout() == null) return getHeight();
+        android.text.Layout layout = body.getLayout();
+        View content = getChildAt(0);
+        int origin = (content == null ? 0 : content.getTop()) + body.getTop()
+                + body.getTotalPaddingTop() - getScrollY();
+        int available = getHeight() - getPaddingBottom() - origin;
+        if (available >= layout.getHeight()) return getHeight();
+        if (available <= 0) return Math.max(0, origin);
+        int line = layout.getLineForVertical(available);
+        int bottom = layout.getLineBottom(line) <= available
+                ? layout.getLineBottom(line) : layout.getLineTop(line);
+        return Math.max(0, Math.min(getHeight(), origin + bottom));
+    }
     private int pageBottom = -1;
+    private boolean adjusting;
+    private boolean adjustLeft;
+    static final int PAPER_TURN = 3;
+    static final int COVER_TURN = 4;
+    static final int INK_WASH_TURN = 5;
+    private float appliedAdjust;
+    private Bitmap pendingPage, turningPage;
+    private int pendingPaper, turningPaper, paperDirection;
+    private int turnMode;
+    private float paperProgress;
+    private ValueAnimator paperAnimator;
+    private final ReaderPagePainter pagePainter = new ReaderPagePainter();
 
     ReaderPagingScroll(Context context, Turns turns, Taps taps) {
         super(context);
@@ -49,9 +82,13 @@ final class ReaderPagingScroll extends ScrollView {
         invalidate();
     }
 
-    void setSelectionActive(boolean active) { selection = active; }
+    void setSelectionActive(boolean active) {
+        selection = active;
+        if (active) selectingGesture = true;
+    }
 
-    void frame(int bottom, boolean canPrevious, boolean canNext) {
+    void frame(int top, int bottom, boolean canPrevious, boolean canNext) {
+        pageTop = top;
         pageBottom = bottom;
         previous = canPrevious;
         next = canNext;
@@ -59,9 +96,20 @@ final class ReaderPagingScroll extends ScrollView {
     }
 
     void stopMotion() {
+        pendingPage = null;
+        turningPage = null;
+        ValueAnimator animator = paperAnimator;
+        paperAnimator = null;
+        if (animator != null) animator.cancel();
+        invalidate();
         animate().cancel();
-        setTranslationX(0);
         setAlpha(1f);
+        turnMode = 0;
+        View content = getChildAt(0);
+        if (content != null) {
+            content.animate().cancel();
+            content.setTranslationX(0f);
+        }
     }
 
     /**
@@ -86,12 +134,70 @@ final class ReaderPagingScroll extends ScrollView {
         }
     }
 
+    /** 在分页状态提交前截取旧页，供平移、覆盖、仿真和焚书效果绘制。 */
+    void preparePaperTurn(int motion, int paper) {
+        if (motion != 1 && motion != PAPER_TURN && motion != COVER_TURN && motion != INK_WASH_TURN) return;
+        stopMotion();
+        View content = getChildAt(0);
+        int width = getWidth(), height = getHeight();
+        if (!paged || selection || pageBottom <= pageTop || width <= 0 || height <= 0
+                || content == null || systemMotionDisabled()) return;
+        // At most ~4 MiB, even for very large screens. A failed capture never blocks a page turn.
+        double scale = Math.min(1d, Math.sqrt(1_048_576d / ((double) width * height)));
+        try {
+            Bitmap snapshot = Bitmap.createBitmap(Math.max(1, (int) (width * scale)),
+                    Math.max(1, (int) (height * scale)), Bitmap.Config.ARGB_8888);
+            snapshot.eraseColor(paper);
+            Canvas page = new Canvas(snapshot);
+            page.scale((float) snapshot.getWidth() / width, (float) snapshot.getHeight() / height);
+            page.clipRect(0, pageTop, width, Math.min(height, pageBottom));
+            page.translate(content.getLeft() - getScrollX(), content.getTop() - getScrollY());
+            content.draw(page);
+            pendingPaper = paper;
+            pendingPage = snapshot;
+        } catch (RuntimeException | OutOfMemoryError ignored) {
+            // Software capture can reject a hardware-only drawable. Keep the live destination page.
+        }
+    }
+
     void enter(int direction, int motion) {
+        Bitmap outgoing = pendingPage;
+        int paper = pendingPaper;
         stopMotion();
         if (motion == 0 || systemMotionDisabled()) return;
-        if (motion == 1) {
-            setTranslationX(direction * (float) getWidth());
-            animate().translationX(0f).setDuration(230).start();
+        if (motion == PAPER_TURN || motion == COVER_TURN || motion == INK_WASH_TURN
+                || motion == 1) {
+            if (outgoing == null || !paged || selection) return;
+            turningPage = outgoing;
+            turningPaper = paper;
+            paperDirection = direction;
+            paperProgress = 0f;
+            ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+            paperAnimator = animator;
+            animator.setDuration(360);
+            if (motion == 1) animator.setDuration(250);
+            if (motion == COVER_TURN || motion == INK_WASH_TURN) animator.setDuration(250);
+            turnMode = motion;
+            View content = getChildAt(0);
+            if (content != null && motion == 1) content.setTranslationX(direction * (float) getWidth());
+            animator.addUpdateListener(value -> {
+                paperProgress = (Float) value.getAnimatedValue();
+                if (content != null && motion == 1) {
+                    content.setTranslationX(direction * (1f - paperProgress) * getWidth());
+                }
+                invalidate();
+            });
+            animator.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator ended) {
+                    if (paperAnimator != ended) return;
+                    paperAnimator = null;
+                    turningPage = null;
+                    turnMode = 0;
+                    if (content != null) content.setTranslationX(0f);
+                    invalidate();
+                }
+            });
+            animator.start();
         } else {
             setAlpha(0f);
             animate().alpha(1f).setDuration(180).start();
@@ -100,80 +206,138 @@ final class ReaderPagingScroll extends ScrollView {
 
     @Override protected void dispatchDraw(Canvas canvas) {
         if (!paged || pageBottom < 0) {
+            int checkpoint = canvas.save();
+            canvas.clipRect(getScrollX(), getScrollY(), getScrollX() + getWidth(),
+                    getScrollY() + completeLineBottom());
             super.dispatchDraw(canvas);
+            canvas.restoreToCount(checkpoint);
             return;
         }
         int checkpoint = canvas.save();
-        canvas.clipRect(getScrollX(), getScrollY(), getScrollX() + getWidth(),
+        canvas.clipRect(getScrollX(), getScrollY() + pageTop, getScrollX() + getWidth(),
                 getScrollY() + Math.min(getHeight(), pageBottom));
         super.dispatchDraw(canvas);
         canvas.restoreToCount(checkpoint);
+        if (turningPage != null) {
+            // 共享绘制器只接收视口坐标；原生 ScrollView 的滚动偏移在此消除。
+            int motionSave = canvas.save();
+            canvas.translate(getScrollX(), getScrollY());
+            pagePainter.draw(canvas, turningPage, turningPaper, paperDirection, turnMode,
+                    paperProgress, getWidth(), getHeight());
+            canvas.restoreToCount(motionSave);
+        }
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        stopMotion();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stopMotion();
+        super.onDetachedFromWindow();
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (taps == null) return super.dispatchTouchEvent(event);
         int action = event.getActionMasked();
+        float x = event.getX();
+        float y = event.getY();
         if (action == MotionEvent.ACTION_DOWN) {
-            downX = event.getX();
-            downY = event.getY();
-            downTime = event.getEventTime();
-            swiping = false;
-            multi = false;
-            moved = false;
+            downX = x;
+            downY = y;
+            downTime = event.getDownTime();
+            selectingGesture = selection;
+            swiping = multi = moved = adjusting = false;
+            appliedAdjust = 0;
+            topEdgeY = bottomEdgeY = Float.NaN;
+            if (!paged) updateEdges(y);
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             multi = true;
         }
-        if (!paged) {
-            // 滚动模式：短按分区翻屏/切换工具条；到顶到底继续滑则接上一章/下一章，
-            // 长按仍交给 TextView 选词标注。
-            if (action == MotionEvent.ACTION_UP && !multi && !selection) {
-                float dy = event.getY() - downY;
-                boolean shortTap = event.getEventTime() - downTime < ViewConfiguration.getLongPressTimeout()
-                        && Math.abs(event.getX() - downX) < slop && Math.abs(dy) < slop;
-                if (shortTap) {
-                    if (taps != null) taps.tap(event.getY() / Math.max(1f, getHeight()));
-                } else if (Math.abs(dy) > slop * 3 && taps != null) {
-                    if (dy < 0 && !canScrollVertically(1)) taps.edge(1);
-                    else if (dy > 0 && !canScrollVertically(-1)) taps.edge(-1);
-                }
+
+        float dx = x - downX;
+        float dy = y - downY;
+        boolean canNavigate = !multi && !selectingGesture;
+        if (action == MotionEvent.ACTION_MOVE && canNavigate && !adjusting && !swiping) {
+            float edgeWidth = 28f * getResources().getDisplayMetrics().density;
+            adjustLeft = downX <= edgeWidth;
+            if ((adjustLeft || downX >= getWidth() - edgeWidth) && taps.adjusts(adjustLeft)
+                    && Math.abs(dy) > slop * 2 && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                cancelFrameworkTouch(event);
+                adjusting = true;
             }
-            return super.dispatchTouchEvent(event);
         }
-        if (action == MotionEvent.ACTION_MOVE) {
-            float dx = Math.abs(event.getX() - downX);
-            float dy = Math.abs(event.getY() - downY);
-            if (dx > slop || dy > slop) moved = true;
-            if (!swiping && !multi && !selection
-                    && event.getEventTime() - downTime < ViewConfiguration.getLongPressTimeout()) {
-                if (dx > slop * 2 && dx > dy * 1.5f) {
-                    MotionEvent cancel = MotionEvent.obtain(event);
-                    cancel.setAction(MotionEvent.ACTION_CANCEL);
-                    super.dispatchTouchEvent(cancel);
-                    cancel.recycle();
-                    swiping = true;
-                }
+        if (adjusting) {
+            boolean finish = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+                    || action == MotionEvent.ACTION_POINTER_DOWN;
+            if ((action == MotionEvent.ACTION_MOVE || finish) && canNavigate) {
+                float total = -dy / Math.max(1, getHeight());
+                taps.adjust(adjustLeft, (total - appliedAdjust), finish);
+                appliedAdjust = total;
+            } else if (finish) taps.adjust(adjustLeft, 0, true);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) adjusting = false;
+            return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE && canNavigate) {
+            for (int i = 0; i < event.getHistorySize() && !moved; i++) {
+                moved = outsideSlop(event.getHistoricalX(i) - downX, event.getHistoricalY(i) - downY);
+            }
+            moved |= outsideSlop(dx, dy);
+            if (paged && !swiping && Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                cancelFrameworkTouch(event);
+                swiping = true;
             }
         }
         if (swiping) {
-            if (action == MotionEvent.ACTION_UP) {
-                float dx = event.getX() - downX;
-                if (!multi && Math.abs(dx) >= swipeDistance && Math.abs(dx) > Math.abs(event.getY() - downY) * 1.5f)
-                    turns.turn(dx < 0 ? 1 : -1);
+            if (action == MotionEvent.ACTION_UP && canNavigate && Math.abs(dx) >= swipeDistance
+                    && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                turns.turn(dx < 0 ? 1 : -1);
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) swiping = false;
             return true;
         }
-        if (action == MotionEvent.ACTION_UP && !multi && !selection && !moved
-                && event.getEventTime() - downTime < ViewConfiguration.getLongPressTimeout()) {
-            // 短按交给阅读页做分区翻页；先给子视图发 CANCEL，避免它把这次点击当成选词/链接点击。
-            MotionEvent cancel = MotionEvent.obtain(event);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancel);
-            cancel.recycle();
-            if (taps != null) taps.tap(event.getY() / Math.max(1f, getHeight()));
-            return true;
+
+        if (action == MotionEvent.ACTION_UP && canNavigate) {
+            if (!moved && !outsideSlop(dx, dy)
+                    && event.getEventTime() - downTime < ViewConfiguration.getLongPressTimeout()) {
+                // Let Android see the hold for selection, but never give a navigation tap a TextView UP.
+                cancelFrameworkTouch(event);
+                taps.tap(downX / Math.max(1f, getWidth()), downY / Math.max(1f, getHeight()));
+                return true;
+            }
+            if (!paged && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                int direction = dy < 0 ? 1 : -1;
+                float edgeY = direction > 0 ? bottomEdgeY : topEdgeY;
+                if ((edgeY - y) * direction >= slop * 3 && !canScrollVertically(direction)) {
+                    // End the platform drag without flinging the chapter we are about to replace.
+                    cancelFrameworkTouch(event);
+                    taps.edge(direction);
+                    return true;
+                }
+            }
         }
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) swiping = false;
-        return super.dispatchTouchEvent(event) || action == MotionEvent.ACTION_DOWN;
+        boolean handled = super.dispatchTouchEvent(event);
+        if (!paged && action == MotionEvent.ACTION_MOVE && canNavigate) updateEdges(y);
+        return handled || action == MotionEvent.ACTION_DOWN;
+    }
+
+    private boolean outsideSlop(float dx, float dy) {
+        return Math.abs(dx) >= slop || Math.abs(dy) >= slop;
+    }
+
+    private void updateEdges(float y) {
+        if (canScrollVertically(-1)) topEdgeY = Float.NaN;
+        else if (Float.isNaN(topEdgeY)) topEdgeY = y;
+        if (canScrollVertically(1)) bottomEdgeY = Float.NaN;
+        else if (Float.isNaN(bottomEdgeY)) bottomEdgeY = y;
+    }
+
+    private void cancelFrameworkTouch(MotionEvent event) {
+        MotionEvent cancel = MotionEvent.obtainNoHistory(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {

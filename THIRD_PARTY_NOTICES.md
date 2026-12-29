@@ -1,8 +1,8 @@
 # 第三方组件说明
 
-OpenLeaf 原创源代码及内置 welcome.txt 按 MIT License 提供，完整文本见 LICENSE。
+本文件仅记录随附组件及原有的版权声明；早期归档的原始声明保存在 `THIRD_PARTY_LICENSES/OpenLeaf-prior-copyright.txt`。
 
-自 0.14.0 起，应用打包以下第三方组件；其余字体、书籍、统计或广告 SDK 仍不打包。Android 系统提供的 SDK API、PdfRenderer、WebView 和系统字体由设备系统提供，其许可不因本项目的 MIT License 改变。
+自 0.14.0 起，应用打包以下第三方组件。Android 系统提供 SDK API、PdfRenderer、WebView 和系统字体。
 
 ### libmobi（MOBI / PRC / AZW / AZW3 解析）
 
@@ -35,8 +35,14 @@ OpenLeaf 原创源代码及内置 welcome.txt 按 MIT License 提供，完整文
 - **体积影响**：引入后 debug APK 由约 7.39MB 增至约 7.51MB（+0.11MB）；7z/CB7 未引入（后置），故未打包 commons-compress 等更重依赖。
 - **能力边界**：junrar 7.5.3 **仅支持 RAR4**；RAR5（含明文）明确拒绝并提示转为 RAR4/CBZ/ZIP，不实现任何 DRM 绕过。
 
-OpenLeaf 原创代码仍为 MIT，与 LGPL 组件以动态链接 + 独立 so 方式隔离，MIT 主体不被传染；Apache-2.0 组件按 Apache-2.0 条款独立声明，不混入 MIT。
+### OkHttp / Okio（可选云端 AI 请求）
+
+- **许可证**：Apache-2.0。完整条款见 `THIRD_PARTY_LICENSES/media3-APACHE-2.0.txt` 中的 Apache-2.0 通用许可文本。
+- **版本与来源**：OkHttp 4.12.0（https://github.com/square/okhttp），传递依赖 Okio 3.6.0（https://github.com/square/okio）。Gradle 通过 Maven Central 解析。
+- **用途**：仅用于用户发起的翻译、摘要、导图网络请求，提供单次调用总时限和在途取消。不替换书库下载等其它网络入口。
+- **测试依赖**：JUnit 4.13.2（EPL-1.0，https://github.com/junit-team/junit4），传递依赖 Hamcrest Core 1.3（BSD-3-Clause，https://github.com/hamcrest/JavaHamcrest）；这些测试依赖不打入应用 APK。
+
 
 构建使用 Android Gradle Plugin、Gradle 和 JDK，各自保留其原始许可。下载的 SDK 和本地工具不属于本项目原创源代码，也不随源码归档分发。后续引入任何库、字体、图标或书籍内容，应先评估许可证，并在此处补充名称、版本、来源与所需声明。
 
-图标为本项目内创建的矢量叶片图形，没有使用第三方图标包。示例短文为本项目原创文本。
+界面图标使用 lucide 图标字体（lucide-static 1.89.0，ISC 许可，https://lucide.dev）。字体文件位于 `app/src/main/assets/fonts/lucide.ttf`，许可全文见 `THIRD_PARTY_LICENSES/lucide-ISC.txt`。示例短文为本项目原创文本。

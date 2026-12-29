@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-23",
+  "workspace": {
+    "path": "OpenLeaf",
+    "commitOrSnapshotId": "96ec5c3 + local changes"
+  },
+  "target": "报告/UI交互原型对比-2026-12-23.html",
+  "environment": {
+    "browser": "Microsoft Edge 159.0.4402.78",
+    "viewport": "1600x2200",
+    "device": "desktop browser"
+  },
+  "checks": [
+    {
+      "id": "HTML-RENDER",
+      "name": "Default reader scene browser render",
+      "status": "PASS",
+      "result": "Screenshot captured and visually reviewed; title, tabs, global controls, paired reader mockups, logs, and explanatory card are visible without obvious clipping or blank regions.",
+      "evidence": [
+        "build/ui-prototype-review-2026-12-23/prototype-overview.png",
+        "报告/UI交互原型渲染复核-2026-12-23.md"
+      ]
+    },
+    {
+      "id": "HTML-INTERACTION",
+      "name": "All scene switching and interaction states",
+      "status": "NOT RUN",
+      "result": "Only the default reader scene was captured; audio, video, and specification scenes were not operated."
+    },
+    {
+      "id": "ANDROID-DEVICE",
+      "name": "Android native or WebView device rendering",
+      "status": "NOT RUN",
+      "result": "Desktop HTML rendering does not establish Android device behavior."
+    }
+  ],
+  "release": {
+    "sourceChanged": false,
+    "published": false
+  }
+}

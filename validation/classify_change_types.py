@@ -10,11 +10,25 @@ import subprocess
 import sys
 
 
+CORE_SOURCE_PREFIX = "app/src/main/java/org/openleaf/reader/core/"
+CORE_HELPERS = {
+    "app/src/main/java/org/openleaf/reader/LocalTextDocument.java",
+    "app/src/main/java/org/openleaf/reader/ExtensionPackTextReport.java",
+    "app/src/main/java/org/openleaf/reader/ReaderPaging.java",
+    "app/src/main/java/org/openleaf/reader/ExtensionPackBoundary.java",
+    "app/src/main/java/org/openleaf/reader/EpubPageLayout.java",
+}
+ANDROID_ONLY = (
+    "app/src/main/res/", "app/src/main/jniLibs/", "app/src/main/cpp/",
+    "app/src/debug/res/", "app/src/test/", "app/src/androidTest/",
+)
+
+
 def full_selection(reason, paths=None):
     return {
         "mode": "full",
         "core": True,
-        "rn": False,
+        "rn": True,
         "android": True,
         "full": True,
         "archive": False,
@@ -68,12 +82,55 @@ def classify_paths(paths, *, archive_allowed=False):
             return archive_selection(normalized)
         return full_selection("Mixed or unverified archive changes require all checks.", normalized)
 
-    # 0.65 主线没有 RN；只给可信归档和普通说明文档减量，其他变更保留原有整组检查。
-    if not all(is_documentation(path) for path in normalized):
-        return full_selection("Native main: run both JVM suites and Android checks.", normalized)
+    core = False
+    rn = False
+    android = False
+    for path in normalized:
+        if is_documentation(path):
+            continue
+        if path.endswith((".gradle", ".gradle.kts", ".cmake")) or path.split("/")[-1] in {
+            "CMakeLists.txt", "package.json", "package-lock.json", "npm-shrinkwrap.json", "gradle.properties",
+        }:
+            return full_selection("Shared build configuration changed.", normalized)
+        if path.startswith("core-tests/"):
+            core = True
+            continue
+        if path.startswith(CORE_SOURCE_PREFIX) or path in CORE_HELPERS:
+            core = True
+            android = True
+            continue
+        if path.startswith(("rn-shell/", "app/src/main/cpp/rn/")) or path == "app/src/main/assets/index.android.bundle":
+            rn = True
+            android = True
+            continue
+        if path.startswith(ANDROID_ONLY):
+            android = True
+            continue
+        # JVM and RN contract tests also read native sources and the manifest.
+        return full_selection("Shared, cross-layer or unknown path changed.", normalized)
+
+    if core and rn:
+        return full_selection("Combined changes require all checks.", normalized)
+    selected = [name for name, enabled in (("core", core), ("rn", rn), ("android", android)) if enabled]
+    if not selected:
+        return {
+            "mode": "docs",
+            "core": False,
+            "rn": False,
+            "android": False,
+            "full": False,
+            "archive": False,
+            "reason": "Only recognized Markdown documentation changed.",
+            "paths": normalized,
+        }
     return {
-        "mode": "docs", "core": False, "rn": False, "android": False, "full": False,
-        "archive": False, "reason": "Only recognized Markdown documentation changed.",
+        "mode": "+".join(selected),
+        "core": core,
+        "rn": rn,
+        "android": android,
+        "full": False,
+        "archive": False,
+        "reason": "Selected checks match the changed source paths.",
         "paths": normalized,
     }
 

@@ -1,12 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- ReactActivity extends AppCompatActivity, so the shell needs an AppCompat theme. -->
+    <style name="RnShellTheme" parent="BaseRnShellTheme" />
+    <style name="BaseRnShellTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">#F7F5F0</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F7F5F0</item>
+        <item name="android:navigationBarColor">#F7F5F0</item>
+        <!-- API 35+ override is isolated under values-v35/styles.xml. -->
+    </style>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#44403C</item>
+        <item name="android:colorAccent">#24594E</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#FAFAF9</item>
-        <item name="android:navigationBarColor">#FAFAF9</item>
+        <item name="android:statusBarColor">#F7F5F0</item>
+        <item name="android:navigationBarColor">#F7F5F0</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#FAFAF9</item>
+        <item name="android:windowBackground">#F7F5F0</item>
+        <item name="android:windowAnimationStyle">@style/ActivityEdgeMotion</item>
+    </style>
+    <!-- Activity windows only: root tabs stay within MainActivity and get no extra motion. -->
+    <style name="ActivityEdgeMotion" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/activity_edge_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/activity_edge_hold</item>
+        <item name="android:activityCloseEnterAnimation">@anim/activity_edge_hold</item>
+        <item name="android:activityCloseExitAnimation">@anim/activity_edge_exit</item>
     </style>
 </resources>

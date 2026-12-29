@@ -89,7 +89,7 @@ public final class LocalTextEditorActivity extends Activity {
     }
 
     private static final class SaveResult {
-        String notice, kind, uri, sha, pendingId;
+        String notice, kind, uri, sha, pendingId, pendingState;
         long size, resumeOffset = -1;
         byte[] hash;
         boolean sourceUnsafe;
@@ -133,7 +133,7 @@ public final class LocalTextEditorActivity extends Activity {
         root.addView(bar);
         LinearLayout tools=Ui.row(this);
         replace=Ui.button(this,"查找替换",this::showReplace);
-        clean=Ui.button(this,"清理乱码",this::confirmClean);
+        clean=Ui.button(this,"清理异常字符",this::confirmClean);
         undo = Ui.button(this, "撤销批量操作", this::undoBulk);
         tools.addView(replace, Ui.weight()); tools.addView(clean, Ui.weight()); tools.addView(undo, Ui.weight());
         root.addView(tools);
@@ -307,8 +307,9 @@ public final class LocalTextEditorActivity extends Activity {
 
     private void confirmClean() {
         if (busy || document == null) return;
-        new AlertDialog.Builder(this).setTitle("清理乱码")
-                .setMessage("将删除文本中的替换字符（U+FFFD）、孤立控制字符和开头 BOM，保留正常换行与制表。")
+        new AlertDialog.Builder(this).setTitle("清理异常字符")
+                .setMessage("此操作只会从当前草稿删除替换字符（U+FFFD）、孤立控制字符和开头 BOM，保留正常换行与制表。"
+                        + "它不能修复按错误编码解码造成的整段乱码；遇到这种情况，请返回阅读器的“编码检测 / 乱码修复”重新解码。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("清理", (d, w) -> {
                     String sourceText = editor.getText().toString();
@@ -430,6 +431,8 @@ public final class LocalTextEditorActivity extends Activity {
                 if (replaceOriginal && session.text.isEmpty()) throw new IOException("原文件不能为空，请保留正文或另存副本");
                 byte[] bytes = session.document.encode(session.text);
                 byte[] intended = LocalTextDocument.hash(bytes);
+                PendingWriteStore journal = new PendingWriteStore(app);
+                synchronized (PendingWriteStore.targetLock(target.toString())) {
                 if (replaceOriginal) {
                     if (app.checkUriPermission(sourceUri, callingPid, callingUid, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                             != PackageManager.PERMISSION_GRANTED) throw new IOException("没有原文件写入授权，请另存副本");
@@ -440,8 +443,8 @@ public final class LocalTextEditorActivity extends Activity {
                         }
                     }
                 }
-                PendingWriteStore journal = new PendingWriteStore(app);
-                result.pendingId = journal.prepare(target.toString(), sourceUri.toString(), session.originalHash,
+                result.pendingId = journal.prepareActive(target.toString(), sourceUri.toString(),
+                        replaceOriginal ? session.originalHash : null,
                         intended, bytes.length, replaceOriginal, bookId);
                 writeAttempted = true;
                 try (OutputStream out = app.getContentResolver().openOutputStream(target, "rwt")) {
@@ -455,6 +458,7 @@ public final class LocalTextEditorActivity extends Activity {
                             throw new IOException("提供器保存后的内容不一致");
                     }
                     journal.updateState(result.pendingId, PendingWriteStore.COMMITTED, null);
+                    result.pendingState = PendingWriteStore.COMMITTED;
                     result.hash = intended;
                     result.kind = ContentContracts.EditKind.COVERED.name();
                     result.sha = ContentContracts.toHex(intended);
@@ -468,6 +472,7 @@ public final class LocalTextEditorActivity extends Activity {
                 }
                 result.uri = target.toString();
                 result.size = bytes.length;
+                }
             } catch (Exception failure) {
                 result.kind = conflict ? ContentContracts.EditKind.CONFLICT.name()
                         : ContentContracts.EditKind.FAILED.name();
@@ -476,8 +481,13 @@ public final class LocalTextEditorActivity extends Activity {
                 if (replaceOriginal && writeAttempted) result.notice += "。无法确认原件完整性；请先另存草稿，再检查原件。";
                 if (result.pendingId != null) {
                     try { new PendingWriteStore(app).updateState(result.pendingId,
-                            conflict ? PendingWriteStore.CONFLICT : PendingWriteStore.FAILED, result.notice); }
+                            PendingWriteStore.PREPARED, result.notice); }
                     catch (Exception ignored) { }
+                }
+            } finally {
+                PendingWriteStore.finishWrite(result.pendingId);
+                if (PendingWriteStore.COMMITTED.equals(result.pendingState)) {
+                    PendingWriteRecovery.reconcileAfterEditor(app, result.pendingId);
                 }
             }
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {

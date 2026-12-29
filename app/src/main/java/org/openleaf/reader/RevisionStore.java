@@ -35,7 +35,7 @@ public final class RevisionStore {
             row.put("source_uri", sourceUri == null ? "" : sourceUri);
             row.put("reason", "edit");
             row.put("created_at", System.currentTimeMillis());
-            db.insert("asset_revisions", null, row);
+            db.insertOrThrow("asset_revisions", null, row);
             // 关键：让 books.sha256 反映当前资产内容，否则 BookStore.open() 的校验必然失败
             ContentValues book = new ContentValues();
             book.put("sha256", revision.sha256);

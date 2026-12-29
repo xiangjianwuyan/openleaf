@@ -69,22 +69,27 @@ public final class LegadoActivity extends Activity {
         LinearLayout root = Ui.column(this);
         Ui.mount(this, root);
         LinearLayout top = Ui.row(this);
-        Ui.pad(top, 8);
-        top.addView(Ui.button(this, "返回", this::onBackPressed));
+        top.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 4));
+        top.addView(Ui.linkButton(this, "←", this::onBackPressed, "返回"));
         heading = Ui.title(this, "Legado 书源", 20);
-        Ui.pad(heading, 8);
+        heading.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 8), 0);
         top.addView(heading, Ui.weight());
         root.addView(top);
         status = Ui.text(this, "", 13, Ui.MUTED);
-        Ui.pad(status, 12);
+        status.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 8));
         root.addView(status);
         body = Ui.column(this);
-        body.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 12));
+        body.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), Ui.dp(this, 12));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         try {
             sourceStore = new SourceStore(this);
             sources.putAll(sourceStore.load());
+            keyword = SourceSearchIntent.readQuery(getIntent());
             home();
+            if (!keyword.isEmpty() && !sources.isEmpty()) {
+                source = new ArrayList<>(sources.values()).get(0);
+                search(1);
+            }
         } catch (Exception error) {
             home();
             status.setText("读取已保存书源失败。" + errorMessage(error));
@@ -95,9 +100,12 @@ public final class LegadoActivity extends Activity {
         reset(0, "Legado 书源");
         LinearLayout tools = Ui.row(this);
         tools.addView(Ui.primary(this, "导入 JSON", () -> pick(false)), Ui.weight());
+        Ui.hgap(tools, 8);
         tools.addView(Ui.button(this, "粘贴书源", this::paste), Ui.weight());
+        Ui.hgap(tools, 8);
         tools.addView(Ui.button(this, "导出", () -> pick(true)), Ui.weight());
         body.addView(tools);
+        Ui.gap(body, 8);
         LinearLayout tools2 = Ui.row(this);
         tools2.addView(Ui.button(this, "检查在线书更新", this::checkOnlineUpdates), Ui.weight());
         body.addView(tools2);

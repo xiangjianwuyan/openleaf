@@ -23,11 +23,14 @@ public final class EpubIllustratedTest {
                 +"<item id='c' href='text/ch1.xhtml' media-type='application/xhtml+xml'/>"
                 +"<item id='p' href='images/one.png' media-type='image/png'/>"
                 +"<item id='style' href='styles/book.css' media-type='text/css'/></manifest><spine><itemref idref='c'/></spine></package>");
-        put(files,"OPS/text/ch1.xhtml","<html xmlns='http://www.w3.org/1999/xhtml'><head><title>第一章</title></head><body>"+body+"</body></html>");
+        put(files,"OPS/text/ch1.xhtml","<html xmlns='http://www.w3.org/1999/xhtml'><head><title>第一章</title><link rel='stylesheet' href='../styles/book.css'/></head><body>"+body+"</body></html>");
         put(files,"OPS/styles/book.css","h1 {text-align:center} .center {text-align:center;} p.indent {text-indent:2em;line-height:1.8;} #mark {font-weight:bold}");
         files.put("OPS/images/one.png",PNG);return files;
     }
     private static void put(Map<String,byte[]> entries,String path,String text){entries.put(path,text.getBytes(StandardCharsets.UTF_8));}
+    private static void amend(Map<String,byte[]> files,String path,String original,String replacement){
+        put(files,path,new String(files.get(path),StandardCharsets.UTF_8).replace(original,replacement));
+    }
     private static File epub(Map<String,byte[]> entries)throws Exception{
         File file=File.createTempFile("openleaf-rich-",".epub");file.deleteOnExit();
         try(ZipOutputStream zip=new ZipOutputStream(Files.newOutputStream(file.toPath()))){
@@ -37,6 +40,62 @@ public final class EpubIllustratedTest {
     }
     private static BookParser.IllustratedBook open(String body)throws Exception{return BookParser.openIllustrated(epub(entries(body)));}
     public static void main(String[] args)throws Exception{
+        check("EPUB3 cover-image beats a decorative image named cover",()->{
+            Map<String,byte[]> files=entries("<p>正文</p>");
+            amend(files,"OPS/book.opf","<item id='p'", "<item id='decoration' href='images/cover-frame.jpg' media-type='image/jpeg'/>"
+                    +"<item properties='other cover-image' id='p'");
+            files.put("OPS/images/cover-frame.jpg", new byte[]{-1,-40,-1,0});
+            BookParser.CoverData cover=BookParser.discoverCover(epub(files));
+            require(cover!=null && java.util.Arrays.equals(PNG,cover.bytes),"wrong cover chosen");
+        });
+        check("EPUB2 guide resolves an XHTML wrapper with SVG xlink and a fragment",()->{
+            Map<String,byte[]> files=entries("<p>正文</p>");
+            amend(files,"OPS/book.opf","<manifest>","<guide><reference type='cover' href='text/front.xhtml#page'/></guide>"
+                    +"<manifest><item id='badge' href='images/badge.jpg' media-type='image/jpeg'/>"
+                    +"<item id='front' href='text/front.xhtml' media-type='application/xhtml+xml'/>");
+            files.put("OPS/images/badge.jpg",new byte[]{-1,-40,-1,0});
+            put(files,"OPS/text/front.xhtml","<html><body><svg xmlns:xlink='http://www.w3.org/1999/xlink'>"
+                    +"<image xlink:href='../images/one.png'/></svg></body></html>");
+            BookParser.CoverData cover=BookParser.discoverCover(epub(files));
+            require(cover!=null && java.util.Arrays.equals(PNG,cover.bytes),"ignored guide page");
+        });
+        check("broken cover candidates fall through to a usable local image",()->{
+            Map<String,byte[]> files=entries("<img src='../images/one.png'/>");
+            amend(files,"OPS/book.opf","</metadata><manifest>","<meta name='cover' content='broken'/></metadata><manifest>"
+                    +"<item id='broken' href='images/broken.png' media-type='image/png'/>"
+                    +"<item id='absent' href='missing.png' media-type='image/png' properties='cover-image'/>");
+            put(files,"OPS/images/broken.png","no raster here");
+            BookParser.CoverData cover=BookParser.discoverCover(epub(files));
+            require(cover!=null && java.util.Arrays.equals(PNG,cover.bytes),"stopped after a broken declaration");
+        });
+        check("MIME parameters, CSS BOM, stylesheet tokens and real raster bytes survive together",()->{
+            Map<String,byte[]> files=entries("<p>正文</p><img src='../images/one.png'/>");
+            amend(files,"OPS/book.opf","application/xhtml+xml","Application/XHTML+XML; charset=UTF-8");
+            amend(files,"OPS/book.opf","image/png","IMAGE/PNG");
+            amend(files,"OPS/book.opf","text/css","Text/CSS; charset=utf-8");
+            amend(files,"OPS/text/ch1.xhtml","rel='stylesheet'","rel='stylesheet' type='text/css; charset=utf-8'");
+            put(files,"OPS/styles/book.css","\ufeffp{color:navy;background-image:url('../images/one.png')}");
+            File file=epub(files);
+            BookParser.validateForImport(file,"epub",null);
+            try(BookParser.IllustratedBook book=BookParser.openIllustratedForReading(file)){
+                String html=book.html(0);
+                require(html.contains("color:navy;")&&html.contains("url(\"image/0\")")&&html.contains("src=\"image/0\""),html);
+                require(java.util.Arrays.equals(PNG,book.image("0").bytes),"lost raster");
+                require(!book.html(0,false).contains("color:navy;"),"author style toggle ignored");
+            }
+        });
+        check("missing or generic MIME inferred only for known manifest paths",()->{
+            Map<String,byte[]> files=entries("<img src='../images/one.png'/>");
+            amend(files,"OPS/book.opf","media-type='application/xhtml+xml'","");
+            amend(files,"OPS/book.opf","image/png","application/octet-stream");
+            amend(files,"OPS/book.opf","media-type='text/css'","");
+            File file=epub(files);
+            require(BookParser.parse(file,"epub").chapters.size()==1,"lost image-only chapter");
+            try(BookParser.IllustratedBook book=BookParser.openIllustrated(file)){
+                String html=book.html(0);
+                require(html.contains("text-indent:2em;") && html.contains("src=\"image/0\"") && book.image("0")!=null,html);
+            }
+        });
         check("semantic formatting and table/ruby retention",()->{
             try(BookParser.IllustratedBook book=open("<h1>正文</h1><p><strong>粗体</strong><em>斜体</em><br/>换行</p><ol start='3'><li>列表</li></ol><blockquote>引用</blockquote><table><tr><td colspan='2'>表格</td></tr></table><ruby>字<rt>zi</rt></ruby>")){
                 String html=book.html(0);require(book.size()==1&&book.bookTitle.equals("图文测试"),"metadata/spine incorrect");
@@ -52,7 +111,7 @@ public final class EpubIllustratedTest {
         });
         check("embedded style text is parsed and never executed raw",()->{
             try(BookParser.IllustratedBook book=open("<style>.note{text-align:center;color:red;}</style><p class='note'>说明</p>")){
-                String html=book.html(0);require(html.contains("text-align:center")&&html.contains("color:red")&&!html.contains("<style"),"style unsafe or ignored");
+                String html=book.html(0);require(html.contains("text-align:center")&&html.contains("color:red")&&html.contains("#epub-content .note{")&&!html.contains("<style>.note"),"style unsafe or ignored");
             }
         });
         check("relative raster image mapped to opaque token",()->{

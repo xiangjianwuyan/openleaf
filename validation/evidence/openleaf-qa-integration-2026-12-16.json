@@ -1,0 +1,376 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-16",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": "verified-inputs.json SHA-256 e39ca1a7158a0f818e9f474ba5f5ff529bce69d84e80ebea881f0237a4b8af87; 2755 files; post-build mismatches 0"
+  },
+  "change": {
+    "goal": "Repackage the current source snapshot and verify source-switch request isolation, source identity, pagination ID comparison, extension-pack invalid imports, device cleanup, and final delivery evidence.",
+    "expected": "All executed subscenarios are traceable to the standard QA APK SHA-256; incomplete scenarios remain BLOCKED or NOT RUN; deliver a reproducible APK/test APK and exact input manifest.",
+    "actual": "Build and automated checks pass. Native media instrumentation confirms request isolation and case-sensitive pagination ID handling, and extension-pack device acceptance passed. Full React Native page, reader, locator, and backup-readback scenarios remain incomplete. This is not a full 20-item acceptance pass and is not published.",
+    "rootCauseEvidence": "The invalid-import UI script stopped at duplicateId.json because duplicate IDs first require confirmation and a second install tap; the preserved log plus manual rejection evidence show the application rejected it and kept the prior installation unchanged. The prior core compile AccessDeniedException is retained in build/iteration-20261215/core/logs/compile.log; this batch retains the Gradle Prefab failure and successful retry in gradle.log and gradle-retry.log.",
+    "files": [
+      "build/qa-final-20261215/checks.json",
+      "build/qa-final-20261215/device-extension/invalid-import-results-reconciled.json",
+      "validation/evidence/openleaf-qa-integration-2026-12-16.json",
+      "报告/扩展包设备验收与集成验证报告-2026-12-16.md",
+      "交付/OpenLeaf-QA-2026-12-16/"
+    ]
+  },
+  "environment": {
+    "os": "Windows 11 amd64",
+    "jdk": "Temurin 21.0.13.1",
+    "node": "v26.13.1",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "V2324HA",
+    "androidApi": "32",
+    "adbSerial": "127.0.0.1:16576 (temporary MuMu index 6; deleted after acceptance)"
+  },
+  "commands": [
+    {
+      "command": "python -B validation/classify_change_types.py --event local --evidence build/qa-final-20261215/classification.json",
+      "result": "PASS: mode full; local event has no trusted base/head pair.",
+      "evidence": ["build/qa-final-20261215/classification.json", "build/qa-final-20261215/classification.log"]
+    },
+    {
+      "command": "python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+      "result": "PASS: 23 tests.",
+      "evidence": ["build/qa-final-20261215/classification-tests.log"]
+    },
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/qa-final-20261215/core",
+      "result": "PASS: 149 passed, 0 failed.",
+      "evidence": ["build/qa-final-20261215/core-run.log", "build/qa-final-20261215/core/results.json"]
+    },
+    {
+      "command": "Prior core compile attempt using the Unicode workspace path",
+      "result": "FAIL: javac reported AccessDeniedException for app/libs/jsoup-1.24.1.jar; the preserved ASCII-path rerun passed.",
+      "evidence": ["build/iteration-20261215/core/logs/compile.log", "build/qa-final-20261215/core-run.log"]
+    },
+    {
+      "command": "npm.cmd test; npm.cmd run typecheck; python validation/test-rn-picker-contract.py",
+      "result": "PASS: RN 55/55, TypeScript, picker contract 3/3.",
+      "evidence": ["build/qa-final-20261215/rn-test.log", "build/qa-final-20261215/typecheck.log", "build/qa-final-20261215/picker-contract.log"]
+    },
+    {
+      "command": "npm.cmd run bundle:android -- --max-workers 2",
+      "result": "PASS: Android bundle regenerated and packaged; SHA-256 0d56a40e0ce324bff4e46cf5c2637e181b4ddad64367d5e62a447707adb774fb.",
+      "evidence": ["build/qa-final-20261215/bundle.log", "build/qa-final-20261215/qa/index.android.bundle"]
+    },
+    {
+      "command": "gradlew.bat --no-daemon -PlocalReaderQa :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug --console=plain (through ASCII-mapped workspace/JDK/SDK/cache paths)",
+      "result": "PASS on retry: BUILD SUCCESSFUL; Android unit tests 38 passed across 8 groups; lint completed. The original failures remain preserved.",
+      "evidence": ["build/qa-final-20261215/gradle.log", "build/qa-final-20261215/gradle-retry.log"]
+    },
+    {
+      "command": "python validation/check-rn-apk.py",
+      "result": "PASS: APK embeds the current Android bundle; APK inspection confirms arm64-v8a, armeabi-v7a, x86, and x86_64.",
+      "evidence": ["build/qa-final-20261215/apk-check.log", "build/qa-final-20261215/qa/app-badging.log"]
+    },
+    {
+      "command": "python validation/require_checks.py with local result statuses derived from the preserved classification, core, RN/typecheck/picker, and Gradle outputs",
+      "result": "PASS: Required checks passed for full. This is a local aggregate of the recorded command results, not a GitHub Actions run.",
+      "evidence": ["build/qa-final-20261215/local-require-checks-input.json", "build/qa-final-20261215/local-require-checks.log", "build/qa-final-20261215/classification.json", "build/qa-final-20261215/core/results.json", "build/qa-final-20261215/rn-test.log", "build/qa-final-20261215/gradle-retry.log"]
+    },
+    {
+      "command": "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.MediaSourceInstrumentation",
+      "result": "PASS: 21 native media-source checks; instrumentation code -1.",
+      "evidence": ["build/qa-final-20261215/device/media-source-final.log"]
+    },
+    {
+      "command": "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.BackupRoundtripInstrumentation",
+      "result": "PASS: 8 backup roundtrip checks; instrumentation code -1. Backup readback instrumentation was not run on this candidate.",
+      "evidence": ["build/qa-final-20261215/device/backup-roundtrip-final.log"]
+    },
+    {
+      "command": "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ExtensionPackInstrumentation",
+      "result": "PASS: extension-pack parser/storage instrumentation; instrumentation code -1.",
+      "evidence": ["build/qa-final-20261215/device-extension/extension-pack-instrumentation.log"]
+    },
+    {
+      "command": "adb -s 127.0.0.1:16576 shell input tap / input text; adb -s 127.0.0.1:16576 shell uiautomator dump; adb -s 127.0.0.1:16576 shell screencap",
+      "result": "PASS: manual SAF/UI acceptance for valid, malformed, duplicate, oversized, invalid UTF-8, and NUL-containing text cases; exact subcase evidence is in the reconciled result file.",
+      "evidence": ["build/qa-final-20261215/device-extension/invalid-import-results-reconciled.json", "build/qa-final-20261215/device-extension/invalid-import-run.log"]
+    },
+    {
+      "command": "MuMuManager.exe control --vmindex 6 shutdown; MuMuManager.exe delete --vmindex 6; MuMuManager.exe info --vmindex all; adb devices -l",
+      "result": "PASS: temporary index 6 removed; index 0–5 retained; no QA emulator remains connected; physical device remains listed.",
+      "evidence": ["build/qa-final-20261215/mumu-index6-shutdown-final.log", "build/qa-final-20261215/mumu-index6-delete-final.log", "build/qa-final-20261215/mumu-inventory-final.json", "build/qa-final-20261215/mumu-index6-absent-final.log", "build/qa-final-20261215/adb-devices-after-cleanup.txt"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "G1",
+      "name": "Freeze and compare build inputs",
+      "status": "BLOCKED",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "The 2755-file current manifest and post-build zero-mismatch audit are present, but the prior baseline manifests cited by the plan are absent, so the required old-manifest comparison cannot be independently audited.",
+      "evidence": ["build/qa-final-20261215/input-freeze.txt", "build/qa-final-20261215/verified-inputs.json", "build/qa-final-20261215/input-audit-after-build.json"]
+    },
+    {
+      "id": "G2",
+      "name": "Run isolated source, core, RN, picker, and bundle checks",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": ["build/qa-final-20261215/classification.json", "build/qa-final-20261215/classification-tests.log", "build/qa-final-20261215/core-run.log", "build/qa-final-20261215/rn-test.log", "build/qa-final-20261215/typecheck.log", "build/qa-final-20261215/picker-contract.log", "build/qa-final-20261215/bundle.log"]
+    },
+    {
+      "id": "G3",
+      "name": "Build Android app/test APKs and run unit tests and lint",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": ["build/qa-final-20261215/gradle.log", "build/qa-final-20261215/gradle-retry.log", "build/qa-final-20261215/qa/app-output-metadata.json", "build/qa-final-20261215/qa/androidTest-output-metadata.json"]
+    },
+    {
+      "id": "G4",
+      "name": "Verify aggregated checks and standard QA artifacts",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": ["build/qa-final-20261215/apk-check.log", "build/qa-final-20261215/local-require-checks.log", "build/qa-final-20261215/qa/SHA256SUMS", "build/qa-final-20261215/qa/app-signature.log", "build/qa-final-20261215/qa/test-signature.log", "build/qa-final-20261215/qa/app-badging.log", "build/qa-final-20261215/gradle-retry.log"]
+    },
+    {
+      "id": "R1",
+      "name": "Verify the isolated QA device and installed APK hashes",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": ["build/qa-final-20261215/device-extension/app.sha256", "build/qa-final-20261215/device-extension/test.sha256", "build/qa-final-20261215/device-extension/version.txt", "build/qa-final-20261215/mumu-extension-info.json"]
+    },
+    {
+      "id": "R2",
+      "name": "Open TXT, MOBI, and EPUB and return to shelf",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "R3",
+      "name": "Verify navigation, rotation, lifecycle, and reading-position restoration",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "R4",
+      "name": "Verify file/folder import and system Open With flows",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "X1",
+      "name": "Verify source-switch request isolation, source labels, and accessibility",
+      "status": "BLOCKED",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "The same APK's native instrumentation confirms request isolation. The delayed A-to-B React Native page race, displayed source labels, and screen-reader distinction were not exercised on the page.",
+      "evidence": ["build/qa-final-20261215/device/media-source-final.log", "build/qa-final-20261215/rn-test.log"]
+    },
+    {
+      "id": "X2",
+      "name": "Verify pagination ID comparison and visible item behavior",
+      "status": "BLOCKED",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "Native instrumentation confirms case-sensitive repeated-ID pagination decisions. React Native page transitions, visible work IDs, and case-folded duplicate visibility were not verified on screen.",
+      "evidence": ["build/qa-final-20261215/device/media-source-final.log", "build/qa-final-20261215/rn-test.log"]
+    },
+    {
+      "id": "X3",
+      "name": "Verify source-aware playback routing, stale cards, and recreation",
+      "status": "BLOCKED",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "Native instrumentation covers source identity, manual stream routing, and recreation; the required same-name UI card, removed-source card, no-auto-replay, and MP4 screen scenarios remain unverified.",
+      "evidence": ["build/qa-final-20261215/device/media-source-final.log"]
+    },
+    {
+      "id": "X4",
+      "name": "Verify slow-source search, retry, errors, and concurrency in the UI",
+      "status": "BLOCKED",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "A controlled HTTPS source was unavailable; slow-source concurrency, UI retry, search timing, and user-visible empty/error states were not exercised.",
+      "evidence": ["build/qa-final-20261215/device/media-source-final.log"]
+    },
+    {
+      "id": "X5",
+      "name": "Verify extension-pack install, enablement, restart, invalid imports, and runtime inputs",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": ["build/qa-final-20261215/device-extension/invalid-import-results-reconciled.json", "build/qa-final-20261215/device-extension/window-installed-valid.xml", "build/qa-final-20261215/device-extension/window-report-after-restart.xml", "build/qa-final-20261215/device-extension/restart-after-invalid-imports.log", "build/qa-final-20261215/device-extension/extension-pack-instrumentation.log"]
+    },
+    {
+      "id": "L1",
+      "name": "Verify locating the active item in a long list",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "L2",
+      "name": "Verify locate behavior with search/group filters and playback progress",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "L3",
+      "name": "Verify CUE track handoff and locating the active track",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "L4",
+      "name": "Verify edited CUE playlist persistence and library metadata",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "D1",
+      "name": "Verify backup roundtrip and independent export readback",
+      "status": "BLOCKED",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "The candidate APK passed all 8 roundtrip checks with instrumentation code -1; the separate BackupReadbackInstrumentation with passed=5 and failed=0 was not run on this candidate.",
+      "evidence": ["build/qa-final-20261215/device/backup-roundtrip-final.log"]
+    },
+    {
+      "id": "D2",
+      "name": "Verify restore into an isolated target library and compare user data",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "D3",
+      "name": "Verify interrupted restore recovery and retry stages",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/qa-final-20261215/qa/openleaf-localreaderqa-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "9c187980b8e059a6098fae67f0316abb873955707b9e089142f86e577e3749ea"
+    },
+    {
+      "path": "build/qa-final-20261215/qa/openleaf-localreaderqa-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "56c4e651992e4567bffd58ece22a1b588503b5c7977834e2e91ad1ace6439d19"
+    },
+    {
+      "path": "build/qa-final-20261215/qa/index.android.bundle",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "0d56a40e0ce324bff4e46cf5c2637e181b4ddad64367d5e62a447707adb774fb"
+    },
+    {
+      "path": "build/qa-final-20261215/verified-inputs.json",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "e39ca1a7158a0f818e9f474ba5f5ff529bce69d84e80ebea881f0237a4b8af87"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "build/qa-final-20261215/fixtures/valid.json",
+      "size": 237,
+      "sha256": "02d081106c8c67d8ab945e7bf21bc094a80491a2f15702256a15ef95055a59b6"
+    },
+    {
+      "path": "build/qa-final-20261215/fixtures/schema2.json",
+      "size": 237,
+      "sha256": "11d0859707ddb0c8de4f1b8d0d849c41a7350dfe76342195df90d2f5b40b6033"
+    },
+    {
+      "path": "build/qa-final-20261215/fixtures/schemaString.json",
+      "size": 239,
+      "sha256": "c668e67dfea4c37079bebd56d5b1fc23b5b53eed8650f70750e070c8416d3e27"
+    },
+    {
+      "path": "build/qa-final-20261215/fixtures/too-large.txt",
+      "size": 1048577,
+      "sha256": "2cb74edba754a81d121c9db6833704a8e7d417e5b13d1a19f4a52f007d644264"
+    },
+    {
+      "path": "build/qa-final-20261215/fixtures/bad-utf8.bin",
+      "size": 7,
+      "sha256": "ee331438437a810987954ad1501a4586900799e40651478902df67333e9e7549"
+    },
+    {
+      "path": "build/qa-final-20261215/fixtures/binary.txt",
+      "size": 4,
+      "sha256": "a2e9768fee6bf5a0338f228bb28865c7eedd0345e5f104066c475442a1e31faa"
+    }
+  ],
+  "limitations": [
+    "The prior input manifest cited in the plan was unavailable; G1 is BLOCKED despite the current 2755-file input manifest and post-build zero-mismatch audit.",
+    "The React Native source-switch page, source labels/accessibility, pagination rendering, and slow-source UI scenarios were not fully exercised; X1-X4 are BLOCKED.",
+    "The separate backup readback instrumentation was not run against this candidate; D1 is BLOCKED.",
+    "Reader lifecycle/import acceptance R2-R4, locator/CUE acceptance L1-L4, and restore acceptance D2-D3 were not run.",
+    "Malformed and unreadable text shows the generic runtime message “运行失败”; oversized text shows INPUT_TOO_LARGE with the byte-limit message.",
+    "This is a local QA candidate, not published. No Git metadata was available, so no commit ID is claimed."
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "statusCounts": {
+    "PASS": 5,
+    "BLOCKED": 6,
+    "NOT RUN": 9,
+    "FAIL": 0
+  },
+  "deviceCleanup": {
+    "temporaryMuMuIndex6": "deleted",
+    "indicesPreserved": ["0", "1", "2", "3", "4", "5"],
+    "physicalDeviceStillListed": true,
+    "adbDevicesEvidence": "build/qa-final-20261215/adb-devices-after-cleanup.txt",
+    "inventoryEvidence": "build/qa-final-20261215/mumu-inventory-final.json"
+  }
+}

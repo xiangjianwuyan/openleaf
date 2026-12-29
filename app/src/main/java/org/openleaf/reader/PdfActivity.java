@@ -37,6 +37,7 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.openleaf.reader.core.EinkMode;
 import org.openleaf.reader.core.PageCrop;
 import org.openleaf.reader.core.PdfViewOptions;
 import org.openleaf.reader.core.UiTokens;
@@ -103,16 +104,29 @@ public final class PdfActivity extends Activity {
     private ImageView imageView;
     /** 渲染选项：缩放档位、页面反色、裁白边。 */
     private int zoomIndex;
+    private boolean fitPage;
+    private Button fitButton;
     private boolean night;
+    /** 墨水屏：页面灰度化 + 纯白底，优先于反色开关。 */
+    private boolean einkMode;
     private boolean cropMargins = true;
     private ScaleGestureDetector scaleDetector;
     private ProgressBar progress;
     private TextView status;
     private TextView errorView;
+    private Button findButton;
     private Button previous;
     private Button next;
     private Button pageButton;
+    static final String BOOKMARK_PREFIX = "pdfBookmarks_";
+    static final String PDF_VOLUME_KEYS = "pdf_volume_keys";
+    static final String KEEP_SCREEN_ON = "keep_screen_on";
+    private static final int MAX_BOOKMARKS = 100;
     private AlertDialog jumpDialog;
+    private AlertDialog bookmarksDialog;
+    private AlertDialog searchDialog;
+    private AlertDialog optionsDialog;
+    private java.util.concurrent.atomic.AtomicBoolean searchCancelled;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -122,8 +136,12 @@ public final class PdfActivity extends Activity {
                 Math.max(262_144L, Runtime.getRuntime().maxMemory() / 32L));
         preferences = getSharedPreferences("reader", MODE_PRIVATE);
         zoomIndex = PdfViewOptions.clampIndex(preferences.getInt("pdf_zoom", 0));
+        fitPage = preferences.getBoolean("pdf_fit_page", false);
         night = preferences.getBoolean("pdf_night", false);
+        einkMode = preferences.getBoolean(EinkMode.KEY, false);
+        ReaderBrightness.apply(this);
         cropMargins = preferences.getBoolean("pdf_crop", true);
+        applyKeepScreenOn(preferences.getBoolean(KEEP_SCREEN_ON, false));
         String title = "PDF 阅读";
         String inputError = null;
         try {
@@ -234,6 +252,10 @@ public final class PdfActivity extends Activity {
         heading.setPadding(dp(12), 0, dp(4), 0);
         toolbar.addView(heading, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button more = makeButton("选项");
+        more.setContentDescription("PDF 阅读选项");
+        more.setOnClickListener(view -> showReadingOptions());
+        toolbar.addView(more, new LinearLayout.LayoutParams(dp(68), dp(48)));
         root.addView(toolbar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
 
@@ -319,6 +341,14 @@ public final class PdfActivity extends Activity {
         nightButton.setContentDescription("切换页面反色");
         Button cropButton = makeButton(cropMargins ? "裁边：开" : "裁边：关");
         cropButton.setContentDescription("切换白边裁剪");
+        Button monoButton = makeButton(einkMode ? "墨水屏：开" : "墨水屏：关");
+        monoButton.setContentDescription("切换墨水屏灰度显示");
+        monoButton.setOnClickListener(view -> {
+            einkMode = !einkMode;
+            monoButton.setText(einkMode ? "墨水屏：开" : "墨水屏：关");
+            preferences.edit().putBoolean(EinkMode.KEY, einkMode).apply();
+            applyNight();
+        });
         zoomOutButton.setOnClickListener(view -> setZoom(PdfViewOptions.zoomOut(zoomIndex)));
         zoomInButton.setOnClickListener(view -> setZoom(PdfViewOptions.zoomIn(zoomIndex)));
         nightButton.setOnClickListener(view -> {
@@ -337,8 +367,24 @@ public final class PdfActivity extends Activity {
         options.addView(zoomInButton, new LinearLayout.LayoutParams(0, dp(44), 1f));
         options.addView(nightButton, new LinearLayout.LayoutParams(0, dp(44), 1.2f));
         options.addView(cropButton, new LinearLayout.LayoutParams(0, dp(44), 1.6f));
+        options.addView(monoButton, new LinearLayout.LayoutParams(0, dp(44), 1.5f));
         root.addView(options, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        fitButton = makeButton(fitPage ? "整页适配" : "宽度／缩放");
+        fitButton.setContentDescription("切换整页适配与宽度缩放");
+        fitButton.setOnClickListener(view -> setFitPage(!fitPage));
+        LinearLayout tools = new LinearLayout(this);
+        tools.addView(fitButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        boolean textSearchSupported = Build.VERSION.SDK_INT >= 35;
+        findButton = makeButton(textSearchSupported ? "查找文字" : "查找说明");
+        if (!textSearchSupported) findButton.setContentDescription("查看 PDF 文字查找的系统要求");
+        findButton.setOnClickListener(view -> showPdfSearch());
+        tools.addView(findButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        Button bright = makeButton("☀ 亮度");
+        bright.setOnClickListener(view -> ReaderBrightness.showDialog(this));
+        tools.addView(bright, new LinearLayout.LayoutParams(0, dp(48), 0.85f));
+        root.addView(tools, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
 
         LinearLayout navigation = new LinearLayout(this);
         navigation.setGravity(Gravity.CENTER_VERTICAL);
@@ -363,6 +409,9 @@ public final class PdfActivity extends Activity {
         scrollView.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (ready && r - l > 0 && r - l != oldR - oldL) {
                 requestPage(requestedPage, false);
+            }
+            if (fitPage && displayedBitmap != null && (r - l != oldR - oldL || b - t != oldB - oldT)) {
+                layoutPage(displayedBitmap);
             }
         });
     }
@@ -569,12 +618,7 @@ public final class PdfActivity extends Activity {
         clearDisplayedBitmap();
         displayedBitmap = bitmap;
         displayedPage = pageIndex;
-        // Bound the software display layer as well, including pathological tall pages.
-        int viewport = Math.max(1, scrollView.getWidth());
-        int layoutWidth = PdfViewOptions.renderWidth(viewport, zoomIndex, MAX_WIDTH);
-        int layoutHeight = Math.max(1,
-                Math.round(bitmap.getHeight() * (layoutWidth / (float) bitmap.getWidth())));
-        imageView.setLayoutParams(new FrameLayout.LayoutParams(layoutWidth, layoutHeight));
+        layoutPage(bitmap);
         applyNight();
         imageView.setImageBitmap(bitmap);
         if (horizontalScroll != null) horizontalScroll.scrollTo(0, 0);
@@ -602,6 +646,54 @@ public final class PdfActivity extends Activity {
         updateNavigation();
     }
 
+    private void applyKeepScreenOn(boolean on) {
+        Window window = getWindow();
+        if (window == null) return;
+        if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void showReadingOptions() {
+        if (destroyed.get()) return;
+        LinearLayout panel = Ui.column(this);
+        Ui.pad(panel, 18);
+        android.widget.Switch vol = new android.widget.Switch(this);
+        vol.setText("音量键翻页（下翻下一页 / 上翻上一页）");
+        vol.setChecked(preferences.getBoolean(PDF_VOLUME_KEYS, false));
+        vol.setOnCheckedChangeListener((b, checked) -> preferences.edit().putBoolean(PDF_VOLUME_KEYS, checked).apply());
+        panel.addView(vol);
+        Ui.gap(panel, 10);
+        android.widget.Switch awake = new android.widget.Switch(this);
+        awake.setText("阅读时屏幕常亮");
+        awake.setChecked(preferences.getBoolean(KEEP_SCREEN_ON, false));
+        awake.setOnCheckedChangeListener((b, checked) -> {
+            preferences.edit().putBoolean(KEEP_SCREEN_ON, checked).apply();
+            applyKeepScreenOn(checked);
+        });
+        panel.addView(awake);
+        optionsDialog = new AlertDialog.Builder(this).setTitle("PDF 阅读选项").setView(panel)
+                .setPositiveButton("完成", null).create();
+        optionsDialog.setOnDismissListener(d -> optionsDialog = null);
+        optionsDialog.show();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (event != null && ready && !destroyed.get()
+                && preferences != null && preferences.getBoolean(PDF_VOLUME_KEYS, false)
+                && jumpDialog == null && bookmarksDialog == null && searchDialog == null && optionsDialog == null) {
+            int code = event.getKeyCode();
+            if (code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || code == android.view.KeyEvent.KEYCODE_VOLUME_UP) {
+                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    int target = code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN ? requestedPage + 1 : requestedPage - 1;
+                    if (target >= 0 && target < pageCount) requestPage(target, false);
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     private void showError(String message) {
         progress.setVisibility(View.GONE);
         status.setText("PDF 暂时无法显示");
@@ -613,9 +705,203 @@ public final class PdfActivity extends Activity {
         previous.setEnabled(ready && requestedPage > 0);
         next.setEnabled(ready && requestedPage + 1 < pageCount);
         pageButton.setEnabled(ready);
+        findButton.setEnabled(ready);
         pageButton.setText(ready ? "第 " + (requestedPage + 1) + " / " + pageCount + " 页 · 跳转" : "页码跳转");
         pageButton.setContentDescription(ready
                 ? "当前第 " + (requestedPage + 1) + " 页，共 " + pageCount + " 页，点击跳转" : "页码跳转");
+    }
+
+    private java.util.SortedSet<Integer> readBookmarks() {
+        java.util.SortedSet<Integer> pages = new java.util.TreeSet<>();
+        try {
+            org.json.JSONArray stored = new org.json.JSONArray(preferences.getString(BOOKMARK_PREFIX + bookId, "[]"));
+            for (int i = 0; i < Math.min(MAX_BOOKMARKS, stored.length()); i++) {
+                int page = stored.optInt(i, -1);
+                if (page >= 0 && page < pageCount) pages.add(page);
+            }
+        } catch (org.json.JSONException | ClassCastException invalid) {
+            android.util.Log.w("OpenLeafPdf", "Invalid PDF bookmarks", invalid);
+        }
+        return pages;
+    }
+
+    private void saveBookmarks(java.util.SortedSet<Integer> pages) {
+        SharedPreferences.Editor editor = preferences.edit();
+        String key = BOOKMARK_PREFIX + bookId;
+        if (pages.isEmpty()) editor.remove(key);
+        else editor.putString(key, new org.json.JSONArray(pages).toString());
+        editor.apply();
+    }
+
+    private void showBookmarks() {
+        if (!ready || destroyed.get()) return;
+        java.util.SortedSet<Integer> pages = readBookmarks();
+        Integer[] targets = pages.toArray(new Integer[0]);
+        String[] labels = new String[targets.length];
+        for (int i = 0; i < targets.length; i++) labels[i] = "第 " + (targets[i] + 1) + " 页";
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("本书书签")
+                .setNegativeButton("关闭", null);
+        if (targets.length > 0) {
+            builder.setNeutralButton("导出 Markdown", (dialog, which) -> startBookmarkExport(java.util.Arrays.asList(labels)));
+        }
+        int page = displayedPage;
+        if (!renderInFlight && page >= 0 && page == requestedPage && !pages.contains(page)) {
+            if (pages.size() < MAX_BOOKMARKS) builder.setPositiveButton("添加当前页", (dialog, which) -> {
+                pages.add(page);
+                saveBookmarks(pages);
+                showBookmarks();
+            });
+            else builder.setPositiveButton("已达 100 条", null);
+        }
+        if (targets.length == 0) builder.setMessage("还没有书签。成功显示页面后可添加当前页。");
+        else builder.setItems(labels, (dialog, which) -> {
+            int target = targets[which];
+            bookmarksDialog = new AlertDialog.Builder(this).setTitle(labels[which])
+                    .setPositiveButton("跳转", (detail, action) -> requestPage(target, true))
+                    .setNeutralButton("删除书签", (detail, action) -> {
+                        pages.remove(target);
+                        saveBookmarks(pages);
+                        showBookmarks();
+                    }).setNegativeButton("取消", null).show();
+        });
+        bookmarksDialog = builder.show();
+    }
+
+    private static final int REQ_EXPORT_BOOKMARKS = 4108;
+    private String pendingBookmarkMarkdown;
+
+    private void startBookmarkExport(java.util.List<String> labels) {
+        String bookTitle = getIntent().getStringExtra("title");
+        pendingBookmarkMarkdown = org.openleaf.reader.core.BookmarkMarkdownExport.format(bookTitle, "PDF", labels);
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/markdown")
+                .putExtra(Intent.EXTRA_TITLE, org.openleaf.reader.core.BookmarkMarkdownExport.suggestedFileName(bookTitle));
+        startActivityForResult(intent, REQ_EXPORT_BOOKMARKS);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != REQ_EXPORT_BOOKMARKS) return;
+        String markdown = pendingBookmarkMarkdown;
+        pendingBookmarkMarkdown = null;
+        if (result != RESULT_OK || data == null || data.getData() == null || markdown == null) return;
+        android.net.Uri target = data.getData();
+        worker.execute(() -> {
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                if (out == null) throw new java.io.IOException("无法打开保存目标");
+                out.write(markdown.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                runOnUiThread(() -> android.widget.Toast.makeText(this, "书签已导出为 Markdown", android.widget.Toast.LENGTH_SHORT).show());
+            } catch (Exception failure) {
+                runOnUiThread(() -> android.widget.Toast.makeText(this, "导出失败：" + failure.getMessage(), android.widget.Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void showPdfSearch() {
+        if (!ready || destroyed.get() || (searchDialog != null && searchDialog.isShowing())) return;
+        if (Build.VERSION.SDK_INT < 35) {
+            AlertDialog info = new AlertDialog.Builder(this).setTitle("查找说明")
+                    .setMessage("PDF 文字查找需要 Android 15 或更新版本。当前版本仍可按页码或书签跳转。")
+                    .setPositiveButton("关闭", null).create();
+            showTrackedSearchDialog(info, null);
+            return;
+        }
+        EditText query = new EditText(this);
+        query.setSingleLine(true);
+        query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        query.setHint("关键词");
+        query.setContentDescription("PDF 搜索关键词");
+        query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});
+        AlertDialog prompt = new AlertDialog.Builder(this).setTitle("查找文字")
+                .setMessage("离线查找 PDF 文字层，不识别扫描图片。")
+                .setView(query).setNegativeButton("取消", null).setPositiveButton("搜索", null).create();
+        showTrackedSearchDialog(prompt, null);
+        query.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            prompt.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            return true;
+        });
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String term = query.getText().toString().trim();
+            if (term.isEmpty()) {
+                query.setError("请输入关键词");
+                return;
+            }
+            prompt.dismiss();
+            searchPdf(term);
+        });
+    }
+
+    @android.annotation.TargetApi(35)
+    private void searchPdf(String term) {
+        final int maxPages = Math.min(pageCount, 2000);
+        final int maxHits = 100;
+        final boolean pageLimited = maxPages < pageCount;
+        final java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        searchCancelled = cancelled;
+        AlertDialog progress = new AlertDialog.Builder(this).setTitle("正在查找")
+                .setMessage("正在扫描 PDF 文字层…").setNegativeButton("取消", null).create();
+        showTrackedSearchDialog(progress, () -> {
+            cancelled.set(true);
+            if (searchCancelled == cancelled) searchCancelled = null;
+        });
+        worker.execute(() -> {
+            java.util.ArrayList<Integer> hits = new java.util.ArrayList<>();
+            boolean hitLimited = false;
+            boolean failed = false;
+            try {
+                for (int i = 0; i < maxPages; i++) {
+                    if (cancelled.get() || destroyed.get()) return;
+                    try (PdfRenderer.Page page = renderer.openPage(i)) {
+                        if (!page.searchText(term).isEmpty()) {
+                            if (hits.size() == maxHits) {
+                                hitLimited = true;
+                                break;
+                            }
+                            hits.add(i);
+                        }
+                    }
+                }
+            } catch (RuntimeException unavailable) {
+                failed = true;
+            }
+            final boolean incomplete = hitLimited || pageLimited;
+            final boolean error = failed;
+            main.post(() -> {
+                if (destroyed.get() || cancelled.get() || searchDialog != progress || !progress.isShowing()) return;
+                searchCancelled = null;
+                progress.dismiss();
+                showPdfSearchResults(hits, incomplete, error);
+            });
+        });
+    }
+
+    private void showPdfSearchResults(java.util.List<Integer> hits, boolean incomplete, boolean error) {
+        AlertDialog.Builder results = new AlertDialog.Builder(this).setTitle("查找结果")
+                .setNegativeButton("关闭", null);
+        if (hits.isEmpty()) {
+            results.setMessage(error ? "无法读取 PDF 文字层。" : incomplete
+                    ? "在已查找的页面中未找到关键词。只检查前 2000 页。"
+                    : "未找到关键词。扫描件可能没有可搜索的文字层。");
+        } else {
+            String[] labels = new String[hits.size()];
+            for (int i = 0; i < labels.length; i++) labels[i] = "第 " + (hits.get(i) + 1) + " 页";
+            String suffix = error ? " · 读取中断" : incomplete ? " · 部分结果" : "";
+            results.setTitle("命中 " + hits.size() + " 页" + suffix)
+                    .setItems(labels, (dialog, which) -> requestPage(hits.get(which), true));
+        }
+        showTrackedSearchDialog(results.create(), null);
+    }
+
+    private void showTrackedSearchDialog(AlertDialog dialog, Runnable onDismissed) {
+        searchDialog = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            // Dismiss callbacks can arrive after a new search stage has already opened.
+            if (searchDialog == dialog) searchDialog = null;
+            if (onDismissed != null) onDismissed.run();
+        });
+        dialog.show();
     }
 
     private void showPageDialog() {
@@ -638,6 +924,7 @@ public final class PdfActivity extends Activity {
                 .setMessage("请输入 1 至 " + pageCount + " 的页码")
                 .setView(container)
                 .setNegativeButton("取消", null)
+                .setNeutralButton("书签", (ignored, which) -> showBookmarks())
                 .setPositiveButton("跳转", null)
                 .create();
         jumpDialog = dialog;
@@ -671,7 +958,33 @@ public final class PdfActivity extends Activity {
         }
     }
 
+    private void layoutPage(Bitmap bitmap) {
+        int viewport = Math.max(1, scrollView.getWidth());
+        int layoutWidth = PdfViewOptions.renderWidth(viewport, zoomIndex, MAX_WIDTH);
+        int layoutHeight = Math.max(1,
+                Math.round(bitmap.getHeight() * (layoutWidth / (float) bitmap.getWidth())));
+        if (fitPage && scrollView.getHeight() > 0) {
+            int[] size = PdfViewOptions.fitPage(bitmap.getWidth(), bitmap.getHeight(),
+                    Math.min(viewport, MAX_WIDTH), scrollView.getHeight());
+            layoutWidth = size[0];
+            layoutHeight = size[1];
+        }
+        imageView.setLayoutParams(new FrameLayout.LayoutParams(layoutWidth, layoutHeight,
+                fitPage ? Gravity.TOP | Gravity.CENTER_HORIZONTAL : Gravity.TOP | Gravity.LEFT));
+    }
+
+    private void setFitPage(boolean enabled) {
+        if (fitPage == enabled) return;
+        fitPage = enabled;
+        preferences.edit().putBoolean("pdf_fit_page", enabled).apply();
+        fitButton.setText(enabled ? "整页适配" : "宽度／缩放");
+        if (displayedBitmap != null) layoutPage(displayedBitmap);
+        horizontalScroll.scrollTo(0, 0);
+        scrollView.scrollTo(0, 0);
+    }
+
     private void setZoom(int index) {
+        setFitPage(false);
         int target = PdfViewOptions.clampIndex(index);
         if (target == zoomIndex) return;
         zoomIndex = target;
@@ -680,9 +993,15 @@ public final class PdfActivity extends Activity {
         requestPage(requestedPage, false);
     }
 
-    /** 只反色页面图像与页底，工具条保持系统配色，避免整页控件对比度失控。 */
+    /** 只处理页面图像与页底，工具条保持系统配色，避免整页控件对比度失控。 */
     private void applyNight() {
         if (imageView == null) return;
+        if (einkMode) {
+            // 墨水屏优先：只做灰度化 + 纯白底；反色会把线稿变反，故跳过 night 档
+            imageView.setColorFilter(new ColorMatrixColorFilter(EinkMode.grayscaleMatrix()));
+            imageView.setBackgroundColor(Color.WHITE);
+            return;
+        }
         imageView.setColorFilter(night
                 ? new ColorMatrixColorFilter(PdfViewOptions.invertedColorMatrix()) : null);
         imageView.setBackgroundColor(night ? Color.BLACK : Color.WHITE);
@@ -727,6 +1046,9 @@ public final class PdfActivity extends Activity {
         saveProgress();
         destroyed.set(true);
         generation.incrementAndGet();
+        if (searchCancelled != null) searchCancelled.set(true);
+        if (searchDialog != null) searchDialog.dismiss();
+        if (bookmarksDialog != null) bookmarksDialog.dismiss();
         if (jumpDialog != null) {
             jumpDialog.dismiss();
             jumpDialog = null;

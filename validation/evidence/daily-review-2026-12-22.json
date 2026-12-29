@@ -1,0 +1,88 @@
+﻿{
+    "schemaVersion":  1,
+    "date":  "2026-12-22",
+    "workspace":  {
+                      "path":  "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+                      "gitAvailable":  true,
+                      "commitOrSnapshotId":  ""
+                  },
+    "change":  {
+                   "goal":  "每日工作区复盘、验证证据索引和受限临时文件清理",
+                   "expected":  "记录当日可核实线索；23:00 后暂停新项目工作，文件整理默认 23:10 开始",
+                   "actual":  "本机文件时间清点与当天 validation/evidence JSON 索引",
+                   "rootCauseEvidence":  "",
+                   "files":  [
+
+                             ]
+               },
+    "environment":  {
+                        "os":  "Microsoft Windows NT 10.0.26300.0",
+                        "jdk":  "",
+                        "node":  "",
+                        "gradle":  "",
+                        "androidCompileSdk":  "",
+                        "deviceModel":  "",
+                        "androidApi":  "",
+                        "adbSerial":  ""
+                    },
+    "commands":  [
+                     "本机计划任务执行 validation/daily-review.ps1"
+                 ],
+    "checks":  [
+                   {
+                       "id":  "DAILY-01",
+                       "name":  "工作区当日活动审计",
+                       "status":  "PASS",
+                       "passed":  1,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+                                        "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\报告\\每日工作报告-2026-12-22.md"
+                                    ]
+                   },
+                   {
+                       "id":  "DAILY-02",
+                       "name":  "当日验证证据索引",
+                       "status":  "NOT RUN",
+                       "passed":  null,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+
+                                    ]
+                   },
+                   {
+                       "id":  "DAILY-03",
+                       "name":  "build 临时文件清理",
+                       "status":  "PASS",
+                       "passed":  0,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+
+                                    ]
+                   }
+               ],
+    "artifacts":  [
+
+                  ],
+    "fixtures":  [
+
+                 ],
+    "limitations":  [
+                        "本机脚本无法读取 Codex 对话、IDE 记录或未保存内容。",
+                        "文件修改时间只能作为工作线索，不能证明文件内容在今天发生变化，也不等于完整变更清单。",
+                        "脚本不会终止进程或中断正在运行的构建；暂停标记供项目工作流检查。",
+                        "没有检测到今天更新的 JSON 验证证据；没有据此推断产品测试通过。"
+                    ],
+    "release":  {
+                    "versionChanged":  false,
+                    "schemaChanged":  false,
+                    "permissionsChanged":  false,
+                    "dependenciesChanged":  false,
+                    "published":  false
+                },
+    "cleanup":  [
+
+                ]
+}

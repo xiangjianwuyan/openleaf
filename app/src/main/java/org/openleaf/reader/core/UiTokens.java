@@ -9,6 +9,7 @@ package org.openleaf.reader.core;
  * 阅读纸 {@link #paper}/{@link #paperInk} 继续委托 {@link ThemePalette#resolve(int, int, int)}，
  * 4 档正文纸与方向正交；切 C 深 chrome 不强制正文深底。
  *
+ * <p>v5「素笺」：A 方向换为 digital-library-app-ui 设计令牌，标题级字体改衬线。
  * <p>无障碍口径（规格 §3.3 已逐项复算）：三方向 ink/bg、muted/surface 均达 AA；
  * B 方向 muted/tint = 4.47:1 近失，{@link #canPlaceSecondaryOn(int, Role)} 按方向返回 false；
  * warn/danger 的底也按方向令牌化（{@link #statusBackground(int, Status)}），
@@ -29,7 +30,7 @@ public final class UiTokens {
      *  v4-A 追加 HERO（28sp 衬线页首）与 MICRO（11sp 元信息），旧值一行未改。 */
     public enum Typography { PAGE_TITLE, GROUP_TITLE, BODY, AUX, TAB_LABEL, HERO, MICRO }
 
-    /** 圆角（原型 CSS 实际值优先，见规格 §2.3）。v4-A 追加 COVER（封面 10dp）。 */
+    /** 圆角（素笺：卡片/面板 rounded-2xl=16、按钮/输入 rounded-xl=12、小件 rounded-lg=8、弹窗 rounded-3xl=24、封面 rounded-[7px]=7）。 */
     public enum Radius {
         BUTTON, INPUT, CARD, CONTINUE_CARD, SEGMENT_CONTAINER, SEGMENT_ITEM,
         PANEL, DIALOG, PILL, TAB_SELECTED, COVER_LEFT, COVER_RIGHT, COVER
@@ -43,21 +44,21 @@ public final class UiTokens {
 
     /**
      * 三方向 × 12 角色 chrome 表（顺序与 {@link Role} 严格对齐）。
-     * A/B 的 danger/warn 继承 A 值；C 的 ON_DANGER 取 C 的 on 色。
+     * A 行为「素笺」设计包令牌；B 的 danger/warn 保留 v4 原值；C 的 ON_DANGER 取 C 的 on 色。
      */
     private static final int[][] CHROME = {
-            { // A · STUDY · :root
-                    0xFFF6F5EF, // BACKGROUND --bg
-                    0xFFFFFEF8, // SURFACE    --surface
-                    0xFFEAECE3, // SOFT       --soft
-                    0xFF243D31, // PRIMARY    --ink
-                    0xFF5B6B60, // SECONDARY  --muted
-                    0xFF285840, // ACCENT     --accent
-                    0xFFE0E9DB, // ACCENT_SOFT --tint
-                    0xFFFFFEF8, // ON_ACCENT  --on
-                    0xFFCED4C9, // DIVIDER    --line
-                    0xFF9C3F30, // DANGER     --danger
-                    0xFF77551E, // WARN       --warn
+            { // A · STUDY · 素笺 digital-library-app-ui :root
+                    0xFFF7F5F0, // BACKGROUND --paper-bg
+                    0xFFFFFFFF, // SURFACE    --paper-elevated
+                    0xFFEFECE5, // SOFT       --paper-inset
+                    0xFF1E201D, // PRIMARY    --ink-primary
+                    0xFF5B5951, // SECONDARY  --ink-secondary（--ink-muted #8C897E 仅装饰，不进文字角色）
+                    0xFF24594E, // ACCENT     --accent-primary
+                    0xFFE6F0ED, // ACCENT_SOFT --accent-primary-soft
+                    0xFFFFFFFF, // ON_ACCENT  主按钮白字（8.03:1）
+                    0xFFE5E0D5, // DIVIDER    --paper-border
+                    0xFF963F32, // DANGER     素笺危险色
+                    0xFF8A4B25, // WARN       --accent-warm #B86A3B 同色相加深（浅底 6.19:1）
                     0xFFFFFFFF  // ON_DANGER  A/B 白字
             },
             { // B · TOOL · [data-theme=tool]
@@ -92,7 +93,7 @@ public final class UiTokens {
 
     /** 三方向 × 2 状态底：A/B 浅底、C 深底（避免原型浅底在 C 上 1.20:1 不可读）。 */
     private static final int[][] STATUS_BG = {
-            {0xFFF1E8CF, 0xFFF6E3DE}, // A · WARN / DANGER
+            {0xFFF6EBE3, 0xFFF5E8E5}, // A · WARN(--accent-warm-soft) / DANGER（素笺）
             {0xFFF0E7D4, 0xFFF5E2DD}, // B · WARN / DANGER
             {0xFF4A4030, 0xFF4A312B}  // C · WARN / DANGER（深底）
     };
@@ -162,29 +163,28 @@ public final class UiTokens {
         }
     }
 
-    /** 字体族：标题级 medium，其余常规 sans；HERO 走衬线，与阅读正文同一气质。 */
+    /** 字体族（素笺）：标题级 HERO/PAGE_TITLE/GROUP_TITLE 走衬线（Noto Serif SC/宋体气质），其余正文无衬线。 */
     public static String fontFamily(Typography t) {
-        if (t == Typography.HERO) return "serif";
-        return (t == Typography.PAGE_TITLE || t == Typography.GROUP_TITLE)
-                ? "sans-serif-medium" : "sans-serif";
+        return (t == Typography.HERO || t == Typography.PAGE_TITLE || t == Typography.GROUP_TITLE)
+                ? "serif" : "sans-serif";
     }
 
     /** 圆角（dp）。 */
     public static int radiusDp(Radius r) {
         switch (r) {
-            case BUTTON: return 14;
-            case INPUT: return 15;
-            case CARD: return 18;
-            case CONTINUE_CARD: return 20;
-            case SEGMENT_CONTAINER: return 14;
-            case SEGMENT_ITEM: return 11;
+            case BUTTON: return 12;
+            case INPUT: return 12;
+            case CARD: return 16;
+            case CONTINUE_CARD: return 16;
+            case SEGMENT_CONTAINER: return 12;
+            case SEGMENT_ITEM: return 8;
             case PANEL: return 16;
-            case DIALOG: return 25;
+            case DIALOG: return 24;
             case PILL: return 8;
-            case TAB_SELECTED: return 14;
-            case COVER_LEFT: return 6;
-            case COVER_RIGHT: return 12;
-            case COVER: return 10;
+            case TAB_SELECTED: return 12;
+            case COVER_LEFT: return 7;
+            case COVER_RIGHT: return 7;
+            case COVER: return 7;
             default: throw new IllegalArgumentException("Radius: " + r);
         }
     }
@@ -222,7 +222,7 @@ public final class UiTokens {
 
     /**
      * 次级文字能否放在该方向的某底色上：严格按 WCAG AA 4.5:1 判定。
-     * B 方向 ACCENT_SOFT(tint) 实测 4.47:1 近失，返回 false；A 方向 SOFT 4.74 放行。
+     * B 方向 ACCENT_SOFT(tint) 实测 4.47:1 近失，返回 false；A 方向 SOFT 5.95 放行。
      * 返回 false 时调用方必须改用 PRIMARY 文字或 SURFACE 底。
      */
     public static boolean canPlaceSecondaryOn(int direction, Role bg) {

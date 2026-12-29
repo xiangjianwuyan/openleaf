@@ -1,0 +1,530 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + 本地改动。以构建副本内 SHA-256 清单为准。",
+    "files": {
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java": {
+        "before": "974cbf1cfe7141ab9de5e9f236e8535837383f52b106434929dd7f10d2088601",
+        "after": "bef218fa433caeb66dd630cc9e176c8c55794b0532d6d22ad1743122fb6556a5"
+      },
+      "app/src/main/java/org/openleaf/reader/EpubActivity.java": {
+        "before": "b620a5342e6e7ccb775f7f2defcc482638b4ad90761ce03d0b6991b113253cdb",
+        "after": "569ae493b0df8dd1912a9c58f0dbd239acac13e132b9a208d4e0d841fb6e715c"
+      },
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java": {
+        "before": "db670daf393b5af47bfa4bd1058a2d070bf833908942b89cc9d0fdddd149b5d2",
+        "after": "b37a31da61d1bbbb7658f4cbf1d235d4d18602229dbb30bf8f556287854243d3"
+      }
+    }
+  },
+  "change": {
+    "goal": "从目录、书签、标注跳转后按原阅读位置往返。",
+    "expected": "拆章合章后仍能定位和返回，失效标注不覆盖进度或历史，长按划线能保存。",
+    "actual": "改前旧书签跳到旧章首，失效 EPUB 标注误跳第二章，TXT 划线时选区已丢失。",
+    "rootCauseEvidence": "列表投影后再次解析旧章号；EPUB 将备用页当成成功；备用菜单销毁清空系统选区。见 changes.patch、menu-owner.log 和对照日志。",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+      "app/src/main/java/org/openleaf/reader/EpubActivity.java",
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java"
+    ]
+  },
+  "environment": {
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "python": "Python 3.13.0",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "Version 6.0.3",
+    "adb": "Android Debug Bridge version 1.0.41",
+    "os": "Windows-11-10.0.26300-SP0",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "targetSdk": "35",
+    "sdk": "C:/dev/android-sdk",
+    "adbSerial": "emulator-5582",
+    "deviceModel": "LeafRestore26 / sdk_gphone64_x86_64 (arm64-v8a)",
+    "androidApi": "37"
+  },
+  "commands": [
+    "classify None C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/classify_change_types.py --paths-file build\\jh26d\\paths.json --evidence build\\jh26d\\classify.json",
+    "gate None C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "rn None npm.cmd test",
+    "core None C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/run-core-tests.py --output-dir build\\jh26d\\core",
+    "tsrn None npm.cmd run typecheck",
+    "bundlern None npm.cmd run bundle:android -- --bundle-output build\\jh26d\\index.android.bundle --assets-dest build\\jh26d\\res",
+    "qaBefore W:\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\work gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "qaBeforeLow W:\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\work gradlew.bat --offline --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1440m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "qaBeforeLow-apk build\\jh26d\\work C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\device.py install qaBeforeLow",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBeforeLow smoke",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBeforeLow history",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBeforeLow txtUnderline",
+    "qaBefore2 W:\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\work gradlew.bat --offline --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1440m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "qaBefore2-apk build\\jh26d\\work C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\device.py install qaBefore2",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBefore2 smoke",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBefore2 txtUnderline",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBefore2 history",
+    "qaBeforeProbe W:\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\work gradlew.bat --offline --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1440m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "qaBeforeProbe-apk build\\jh26d\\work C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\device.py install qaBeforeProbe",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBeforeProbe smoke",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBeforeProbe txtUnderline",
+    "qaBeforeOwner W:\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\work gradlew.bat --offline --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1440m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "qaBeforeOwner-apk build\\jh26d\\work C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\device.py install qaBeforeOwner",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBeforeOwner smoke",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaBeforeOwner txtUnderline",
+    "qaFixed W:\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\work gradlew.bat --offline --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1440m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "qaFixed-apk build\\jh26d\\work C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\device.py install qaFixed",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed smoke",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed txtUnderline",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed history",
+    "debug V:\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\work gradlew.bat --offline --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1440m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --console=plain --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed progress",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed back",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed readerSettings",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed ReaderChromeInteraction",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed IndexCrossEntry",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\suites.py qaFixed NativeReaderInput",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\device.py crash qaFixed",
+    "debug-apk build\\jh26d\\work C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py",
+    "python -X utf8 build/jh26d/mark-probe.py",
+    "python -X utf8 build/jh26d/menu-owner.py",
+    "python -X utf8 build/jh26d/resumeGate.py qaFixed debug",
+    "python -X utf8 build/jh26d/ledger.py",
+    "adb -s emulator-5582 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaBeforeLow-apks\\debug\\app-debug.apk",
+    "adb -s emulator-5582 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaBeforeLow-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s emulator-5582 shell am instrument -w -r -e suite smoke org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoSessionInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only history org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only txtUnderline org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaBefore2-apks\\debug\\app-debug.apk",
+    "adb -s emulator-5582 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaBefore2-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s emulator-5582 shell am instrument -w -r -e suite smoke org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoSessionInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only txtUnderline org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only history org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaBeforeProbe-apks\\debug\\app-debug.apk",
+    "adb -s emulator-5582 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaBeforeProbe-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s emulator-5582 shell am instrument -w -r -e suite smoke org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoSessionInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only txtUnderline org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaBeforeOwner-apks\\debug\\app-debug.apk",
+    "adb -s emulator-5582 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaBeforeOwner-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s emulator-5582 shell am instrument -w -r -e suite smoke org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoSessionInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only txtUnderline org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaFixed-apks\\debug\\app-debug.apk",
+    "adb -s emulator-5582 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\jh26d\\qaFixed-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s emulator-5582 shell am instrument -w -r -e suite smoke org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoSessionInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only txtUnderline org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only history org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only progress org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e backOnly true org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r -e only readerSettings org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderChromeInteractionInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.IndexCrossEntryInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.NativeReaderInputInstrumentation",
+    "adb -s emulator-5582 shell logcat -b crash -d -T '12-26 18:00:02.000'",
+    "npm run visualize",
+    "./validation/rotate-build-runs.ps1 -RunName jh26d -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "G1",
+      "name": "分类、门禁自测和全量汇总",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/classify.json",
+        "build/jh26d/gate.log",
+        "build/jh26d/qaFixed-needs.json",
+        "build/jh26d/qaFixed-required.log"
+      ]
+    },
+    {
+      "id": "G2",
+      "name": "JVM 自动发现的未排除测试",
+      "status": "PASS",
+      "passed": 165,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/core/results.json",
+        "build/jh26d/core.log"
+      ]
+    },
+    {
+      "id": "G3",
+      "name": "RN、类型与 bundle 一致性",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/rn.log",
+        "build/jh26d/tsrn.log",
+        "build/jh26d/bundlern.log"
+      ]
+    },
+    {
+      "id": "G4",
+      "name": "Android Debug 单测、Lint、四 ABI 及 QA 包",
+      "status": "PASS",
+      "passed": 63,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/debug.log",
+        "build/jh26d/debug-apk.log",
+        "build/jh26d/debug-lint.xml",
+        "build/jh26d/qaFixed.log",
+        "build/jh26d/qaFixed-apk.log"
+      ]
+    },
+    {
+      "id": "D1",
+      "name": "目录、书签、标注与失败回滚",
+      "status": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-history.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D2",
+      "name": "开书与重开",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-smoke.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D3",
+      "name": "进度、翻页、合章与重开",
+      "status": "PASS",
+      "passed": 11,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-progress.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D4",
+      "name": "系统返回",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-back.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D5",
+      "name": "真实选区菜单保存与重开下划线",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-txtUnderline.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D6",
+      "name": "排版与重排",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-readerSettings.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D7",
+      "name": "面板和沉浸切换",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-ReaderChromeInteraction.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D8",
+      "name": "跨入口索引",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-IndexCrossEntry.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D9",
+      "name": "原生阅读输入与长按",
+      "status": "PASS",
+      "passed": 14,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-NativeReaderInput.log",
+        "build/jh26d/qaFixed-install.log"
+      ]
+    },
+    {
+      "id": "D10",
+      "name": "安装后的崩溃缓冲无记录",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/jh26d/qaFixed-crash.log",
+        "build/jh26d/qaFixed-start.txt",
+        "build/jh26d/adb.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/jh26d/qaBeforeLow-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 133096663,
+      "sha256": "aa00b06b9baa512ec62a3fb4a57bad1b424c67ed000f65eeb78920140d512106"
+    },
+    {
+      "path": "build/jh26d/qaBeforeLow-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": 0,
+      "bytes": 269806,
+      "sha256": "fc9977aa0e1bbf8fd7cda312206e933292da9d5cc7290702d96d83b4de7a9ee2"
+    },
+    {
+      "path": "build/jh26d/qaBefore2-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 133096663,
+      "sha256": "aa00b06b9baa512ec62a3fb4a57bad1b424c67ed000f65eeb78920140d512106"
+    },
+    {
+      "path": "build/jh26d/qaBefore2-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": 0,
+      "bytes": 503346,
+      "sha256": "8aa9f63875cd4df254388ef4468fb7164af2797530d7c9eaf9dfdd1a28c37a05"
+    },
+    {
+      "path": "build/jh26d/qaBeforeProbe-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 134729833,
+      "sha256": "4d13aab8017f05ae2dfc89d6254578d05e5fe0ab0db802d03fcc35c38e6e782a"
+    },
+    {
+      "path": "build/jh26d/qaBeforeProbe-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": 0,
+      "bytes": 503346,
+      "sha256": "8aa9f63875cd4df254388ef4468fb7164af2797530d7c9eaf9dfdd1a28c37a05"
+    },
+    {
+      "path": "build/jh26d/qaBeforeOwner-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 134729730,
+      "sha256": "ebfbc40b18f11b923a7b2de697e084d6f5fa6e9f3b21a533f941f96a7a505bdb"
+    },
+    {
+      "path": "build/jh26d/qaBeforeOwner-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": 0,
+      "bytes": 503346,
+      "sha256": "8aa9f63875cd4df254388ef4468fb7164af2797530d7c9eaf9dfdd1a28c37a05"
+    },
+    {
+      "path": "build/jh26d/qaFixed-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 134730052,
+      "sha256": "c781813daeafe9d05eb3ffa4312e1ea3e7387aae788e3a2887480a1991ed698c"
+    },
+    {
+      "path": "build/jh26d/qaFixed-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": 0,
+      "bytes": 503346,
+      "sha256": "8aa9f63875cd4df254388ef4468fb7164af2797530d7c9eaf9dfdd1a28c37a05"
+    },
+    {
+      "path": "build/jh26d/debug-apks/debug/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 34158481,
+      "sha256": "251d3cf08643bfcbfc0bec63e4d980dc78cdfbdf00a6afc71bab4058286cde68"
+    },
+    {
+      "path": "build/jh26d/debug-apks/debug/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 46258806,
+      "sha256": "4add5a10a9d52448524b03f726beff1908a2af58fee3e0f5e8fc436aec9af46b"
+    },
+    {
+      "path": "build/jh26d/debug-apks/debug/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 47021949,
+      "sha256": "82a4c62e2f0d5ef3156c043a8bd80ce84e3fbb4d586fec5e4e9d6f3bf02ad536"
+    },
+    {
+      "path": "build/jh26d/debug-apks/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 46885805,
+      "sha256": "644811e2ff6237021793f6d6660ffca82b2de47b56fabd0efdccd55492250773"
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "name": "smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "name": "smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    }
+  ],
+  "limitations": [
+    "API 37 隔离模拟器；未测真机、旋转、TalkBack 及其他厂商 WebView。",
+    "仅本次阅读会话；换书、重建索引和重开不恢复历史栈。",
+    "专项样书采用同一生成规则和起始位置，文件名含 UUID；仅基础开书夹具逐字节比对。",
+    "旧书签无格式标志，重复摘录或原文被替换时不能保证唯一定位。本轮 EPUB 失效测试覆盖段落结构路径不存在。",
+    "只验证固定构建快照，之后工作树中其他改动见 comparison；构建副本和多余安装包按项目规则轮换。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false,
+    "signingChanged": false
+  },
+  "comparison": {
+    "compared": 2678,
+    "changed": [
+      "app/src/main/java/org/openleaf/reader/EpubActivity.java",
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java"
+    ],
+    "inputHashes": [
+      "build/jh26d/baseline-hashes.json",
+      "build/jh26d/fixed-hashes.json",
+      "build/jh26d/changes.patch"
+    ],
+    "afterSnapshotChanges": [
+      "app/src/test/java/org/openleaf/reader/VeneraComicsImportTest.java",
+      "app/src/main/java/org/openleaf/reader/VeneraComicMetadata.java",
+      "app/src/main/java/org/openleaf/reader/VeneraComicsImport.java",
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java",
+      "app/src/main/java/org/openleaf/reader/VideoPlayerActivity.java",
+      "app/src/main/java/org/openleaf/reader/core/ComicZipIndex.java",
+      "app/src/main/java/org/openleaf/reader/core/ComicZipNames.java",
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java",
+      "core-tests/ComicZipIndexTest.java"
+    ],
+    "sameTestApkSha256": "8aa9f63875cd4df254388ef4468fb7164af2797530d7c9eaf9dfdd1a28c37a05"
+  },
+  "baseline": [
+    {
+      "status": "FAIL",
+      "name": "拆章、合章书签与失效 EPUB 标注",
+      "passed": 9,
+      "failed": 3,
+      "evidence": [
+        "build/jh26d/qaBeforeLow-history.log",
+        "build/jh26d/qaBefore2-history.log"
+      ]
+    },
+    {
+      "status": "FAIL",
+      "name": "TXT 长按真实选择菜单保存下划线",
+      "passed": 0,
+      "failed": 1,
+      "evidence": [
+        "build/jh26d/qaBeforeLow-txtUnderline.log",
+        "build/jh26d/qaBefore2-txtUnderline.log",
+        "build/jh26d/mark-probe.log",
+        "build/jh26d/menu-owner.log",
+        "build/jh26d/qaBeforeOwner-txtUnderline.log"
+      ]
+    }
+  ],
+  "buildIssue": {
+    "cause": "JVM 本机内存分配失败",
+    "resolution": "本轮构建副本使用单 worker、1440m 堆与进程内 Kotlin 编译。",
+    "evidence": [
+      "build/jh26d/qaBefore.log",
+      "build/jh26d/jvm-oom.txt",
+      "build/jh26d/qaBeforeLow.log"
+    ]
+  },
+  "excluded": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  },
+  "bundleSha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+  "lint": {
+    "severity": {
+      "Fatal": 0,
+      "Error": 0,
+      "Warning": 295,
+      "Information": 0
+    },
+    "newByRuleFileMessage": 0,
+    "added": []
+  },
+  "rotation": "build/jh26d/rotation.json",
+  "retainedQa": {
+    "path": "build/jh26d/OpenLeaf-reader-history-qa.apk",
+    "sha256": "c781813daeafe9d05eb3ffa4312e1ea3e7387aae788e3a2887480a1991ed698c",
+    "packageName": "org.openleaf.reader.localreaderqa"
+  }
+}

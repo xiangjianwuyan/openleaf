@@ -160,7 +160,7 @@
 功能设计借鉴 Koodo Reader / KOReader / LightRead / Anx Reader / legado（详见合规借鉴报告），均以 OpenLeaf 自有 Java 实现。`assembleDebug` + `lintDebug` 均通过；核心测试 BookSearch / EpubIllustrated / EpubToc / ImportValidation / TextChapterHeadings 全部 PASS（需指定可写 java.io.tmpdir）。
 
 - 排版设置：阅读页工具栏新增「排版」，面板含行距（1.0–2.0 倍）、段距（0–20 sp）、字距（0–0.15 em）、页边距（12–64 dp）、对齐（左 / 两端 / 居中 / 右）、首行缩进（0–2 字）、简繁（原文 / 简→繁 / 繁→简）与重置，参数持久化。MuMu 确认面板 8 项齐全，切换简→繁后正文显示繁体、底层锚点不变。
-- 简繁转换：单字映射表来自 foliate-js（MIT，1275 字等长表），仅作用于显示层，标注 / 搜索偏移按原文保持不变。
+- 简繁转换：单字映射表来自 foliate-js（1275 字等长表），仅作用于显示层，标注 / 搜索偏移按原文保持不变。
 - 多色多样式标注：`annotations` 表 v11 增加 `style` / `updated_at` 列；支持高亮 / 下划线 / 删除线、5 色、按章 / 按时间排序、颜色筛选、改色 / 改样式 / 编辑笔记。MuMu 验证把一条高亮改为下划线后重新打开显示「下划线 · 第一章」，持久化生效。
 - 阅读记录：新增 `reading_time` 表，有操作才计时并按 [3s, 300s] 截断；记录页展示今日 / 累计 / 连续天数、7 日柱状、12 周热力图与书籍榜。MuMu 验证阅读约 3 分钟后显示「累计 3 分钟 / 连续 1 天 / Reference-0101 3 分钟」。
 - 自动翻页 / 音量键翻页：设置面板新增两开关，自动翻页 4/8/15/30/60 秒多档，任意触摸重置计时、onPause 取消；音量键拦截仅阅读页生效并吞掉系统音量条。MuMu 验证自动翻页切换到「4 秒」。
@@ -203,3 +203,15 @@
 - 流式校验：`validateForImport` 的 TXT/MD 分支在 >32 MiB 时走 `validateTextStream`（逐块解码、有界行缓冲、有界章节窗口），不保留整本解码文本；小文件沿用原精确校验路径，保证与 `parse()` 接受性/文案 parity。章节切分与上限判定复用同一套 `countTextChunks`/`countOneChunk`，`ChunkCounter` 增量结算避免重复解码。
 - 健壮性：行缓冲设 `MAX_CHAPTER_CHARS` 上限，超长无换行文本（如整文件空格）直接流式入窗，避免单行触发 OOM；BOM/GB18030 回退、CRLF 归一化、fence 代码块状态与既有路径一致。
 - 验证：ImportValidationTest 126 项 parity 全 PASS；33 MiB 多行文本在 -Xmx64m 下流式校验通过；34 MiB 正常文本接受、34 MiB 超长无换行空白文本正确拒绝；`assembleDebug` + `lintDebug` BUILD SUCCESSFUL（JDK 17 / Gradle 8.13，45 任务）。JDK 27 下 BookParserTest 的 XML 深度用例因 JDK 自身 100 层限制报错，与本改动无关。
+
+## 书库页管理入口与首次读取引导（2026-12-09）
+
+- 按用户选定的布局 A，将常驻工具区收为单行搜索框和「管理」入口。管理 Sheet 提供批量选择/退出、切换列表/网格，其余排序、状态/标签筛选和书库工具保留。
+- 读取中显示独立说明卡和 ActivityIndicator；导入引导仍仅在 `!loading && !error && books.length === 0` 时出现，读取失败维持重试提示。
+- 新增结构测试：首次新增断言因缺少管理入口失败；改后 `npm test` 两次各 11/11 通过；`npx tsc --noEmit -p tsconfig.json` exit 0。
+- `npm run bundle:android` 成功输出 1,135,450 bytes bundle；隔离 QA `:app:assembleDebug -PlocalReaderQa --stacktrace --console=plain` exit 0，`BUILD SUCCESSFUL in 2s`，APK 109,815,230 bytes。
+- 本次设备视觉/触控尚未验证：ADB daemon 无法启动，报告 `cannot open C:\Users\欧阳\AppData\Local\Temp\adb.log: Permission denied`。不把源码断言或 APK 构建当作真机验收。
+
+## 2026-12-09 书库、媒体、EPUB 与播放器统一验收
+
+设备结果、导入计时口径、播放器代码节选、标签迁移和构建产物记录见 [validation/20261209-consolidated.md](validation/20261209-consolidated.md)。

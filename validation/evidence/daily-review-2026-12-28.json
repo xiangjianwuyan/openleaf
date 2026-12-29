@@ -1,0 +1,871 @@
+﻿{
+    "schemaVersion":  1,
+    "evidenceType":  "daily-review",
+    "date":  "2026-12-28",
+    "workspace":  {
+                      "path":  "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+                      "gitAvailable":  true,
+                      "commitOrSnapshotId":  "",
+                      "snapshotAt":  "",
+                      "checkedAt":  "2026-12-28T23:01:20.0907934+08:00"
+                  },
+    "change":  {
+                   "goal":  "每日工作区复盘、验证证据索引、受限临时文件清理和 build 运行产物轮换",
+                   "expected":  "记录当日可核实线索；23:00 后暂停新项目工作，文件整理默认 23:10 开始；build 运行产物按 AGENTS.md 轮换",
+                   "actual":  "本机文件时间清点、当天 validation/evidence JSON 索引与 build 运行产物轮换",
+                   "rootCauseEvidence":  "",
+                   "files":  [
+                                 ".github\\pull_request_template.md",
+                                 ".github\\workflows\\android.yml",
+                                 ".gitignore",
+                                 "app\\src\\androidTest\\java\\org\\openleaf\\reader\\EpubOptimizationInstrumentation.java",
+                                 "app\\src\\debug\\java\\org\\openleaf\\reader\\AudioLifecycleInstrumentation.java",
+                                 "app\\src\\debug\\java\\org\\openleaf\\reader\\BulkFixtureProvider.java",
+                                 "app\\src\\debug\\java\\org\\openleaf\\reader\\BulkImportInstrumentation.java",
+                                 "app\\src\\debug\\java\\org\\openleaf\\reader\\EhViewerImportChecks.java",
+                                 "app\\src\\debug\\java\\org\\openleaf\\reader\\VeneraImportChecks.java",
+                                 "app\\src\\debug\\java\\org\\openleaf\\reader\\VideoSessionInstrumentation.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\AudioPlayerActivity.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\BookStore.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\ComicFolderArchive.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\core\\BookParser.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\core\\EpubComic.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\core\\PdfComic.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\core\\PlayerPalette.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\core\\ReaderRecordTarget.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\EhViewerImport.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\EpubActivity.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\EpubComicImport.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\EpubPageLayout.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\FolderImportActivity.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\MainActivity.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\MediaSourceActivity.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\OpenLeafMediaService.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\PdfComicImport.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\PickerImport.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\ReaderActivity.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\VeneraComicsImport.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\VideoControlsView.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\VideoPlayback.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\VideoPlayerActivity.java",
+                                 "app\\src\\main\\java\\org\\openleaf\\reader\\VideoSubtitle.java",
+                                 "app\\src\\main\\res\\drawable\\video_thumb.xml",
+                                 "app\\src\\test\\java\\org\\openleaf\\reader\\VeneraComicsImportTest.java",
+                                 "CONTRIBUTING.md",
+                                 "core-tests\\EpubComicTest.java",
+                                 "core-tests\\LocalBookImportContractTest.java",
+                                 "core-tests\\PdfComicTest.java",
+                                 "core-tests\\PlayerPaletteTest.java",
+                                 "core-tests\\ReaderRecordTargetTest.java",
+                                 "DEVELOPMENT_WORKFLOW.md",
+                                 "docs\\visual-workflow.md",
+                                 "HANDOFF.md",
+                                 "README.md",
+                                 "skills\\openleaf-build-pipeline\\SKILL.md",
+                                 "TESTING.md",
+                                 "validation\\__pycache__\\classify_change_types.cpython-313.pyc",
+                                 "validation\\__pycache__\\validate_archive.cpython-313.pyc",
+                                 "validation\\build-current-ascii-android.ps1",
+                                 "validation\\check_rn_bundle.py",
+                                 "validation\\check-rn-apk.py",
+                                 "validation\\classify_change_types.py",
+                                 "validation\\daily-review.ps1",
+                                 "validation\\evidence\\audio-icons-2026-12-28.json",
+                                 "validation\\evidence\\player-color-2026-12-28.json",
+                                 "validation\\evidence\\reader-jump-history-2026-12-28.json",
+                                 "validation\\evidence\\s4-batch2-2026-12-28.json",
+                                 "validation\\evidence\\s4-batch3-2026-12-28.json",
+                                 "validation\\evidence\\s4-gate-review-2026-12-28.json",
+                                 "validation\\evidence\\s4-pr2-2026-12-28.json",
+                                 "validation\\evidence\\s4-pr2-review-2026-12-28.json",
+                                 "validation\\evidence\\s4-r2-2026-12-28.json",
+                                 "validation\\evidence\\s5-2026-12-28.json",
+                                 "validation\\evidence\\venera-import-pdf-2026-12-28.json",
+                                 "validation\\evidence\\video-pip-boost-2026-12-28.json",
+                                 "validation\\evidence-template.json",
+                                 "validation\\fixtures\\media\\make-video-session.py",
+                                 "validation\\mobi-qa.init.gradle",
+                                 "validation\\require_checks.py",
+                                 "validation\\run-import-compat-tests.sh",
+                                 "validation\\test_check_rn_apk.py",
+                                 "validation\\test_classify_change_types.py",
+                                 "validation\\test_visualize_workflow.py",
+                                 "validation\\test_workspace_manifest.py",
+                                 "validation\\validate_archive.py",
+                                 "validation\\visualize_workflow.py",
+                                 "validation\\workspace_manifest.py",
+                                 "报告\\Venera文件导入-PDF转漫画验证-2026-12-28.md",
+                                 "报告\\播放器动态配色-2026-12-28.md",
+                                 "报告\\播放器动态配色对照-2026-12-28.png",
+                                 "报告\\工程效率评审-S4第二批验证-2026-12-28.md",
+                                 "报告\\工程效率评审-S4第三批PR2复核-2026-12-28.md",
+                                 "报告\\工程效率评审-S4第三批R2验收-2026-12-28.md",
+                                 "报告\\工程效率评审-S4第三批验证-2026-12-28.md",
+                                 "报告\\工程效率评审-S4第三批主线复验-2026-12-28.md",
+                                 "报告\\工程效率评审-S5全量复验与对比-2026-12-28.md",
+                                 "报告\\视频播放器画中画换片与长按加速-2026-12-28.md",
+                                 "报告\\音频播放页图标对齐-2026-12-28.md",
+                                 "报告\\音频播放页图标对照-2026-12-28.png",
+                                 "报告\\阅读器跳转历史与失效位置回归-2026-12-28.md",
+                                 "交接\\工程效率评审-S2交接-2026-12-28.md",
+                                 "交接\\工程效率评审-S3方案与交接-2026-12-28.md",
+                                 "交接\\工程效率评审-S4第二批交接-2026-12-28.md",
+                                 "交接\\工程效率评审-S4第三批PR2复核交接-2026-12-28.md",
+                                 "交接\\工程效率评审-S4第三批交接-2026-12-28.md",
+                                 "交接\\工程效率评审-S4第三批主线复验交接-2026-12-28.md",
+                                 "交接\\工程效率评审-S4第一批交接-2026-12-28.md",
+                                 "交接\\工程效率评审-S5验收交接-2026-12-28.md"
+                             ]
+               },
+    "environment":  {
+                        "os":  "Microsoft Windows NT 10.0.26300.0",
+                        "jdk":  "",
+                        "node":  "",
+                        "gradle":  "",
+                        "androidCompileSdk":  "",
+                        "deviceModel":  "",
+                        "androidApi":  "",
+                        "adbSerial":  ""
+                    },
+    "commands":  [
+                     "本机计划任务执行 validation/daily-review.ps1",
+                     "由 daily-review.ps1 调用 validation/rotate-build-runs.ps1"
+                 ],
+    "checks":  [
+                   {
+                       "id":  "DAILY-01",
+                       "name":  "工作区当日活动审计",
+                       "status":  "PASS",
+                       "passed":  1,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+                                        "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\报告\\每日工作报告-2026-12-28.md"
+                                    ]
+                   },
+                   {
+                       "id":  "DAILY-02",
+                       "name":  "当日验证证据索引",
+                       "status":  "PASS",
+                       "passed":  12,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+                                        "validation\\evidence\\audio-icons-2026-12-28.json",
+                                        "validation\\evidence\\player-color-2026-12-28.json",
+                                        "validation\\evidence\\reader-jump-history-2026-12-28.json",
+                                        "validation\\evidence\\s4-batch2-2026-12-28.json",
+                                        "validation\\evidence\\s4-batch3-2026-12-28.json",
+                                        "validation\\evidence\\s4-gate-review-2026-12-28.json",
+                                        "validation\\evidence\\s4-pr2-2026-12-28.json",
+                                        "validation\\evidence\\s4-pr2-review-2026-12-28.json",
+                                        "validation\\evidence\\s4-r2-2026-12-28.json",
+                                        "validation\\evidence\\s5-2026-12-28.json",
+                                        "validation\\evidence\\venera-import-pdf-2026-12-28.json",
+                                        "validation\\evidence\\video-pip-boost-2026-12-28.json"
+                                    ]
+                   },
+                   {
+                       "id":  "DAILY-03",
+                       "name":  "build 临时文件清理",
+                       "status":  "PASS",
+                       "passed":  0,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+
+                                    ]
+                   },
+                   {
+                       "id":  "DAILY-04",
+                       "name":  "build 运行产物轮换",
+                       "status":  "PASS",
+                       "passed":  45,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+                                        "build\\media-schema20-qa\\media-schema20-installed-final.apk",
+                                        "build\\restore26\\work",
+                                        "build\\restore26\\qaBase.apk",
+                                        "build\\restore26\\qaRepro.apk",
+                                        "build\\restore26\\qaResume-apks\\debug\\app-debug.apk",
+                                        "build\\restore26\\qaResume-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+                                        "build\\restore26\\qaRepro-apks\\debug\\app-debug.apk",
+                                        "build\\restore26\\qaRepro-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+                                        "build\\restore26\\qaBase-apks\\debug\\app-debug.apk",
+                                        "build\\restore26\\qaBase-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+                                        "build\\restore26\\debugResume-apks\\debug\\app-arm64-v8a-debug.apk",
+                                        "build\\restore26\\debugResume-apks\\debug\\app-armeabi-v7a-debug.apk",
+                                        "build\\restore26\\debugResume-apks\\debug\\app-x86-debug.apk",
+                                        "build\\restore26\\debugResume-apks\\debug\\app-x86_64-debug.apk",
+                                        "build\\restore26\\debugResume-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+                                        "build\\ui-bottom-nav-schema20\\installed-localreaderqa-installed.apk",
+                                        "build\\vfocus26\\work",
+                                        "build\\vfocus26\\avd",
+                                        "build\\vfocus26\\normal\\app-arm64-v8a-debug.apk",
+                                        "build\\vfocus26\\normal\\app-armeabi-v7a-debug.apk",
+                                        "build\\vfocus26\\normal\\app-x86_64-debug.apk",
+                                        "build\\vfocus26\\base-qa\\app-debug.apk",
+                                        "build\\vfocus26\\base-focus\\app-debug.apk",
+                                        "build\\vi26-choice\\work",
+                                        "build\\vi26-choice\\apks-normal\\app-arm64-v8a-debug.apk",
+                                        "build\\vi26-choice\\apks-normal\\app-armeabi-v7a-debug.apk",
+                                        "build\\vi26-choice\\apks-normal\\app-x86-debug.apk",
+                                        "build\\vi26-choice\\apks-normal\\app-x86_64-debug.apk",
+                                        "build\\vi26-read\\work",
+                                        "build\\vi26-read\\avd",
+                                        "build\\vi26-read\\apks-normal\\app-arm64-v8a-debug.apk",
+                                        "build\\vi26-read\\apks-normal\\app-armeabi-v7a-debug.apk",
+                                        "build\\vi26-read\\apks-normal\\app-x86-debug.apk",
+                                        "build\\vi26-read\\apks-normal\\app-x86_64-debug.apk",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-111847",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-112011",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-112116",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-121126",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-123716",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-125319",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-130405",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-131418",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-134556",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-141556",
+                                        "D:\\qa\\openleaf-ascii-qa-20261228-170622-099"
+                                    ]
+                   }
+               ],
+    "artifacts":  [
+
+                  ],
+    "fixtures":  [
+
+                 ],
+    "limitations":  [
+                        "本机脚本无法读取 Codex 对话、IDE 记录或未保存内容。",
+                        "文件修改时间只能作为工作线索，不能证明文件内容在今天发生变化，也不等于完整变更清单。",
+                        "脚本不会终止进程或中断正在运行的构建；暂停标记供项目工作流检查。",
+                        "build 运行产物轮换处理 build/ 直接 run 子目录的 work/、avd/、孤立 .gradle/.kotlin/.cxx、*.img/*.qcow2、installed-*.apk 与过期 apk/aab，空闲时清理共享 app/build，并在完整模式下清理超过空闲时限且无进程引用的 openleaf-ascii-qa-* 暂存副本（默认 D:\\qa、C:\\dev）；24 小时内有写入的 run 默认跳过，被占用的项目跳过并记录，不终止进程，不触及源码、报告与备份。"
+                    ],
+    "release":  {
+                    "versionChanged":  false,
+                    "schemaChanged":  false,
+                    "permissionsChanged":  false,
+                    "dependenciesChanged":  false,
+                    "published":  false
+                },
+    "cleanup":  [
+
+                ],
+    "rotation":  {
+                     "script":  "validation/rotate-build-runs.ps1",
+                     "activeWindowHours":  24,
+                     "apkRetentionDays":  7,
+                     "processedRunCount":  226,
+                     "plannedBytes":  35349052439,
+                     "removedBytes":  35349052439,
+                     "failedCount":  0,
+                     "skippedActiveCount":  30,
+                     "qaIdleMinutes":  60,
+                     "qaCopiesRemoved":  11,
+                     "items":  [
+                                   {
+                                       "run":  "audio-icons-1228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\audio-icons-1228",
+                                       "bytes":  4950176,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 13:53），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "jh28",
+                                       "kind":  "run-active",
+                                       "path":  "build\\jh28",
+                                       "bytes":  157221716,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 12:24），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "jh28b",
+                                       "kind":  "run-active",
+                                       "path":  "build\\jh28b",
+                                       "bytes":  53711707,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 12:26），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "media-schema20-qa",
+                                       "kind":  "installed-apk",
+                                       "path":  "build\\media-schema20-qa\\media-schema20-installed-final.apk",
+                                       "bytes":  132868797,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-150939-591",
+                                       "kind":  "run-active",
+                                       "path":  "build\\openleaf-ascii-qa-20261228-150939-591",
+                                       "bytes":  187898,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 15:09），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-151038-433",
+                                       "kind":  "run-active",
+                                       "path":  "build\\openleaf-ascii-qa-20261228-151038-433",
+                                       "bytes":  187898,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 15:10），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-151643-029",
+                                       "kind":  "run-active",
+                                       "path":  "build\\openleaf-ascii-qa-20261228-151643-029",
+                                       "bytes":  187895,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 15:16），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-154021-124",
+                                       "kind":  "run-active",
+                                       "path":  "build\\openleaf-ascii-qa-20261228-154021-124",
+                                       "bytes":  188897,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 15:42），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-170622-099",
+                                       "kind":  "run-active",
+                                       "path":  "build\\openleaf-ascii-qa-20261228-170622-099",
+                                       "bytes":  188448,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 17:06），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-203550-295",
+                                       "kind":  "run-active",
+                                       "path":  "build\\openleaf-ascii-qa-20261228-203550-295",
+                                       "bytes":  189079,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 20:37），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "player-color-1228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\player-color-1228",
+                                       "bytes":  9864953,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 14:32），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "reports",
+                                       "kind":  "run-active",
+                                       "path":  "build\\reports",
+                                       "bytes":  130731,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 19:27），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "work-dir",
+                                       "path":  "build\\restore26\\work",
+                                       "bytes":  2245405375,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\qaBase.apk",
+                                       "bytes":  133080275,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\qaRepro.apk",
+                                       "bytes":  133080275,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\qaResume-apks\\debug\\app-debug.apk",
+                                       "bytes":  133080275,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\qaResume-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+                                       "bytes":  259390,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\qaRepro-apks\\debug\\app-debug.apk",
+                                       "bytes":  133080275,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\qaRepro-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+                                       "bytes":  259390,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\qaBase-apks\\debug\\app-debug.apk",
+                                       "bytes":  133080275,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\qaBase-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+                                       "bytes":  255342,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\debugResume-apks\\debug\\app-arm64-v8a-debug.apk",
+                                       "bytes":  46869417,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\debugResume-apks\\debug\\app-armeabi-v7a-debug.apk",
+                                       "bytes":  34142093,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\debugResume-apks\\debug\\app-x86-debug.apk",
+                                       "bytes":  47005561,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\debugResume-apks\\debug\\app-x86_64-debug.apk",
+                                       "bytes":  46242418,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "apk",
+                                       "path":  "build\\restore26\\debugResume-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+                                       "bytes":  259390,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "s4-b2-20261228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-b2-20261228",
+                                       "bytes":  4943354,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 15:54），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s4-b3-20261228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-b3-20261228",
+                                       "bytes":  674778,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 17:19），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s4-gate-20261228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-gate-20261228",
+                                       "bytes":  1291992,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 18:25），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s4-local-20261228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-local-20261228",
+                                       "bytes":  62345,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 15:17），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s4-r1-main-20261228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-r1-main-20261228",
+                                       "bytes":  17578724,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 17:31），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s4-r1-review-20261228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-r1-review-20261228",
+                                       "bytes":  24421644,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 17:31），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s4-r123-20261228",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-r123-20261228",
+                                       "bytes":  243975,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 17:46），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s4-r2-20261228-1946",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-r2-20261228-1946",
+                                       "bytes":  281119,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 20:06），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s4-review-20261228-1925",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s4-review-20261228-1925",
+                                       "bytes":  678469,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 19:43），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "s5-20261228-2022",
+                                       "kind":  "run-active",
+                                       "path":  "build\\s5-20261228-2022",
+                                       "bytes":  3718890,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 20:49），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "ui-bottom-nav-schema20",
+                                       "kind":  "installed-apk",
+                                       "path":  "build\\ui-bottom-nav-schema20\\installed-localreaderqa-installed.apk",
+                                       "bytes":  132871497,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "venera-next-source",
+                                       "kind":  "run-active",
+                                       "path":  "build\\venera-next-source",
+                                       "bytes":  49922980,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 12:27），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vfocus26",
+                                       "kind":  "work-dir",
+                                       "path":  "build\\vfocus26\\work",
+                                       "bytes":  2316594717,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vfocus26",
+                                       "kind":  "avd-dir",
+                                       "path":  "build\\vfocus26\\avd",
+                                       "bytes":  7424305714,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vfocus26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vfocus26\\normal\\app-arm64-v8a-debug.apk",
+                                       "bytes":  46853033,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vfocus26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vfocus26\\normal\\app-armeabi-v7a-debug.apk",
+                                       "bytes":  34125709,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vfocus26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vfocus26\\normal\\app-x86_64-debug.apk",
+                                       "bytes":  46226034,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vfocus26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vfocus26\\base-qa\\app-debug.apk",
+                                       "bytes":  133063891,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vfocus26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vfocus26\\base-focus\\app-debug.apk",
+                                       "bytes":  133063891,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-choice",
+                                       "kind":  "work-dir",
+                                       "path":  "build\\vi26-choice\\work",
+                                       "bytes":  2276750311,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-choice",
+                                       "kind":  "apk",
+                                       "path":  "build\\vi26-choice\\apks-normal\\app-arm64-v8a-debug.apk",
+                                       "bytes":  46918573,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-choice",
+                                       "kind":  "apk",
+                                       "path":  "build\\vi26-choice\\apks-normal\\app-armeabi-v7a-debug.apk",
+                                       "bytes":  34191249,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-choice",
+                                       "kind":  "apk",
+                                       "path":  "build\\vi26-choice\\apks-normal\\app-x86-debug.apk",
+                                       "bytes":  47054717,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-choice",
+                                       "kind":  "apk",
+                                       "path":  "build\\vi26-choice\\apks-normal\\app-x86_64-debug.apk",
+                                       "bytes":  46291574,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-read",
+                                       "kind":  "work-dir",
+                                       "path":  "build\\vi26-read\\work",
+                                       "bytes":  2273061965,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-read",
+                                       "kind":  "avd-dir",
+                                       "path":  "build\\vi26-read\\avd",
+                                       "bytes":  6792540028,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-read",
+                                       "kind":  "apk",
+                                       "path":  "build\\vi26-read\\apks-normal\\app-arm64-v8a-debug.apk",
+                                       "bytes":  46853033,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-read",
+                                       "kind":  "apk",
+                                       "path":  "build\\vi26-read\\apks-normal\\app-armeabi-v7a-debug.apk",
+                                       "bytes":  34125709,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-read",
+                                       "kind":  "apk",
+                                       "path":  "build\\vi26-read\\apks-normal\\app-x86-debug.apk",
+                                       "bytes":  46989177,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi26-read",
+                                       "kind":  "apk",
+                                       "path":  "build\\vi26-read\\apks-normal\\app-x86_64-debug.apk",
+                                       "bytes":  46226034,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vi28",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vi28",
+                                       "bytes":  1439631845,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 12:36），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vi28-epub",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vi28-epub",
+                                       "bytes":  7169954,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 13:04），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vi28-pdf",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vi28-pdf",
+                                       "bytes":  4855323,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 13:24），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "visualization",
+                                       "kind":  "run-active",
+                                       "path":  "build\\visualization",
+                                       "bytes":  3377024,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 14:32），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vpip28",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vpip28",
+                                       "bytes":  5848796,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 13:21），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vrestore28",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vrestore28",
+                                       "bytes":  7154172,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 12:27），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vseek28",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vseek28",
+                                       "bytes":  7515650,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 12:58），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vsub28",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vsub28",
+                                       "bytes":  157316805,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-28 12:09），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-111847",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-111847",
+                                       "bytes":  953310635,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-112011",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-112011",
+                                       "bytes":  922944836,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-112116",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-112116",
+                                       "bytes":  1181457079,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-121126",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-121126",
+                                       "bytes":  1152600418,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-123716",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-123716",
+                                       "bytes":  1159753363,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-125319",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-125319",
+                                       "bytes":  926141998,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-130405",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-130405",
+                                       "bytes":  964623214,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-131418",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-131418",
+                                       "bytes":  928238186,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-134556",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-134556",
+                                       "bytes":  962863511,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-141556",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-141556",
+                                       "bytes":  963815751,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261228-170622-099",
+                                       "kind":  "qa-copy",
+                                       "path":  "D:\\qa\\openleaf-ascii-qa-20261228-170622-099",
+                                       "bytes":  56228044,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   }
+                               ]
+                 }
+}

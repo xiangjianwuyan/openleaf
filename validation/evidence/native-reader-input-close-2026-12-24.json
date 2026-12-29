@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-24",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20 + working tree NativeReaderInputInstrumentation fix"
+  },
+  "change": {
+    "goal": "让 NativeReaderInputInstrumentation 使用当前“更多阅读操作”抽屉的真实关闭入口，解除原回归用例的文案假设失败。",
+    "expected": "分组阅读工具检查完成后，点击关闭按钮返回 ReaderActivity，并继续执行后续原生输入场景。",
+    "actual": "原用例在第 275 行寻找可见文本“关闭”；当前自定义抽屉只有无障碍描述“关闭更多阅读操作面板”，因此在后续检查前失败。",
+    "rootCauseEvidence": "build/continue-20261224/native-reader-input-final.txt；ReaderActivity.java:1160-1164 的 ReadestIcons 关闭按钮使用 contentDescription=关闭更多阅读操作面板。",
+    "files": [
+      {
+        "path": "app/src/debug/java/org/openleaf/reader/NativeReaderInputInstrumentation.java",
+        "role": "把分组阅读工具后的通用文本点击改为通过真实 contentDescription 点击自定义抽屉关闭按钮，并补充中文说明。"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "17.0.21.1",
+    "node": "",
+    "gradle": "9.4.1 wrapper（build-android-windows.py 使用成功；直接 gradlew --version 受用户目录锁文件权限阻塞）",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "python validation/build-android-windows.py --android-test",
+      "result": "PASS: BUILD SUCCESSFUL in 33s; 76 actionable tasks"
+    },
+    {
+      "command": "python validation/build-android-windows.py --android-test (2026-12-24 22:00 Asia/Shanghai)",
+      "result": "PASS: BUILD SUCCESSFUL in 12s; 76 actionable tasks, 8 executed and 68 up-to-date. The QA APK SHA-256 remained 939FFB6E32080CB5731D1C4B175F73E0AC96C9657C07FBF1B7994A58A958547F."
+    },
+    {
+      "command": "git diff --check -- app/src/debug/java/org/openleaf/reader/NativeReaderInputInstrumentation.java",
+      "result": "PASS"
+    },
+    {
+      "command": "adb devices -l (default WorkBuddy adb and Android SDK adb)",
+      "result": "BLOCKED: both clients stalled while starting the tcp:5037 server; output included 'could not read ok from ADB Server' and 'failed to start daemon'. No device list or target state was returned."
+    },
+    {
+      "command": "Get-NetTCPConnection / netstat inspection for local TCP ports 5037 and 5038",
+      "result": "No listening TCP connection was reported on either port. No process was stopped or daemon restarted."
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.NativeReaderInputInstrumentation",
+      "result": "BLOCKED: ADB 5037 daemon failed to start because the port reported a bind conflict; alternate 5038 daemon had no USB device"
+    }
+  ],
+  "checks": [
+    {
+      "id": "BUILD-NATIVE-INPUT-001",
+      "name": "QA 与 AndroidTest APK 编译",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "app/build/outputs/apk/debug/app-debug.apk",
+        "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+      ]
+    },
+    {
+      "id": "NATIVE-INPUT-ROOT-001",
+      "name": "关闭入口根因修复",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/continue-20261224/native-reader-input-final.txt",
+        "app/src/main/java/org/openleaf/reader/ReaderActivity.java:1160-1164"
+      ]
+    },
+    {
+      "id": "NATIVE-INPUT-DEVICE-001",
+      "name": "NativeReaderInputInstrumentation 设备重跑",
+      "status": "PASS",
+      "passed": 15,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "用户提供的设备输出：39e2e16f 上 NativeReaderInputInstrumentation；全部 15 项 PASS，INSTRUMENTATION_CODE: -1（源码 finish(-1, result) 为成功路径）",
+        "app/src/debug/java/org/openleaf/reader/NativeReaderInputInstrumentation.java:44-48"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "939FFB6E32080CB5731D1C4B175F73E0AC96C9657C07FBF1B7994A58A958547F"
+    },
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "47012FD582FA035AE3449B9A2C20EE6878221F2830438CF8AF989BCAED635F39"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "设备输出由用户在 Y: PowerShell 提供；本机未独立连接设备复跑。",
+    "AudioLifecycleInstrumentation 的 service/player 架构迁移仍是另一条未完成工作，本轮没有改动或宣称其通过。",
+    "工作区保留既有 ReaderViewportInstrumentation、.gitignore 和未跟踪报告改动；本轮只新增 NativeReaderInputInstrumentation 的修复。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

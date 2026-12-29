@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-22",
+  "feature": "EPUB TaleTin page motion coverage",
+  "gitAvailable": true,
+  "files": [
+    "app/src/main/java/org/openleaf/reader/EpubActivity.java",
+    "app/src/main/java/org/openleaf/reader/EpubPageMotionFrame.java",
+    "app/src/main/java/org/openleaf/reader/ReaderPagePainter.java",
+    "app/src/main/java/org/openleaf/reader/ReaderPagingScroll.java",
+    "app/src/androidTest/java/org/openleaf/reader/ReaderPageMotionInstrumentation.java"
+  ],
+  "build": {
+    "command": "python validation/build-android-windows.py --android-test",
+    "result": "PASS"
+  },
+  "lintAndUnit": {
+    "command": "python validation/build-android-windows.py",
+    "result": "PASS"
+  },
+  "device": {
+    "serial": "39e2e16f",
+    "model": "24117RK2CC",
+    "api": 37,
+    "motionInstrumentation": {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.ReaderPageMotionInstrumentation",
+      "passed": 9,
+      "failed": 0,
+      "log": "build/epub-page-motion/page-motion.log"
+    },
+    "epubRegression": {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+      "passed": 8,
+      "failed": 1,
+      "knownFailure": "timeout: saved TXT underline",
+      "log": "build/epub-page-motion/epub-optimization-after.log"
+    }
+  },
+  "scope": {
+    "supported": ["EPUB horizontal paged mode", "EPUB vertical paged mode", "same-chapter turn", "cross-chapter transition", "system animation disabled fallback", "eink no-animation policy"],
+    "unchanged": ["WebView pagination", "CFI and page restoration", "selection and links", "continuous scroll mode"],
+    "notRun": ["manual visual recording and frame-by-frame comparison", "PDF and comic rendering chains"]
+  },
+  "release": "not released"
+}

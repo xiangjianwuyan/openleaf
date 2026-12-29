@@ -1,7 +1,5 @@
 package org.openleaf.reader.core;
 
-import java.util.Locale;
-
 /**
  * 下载策略：纯 JVM 的校验、配额、Range 与命名安全判定。
  * Android 层只负责执行 HTTP 与文件 I/O，策略在此可独立测试。
@@ -18,29 +16,26 @@ public final class DownloadPolicy {
         return usableSpace < 0 || incoming <= usableSpace;
     }
 
-    /** Range 续传判定：仅当服务端明确 206 且 Content-Range 与本地起点一致时续传。 */
+    private static final java.util.regex.Pattern TAIL_RANGE = java.util.regex.Pattern.compile(
+            "bytes ([0-9]+)-([0-9]+)/([0-9]+)", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 单次续传直接提交整文件，因此只接受总长明确、起点吻合的完整尾段。 */
     public static RangeDecision rangeDecision(int statusCode, String contentRange,
                                               long localBytes, long contentLength) {
         if (statusCode == 200)
             return new RangeDecision(0, false, "服务端未确认 Range，从头下载");
-        if (statusCode != 206 || contentRange == null || !contentRange.toLowerCase(Locale.ROOT).startsWith("bytes "))
-            return new RangeDecision(0, false, "无有效 206/Content-Range，从头下载");
-        String range = contentRange.substring(6).trim();
-        int slash = range.indexOf('/');
-        if (slash <= 0) return new RangeDecision(0, false, "Content-Range 格式错误");
-        String startText = range.substring(0, slash).trim();
-        int dash = startText.indexOf('-');
-        if (dash <= 0) return new RangeDecision(0, false, "Content-Range 缺起始偏移");
+        if (statusCode != 206 || contentRange == null) return noRange("无有效 206/Content-Range，从头下载");
+        java.util.regex.Matcher match = TAIL_RANGE.matcher(contentRange.trim());
+        if (!match.matches()) return noRange("Content-Range 格式错误或总长度未知");
         try {
-            long start = Long.parseLong(startText.substring(0, dash));
-            if (start != localBytes || start < 0) return new RangeDecision(0, false, "Range 起点与本地不一致，从头下载");
-            long announcedTotal = UNKNOWN_LENGTH;
-            String totalText = range.substring(slash + 1).trim();
-            if (!"*".equals(totalText)) announcedTotal = Long.parseLong(totalText);
-            if (announcedTotal != UNKNOWN_LENGTH && contentLength != UNKNOWN_LENGTH
-                    && announcedTotal != contentLength)
-                return new RangeDecision(0, false, "Content-Range 总数与 Content-Length 不一致，从头下载");
-            return new RangeDecision(start, true, "确认续传自 " + start);
+            long start = Long.parseLong(match.group(1));
+            long end = Long.parseLong(match.group(2));
+            long total = Long.parseLong(match.group(3));
+            if (start <= 0 || start != localBytes || end < start || total <= end || end != total - 1)
+                return noRange("Content-Range 不是与本地匹配的完整尾段");
+            if (contentLength != UNKNOWN_LENGTH && contentLength != total - start)
+                return noRange("Content-Length 与尾段字节数不一致");
+            return new RangeDecision(start, true, "确认续传自 " + start, total);
         } catch (NumberFormatException invalid) {
             return new RangeDecision(0, false, "Content-Range 数字非法，从头下载");
         }
@@ -53,7 +48,12 @@ public final class DownloadPolicy {
         public final long from;
         public final boolean resume;
         public final String reason;
+        public final long total;
         RangeDecision(long from, boolean resume, String reason) {
+            this(from, resume, reason, UNKNOWN_LENGTH);
+        }
+        RangeDecision(long from, boolean resume, String reason, long total) {
+            this.total = total;
             this.from = from;
             this.resume = resume;
             this.reason = reason;

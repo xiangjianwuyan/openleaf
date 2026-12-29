@@ -1,0 +1,307 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-15",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": "OpenLeaf 0.72.0 (84); candidate identified by installed APK SHA-256"
+  },
+  "change": {
+    "goal": "按交接单续测同一 QA 候选包的阅读与恢复，并完成合成数据/授权只读清理审计",
+    "expected": "TXT、图文 EPUB 旋转与三轮前后台恢复、冷启动续读；R1-R4 以同一包记录",
+    "actual": "R1 包与设备身份确认；TXT 两次旋转位置一致；后台恢复仍因 MIUI task-switch 路径无法在有效测试生命周期内完成，EPUB 与冷启动未运行；清理和 26 项只读审计通过",
+    "rootCauseEvidence": "PhoneReadProbe 在 74e7d510 上发送 KEYCODE_APP_SWITCH=187 后无障碍根为 com.miui.home 且 exactMatches=0。手动滑动进入 Recents 可见合成卡片；探针结束后点击返回 RnShellActivity，不能证明同任务 ReaderActivity 恢复。",
+    "files": [
+      "build/qa-phone15-followup/device/stage_txt-c7f1e15ac9824102.log",
+      "build/qa-phone15-followup/device/clean-c7f1e15ac9824102.log",
+      "build/qa-phone15-followup/audit/PhoneAuditProbe.java",
+      "build/qa-phone15-followup/audit/AndroidManifest.xml",
+      "build/qa-phone15-followup/audit/audit-run.log"
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "21.0.13.1+2",
+    "node": null,
+    "gradle": null,
+    "androidCompileSdk": "37.0",
+    "deviceModel": "25102RKBEC",
+    "androidApi": "37",
+    "adbSerial": "74e7d510"
+  },
+  "commands": [
+    {
+      "command": "adb -s 74e7d510 shell pm path / dumpsys package / sha256sum",
+      "result": "0.72.0 (84), app SHA a206140275b7f0e0562982e277e534a30d95f30aa645cb3620b16f08b48ed51c; PhoneReadProbe SHA df4c2253d63c1ed77269c0125b0b4c6787a0f3f528f6edcb8743d33ea1702c29",
+      "evidence": [
+        "build/qa-phone15-followup/device/device-before.json"
+      ]
+    },
+    {
+      "command": "adb -s 74e7d510 shell am instrument -w -r -e token c7f1e15ac9824102 -e phase stage_txt org.openleaf.reader.localreaderqa.test/org.openleaf.reader.PhoneReadProbe",
+      "result": "旋转两次保持同章节/锚点；后台步骤 failed=1，原因是没有在可访问 Recents 树找到唯一 QA 任务",
+      "evidence": [
+        "build/qa-phone15-followup/device/stage_txt-c7f1e15ac9824102.log"
+      ]
+    },
+    {
+      "command": "adb -s 74e7d510 shell am instrument -w -r -e token c7f1e15ac9824102 -e phase clean org.openleaf.reader.localreaderqa.test/org.openleaf.reader.PhoneReadProbe",
+      "result": "PASS clean；instrumentation failed=0，成功码 -1",
+      "evidence": [
+        "build/qa-phone15-followup/device/clean-c7f1e15ac9824102.log"
+      ]
+    },
+    {
+      "command": "adb -s 74e7d510 shell am instrument -w -r -e w01 <7 tokens> -e r4 <14 tokens> -e books <33 UUIDs> org.openleaf.reader.localreaderqa.audit/org.openleaf.reader.PhoneAuditProbe",
+      "result": "只读 schema=19；26 passed，0 failed；所有授权、数据库、journal、文件、resume marker 和 prefs 命中数均为 0",
+      "evidence": [
+        "build/qa-phone15-followup/audit/audit-run.log",
+        "build/qa-phone15-followup/audit/audit-result.json"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "R1",
+      "name": "专用 QA 包、版本和设备身份",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/qa-phone15-followup/device/device-before.json",
+        "build/qa-phone15-followup/qa/qa-app-installed.apk",
+        "build/qa-phone15-followup/qa/reader-probe-installed.apk"
+      ]
+    },
+    {
+      "id": "R2",
+      "name": "TXT/MOBI/EPUB 从书库各打开两次",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "本次续测未重跑。上一轮交接摘要记录 6/6 通过且包 SHA 相同，但原始日志目录在当前工作区缺失，不计入本轮结果。",
+      "evidence": []
+    },
+    {
+      "id": "R3-TXT-ROTATION",
+      "name": "多章 TXT 旋转后阅读位置",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/qa-phone15-followup/device/stage_txt-c7f1e15ac9824102.log"
+      ]
+    },
+    {
+      "id": "R3-TXT-BACKGROUND",
+      "name": "多章 TXT 最近任务恢复",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "探针按 KEYCODE_APP_SWITCH 后无障碍根仍为 com.miui.home，精确匹配数为 0。700 ms 手势可显示 MIUI 最近任务中的合成 QA 卡片，但探针已退出后点击卡片只恢复 RnShellActivity，无法在有效的同一测试生命周期内核对 ReaderActivity、焦点和锚点；不据此判产品 FAIL。",
+      "evidence": [
+        "build/qa-phone15-followup/device/stage_txt-c7f1e15ac9824102.log",
+        "build/qa-phone15-followup/device/recents-immediate-left.png"
+      ]
+    },
+    {
+      "id": "R3-EPUB",
+      "name": "图文 EPUB 旋转与三轮前后台恢复",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "未能建立可靠的同任务恢复路径，未启动 EPUB 阶段。",
+      "evidence": []
+    },
+    {
+      "id": "R3-COLD-START",
+      "name": "新进程冷启动续读与保存状态",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "TXT 探针未能完成后台阶段并写入本轮续读检查点；本轮未重启进程验证。",
+      "evidence": []
+    },
+    {
+      "id": "R4",
+      "name": "文件/文件夹导入、外部打开、去重重开和系统授权恢复",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "本次续测未重跑。上一轮交接摘要记录 R4 通过，但相应原始日志目录在当前工作区缺失；本轮清理审计另行覆盖历史 token 和书籍 UUID。",
+      "evidence": [
+        "build/qa-phone15-followup/audit/audit-run.log"
+      ]
+    },
+    {
+      "id": "QA-CLEANUP",
+      "name": "本轮 TXT 合成书籍清理",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/qa-phone15-followup/device/clean-c7f1e15ac9824102.log"
+      ]
+    },
+    {
+      "id": "QA-SCOPED-AUDIT",
+      "name": "历史授权与合成书籍只读清理审计",
+      "status": "PASS",
+      "passed": 26,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/qa-phone15-followup/audit/audit-run.log",
+        "build/qa-phone15-followup/audit/audit-result.json"
+      ]
+    },
+    {
+      "id": "CRASH-BUFFER",
+      "name": "同 UID crash buffer 对照",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "本轮基线为 0 字节，阶段、清理和审计后仍为 0 字节。",
+      "evidence": [
+        "build/qa-phone15-followup/device/crash-before.log",
+        "build/qa-phone15-followup/device/crash-after-stage-c7f1e15ac9824102.log",
+        "build/qa-phone15-followup/device/crash-after-clean-c7f1e15ac9824102.log",
+        "build/qa-phone15-followup/device/crash-after-audit.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/qa-phone15-followup/qa/qa-app-installed.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "a206140275b7f0e0562982e277e534a30d95f30aa645cb3620b16f08b48ed51c"
+    },
+    {
+      "path": "build/qa-phone15-followup/qa/reader-probe-installed.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "df4c2253d63c1ed77269c0125b0b4c6787a0f3f528f6edcb8743d33ea1702c29"
+    },
+    {
+      "path": "build/qa-phone15-followup/audit/phone-audit.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.audit",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "772cfe540eecb0e60058d5dbaffa14d61c65b3912faa30925d1980b23d0c4bd1"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "build/qa-phone15-followup/fixtures/resume.txt",
+      "sha256": "b8357c22e93bac9d053c40412e7c78d615af50067f9105ab9721fdd581e5dac7",
+      "format": "TXT",
+      "usedThisRound": true
+    },
+    {
+      "path": "build/qa-phone15-followup/fixtures/resume.epub",
+      "sha256": "3ec6764faa6cd948b79a7095555b50ca625eb2560b04179780da18ee20eb6f74",
+      "format": "EPUB",
+      "usedThisRound": false
+    },
+    {
+      "path": "build/qa-phone15-followup/fixtures/sample.txt",
+      "sha256": "04937e0c4a4b70dea3bdecfc7317c980c9a47b203d006c353037e088417de764",
+      "format": "TXT",
+      "usedThisRound": false
+    },
+    {
+      "path": "build/qa-phone15-followup/fixtures/sample.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d",
+      "format": "MOBI",
+      "usedThisRound": false
+    },
+    {
+      "path": "build/qa-phone15-followup/fixtures/sample.epub",
+      "sha256": "fd269f89edcc617dd83228f6c0ef4e4e948ff0c1c581d5fdb6afe80a192bb76f",
+      "format": "EPUB",
+      "usedThisRound": false
+    }
+  ],
+  "scopedAudit": {
+    "w01Tokens": [
+      "b254f096197443a8a198dc3101c58724",
+      "d1108eae47a448da8be93e8b06c5d93f",
+      "e949ce4365ef4ae180b0af7a1b5dee52",
+      "ebcde062028e4c75b56f82295201f311",
+      "ec0fd38f9a244ed088509828ef7a6955",
+      "ee0ea6feb881416caa7a1e7e432a42a0",
+      "f3d91c036e4b46269b2c08adf1861798"
+    ],
+    "r3r4Tokens": [
+      "08ca1adde77e4aa2",
+      "13caaf50b577055f",
+      "206f94b052c2da8e",
+      "795e0b34ab6bbe2c",
+      "8ab4d2e9c1f70356",
+      "b5fc9ccf7b0a2e7f",
+      "c07e9067d9dac2c5",
+      "c5b2a91f40e883d7",
+      "d9f75a540ac08582",
+      "fd8bf891046e4859",
+      "c6175b29cef2767d",
+      "eac82ac69d32b884",
+      "d66b0ee77e320bb7",
+      "c7f1e15ac9824102"
+    ],
+    "bookIds": [
+      "0cfe72a3-755b-3904-8df4-03c814356b7a",
+      "13733316-fedc-3c6d-8248-11d36911bce9",
+      "236315f2-9e52-3af4-9801-cd6b6b9efb27",
+      "243ad73e-fee6-390c-b6b1-8db71aae8cef",
+      "3778aaf4-845e-4437-9393-35e49cf7da08",
+      "3e871f97-00c2-3f1f-8888-543c68939e0c",
+      "4563dee6-0b95-46bd-bd12-06ba7d883c39",
+      "4c30b6f9-0e5e-4c7e-8c5f-8be19ad32b82",
+      "4d982153-625d-3112-b2bf-b827f91f4e20",
+      "54c66d0f-6893-3c7d-9354-2a5cadb4eefd",
+      "61246aa2-a020-32be-b837-1b545c1a59e9",
+      "68966cae-0558-4311-898e-896175480843",
+      "700d0a83-de3f-3da2-b591-b78a920bb675",
+      "7f387912-5b32-4dab-a67b-41c50a8cab7a",
+      "88b3cfc0-1bee-409d-8d54-8d9870167629",
+      "8b41b3d5-cce2-4ca9-b8c2-eedf04ebfde1",
+      "90bf96a1-c41a-4cb4-bab0-c60ae9c00721",
+      "9badf36e-3f41-4be4-9c41-1847b6a4714b",
+      "a315d0c9-966c-4640-ab67-d61062323a50",
+      "a9772fce-1469-409b-ab03-16499825b74c",
+      "ac366e40-5fc6-3720-b78e-3fa0e74af3f1",
+      "b1510b53-e82f-4cee-b02a-50fd1b007ec7",
+      "bb35932f-fa63-3204-abe9-e67635252a17",
+      "bde19d52-ef75-4e4e-872f-0feed2ddf9c1",
+      "bf8ca4c8-7104-4fe4-ad08-59c6fb366b96",
+      "d554149b-2df6-4489-a4f9-5296b137a57d",
+      "d659b0dd-2eba-3be9-afb4-a422ffe76163",
+      "e5f70286-91aa-3db6-8540-6e2ee49b5810",
+      "e70b6335-0f27-43de-aeb6-9655b1544ded",
+      "e9053120-34f3-4ef7-a0c4-e2bb76644da6",
+      "f590fdcb-3ff7-3f17-951c-44b1e6d7c445",
+      "f74481a7-a796-3d2d-b670-edd8ac6db376",
+      "c60caf2f-56e4-30c5-aa80-617ccebd2da5"
+    ],
+    "zeroHits": true
+  },
+  "limitations": [
+    "当前 OpenLeaf 工作区缺少先前 build/qa-phone15 与 build/qa-phone15-fixed 原始日志目录；本轮从设备拉取并保全实际安装的 QA APK 和 PhoneReadProbe APK。",
+    "R2 与 R4 的上一轮通过结论仅来自交接摘要，本轮未重跑，按 NOT RUN 记录。",
+    "R3 后台和冷启动的有效同任务验收仍受 MIUI Recents/探针生命周期限制；没有认定产品缺陷或整轮验收通过。",
+    "自动审查拒绝删除 C:\\olqa_tmp_20261215_01 和 build/qa-phone15-followup/device/recents-after-swipe-left.png，工具只返回 blocked by policy；临时目录仍含 debug.keystore 硬链接。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

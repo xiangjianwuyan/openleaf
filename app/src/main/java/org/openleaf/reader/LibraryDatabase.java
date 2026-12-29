@@ -13,7 +13,7 @@ import java.util.Map;
 /** Application-scoped metadata database for local books. */
 public final class LibraryDatabase extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "openleaf-library.db";
-    private static final int DATABASE_VERSION = 18;
+    private static final int DATABASE_VERSION = 20;
     private static final Map<String, LibraryDatabase> INSTANCES = new HashMap<>();
 
     /** 当前库结构版本。调试自检用它比对升级结果，避免把版本号写死在别处（写死必与常量脱节）。 */
@@ -34,7 +34,7 @@ public final class LibraryDatabase extends SQLiteOpenHelper {
         }
     }
 
-    private LibraryDatabase(Context appContext) {
+    LibraryDatabase(Context appContext) {
         super(appContext, DATABASE_NAME, null, DATABASE_VERSION);
         setWriteAheadLoggingEnabled(true);
     }
@@ -75,6 +75,8 @@ public final class LibraryDatabase extends SQLiteOpenHelper {
         createMediaTables(db);
         addComicColumns(db); // 阶段 2-B：新库也走同一增量，保证与 v16→v17 升级后 schema 逐字一致
         createMediaItemsTable(db); // 阶段 3-B Y-1：统一媒体库影子表
+        SourceComicIndex.create(db);
+        createMediaLibraryTables(db);
     }
 
     /**
@@ -140,6 +142,76 @@ public final class LibraryDatabase extends SQLiteOpenHelper {
         if(oldVersion<16) createMediaTables(db);
         if(oldVersion<17) addComicColumns(db);
         if(oldVersion<18) createMediaItemsTable(db);
+        if(oldVersion<19) SourceComicIndex.create(db);
+        if(oldVersion<20) createMediaLibraryTables(db);
+    }
+
+    /** v20 本地媒体索引：仅建立新表，不重写旧 media_items 兼容影子表。 */
+    private static void createMediaLibraryTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_media_items ("
+                + "id TEXT PRIMARY KEY NOT NULL,"
+                + "kind TEXT NOT NULL CHECK(kind IN ('book','comic','audio','video')),"
+                + "source_book_id TEXT REFERENCES books(id) ON DELETE SET NULL,"
+                + "title TEXT NOT NULL DEFAULT '',creator TEXT NOT NULL DEFAULT '',"
+                + "collection TEXT NOT NULL DEFAULT '',sha256 TEXT,"
+                + "duration_ms INTEGER NOT NULL DEFAULT 0,cover TEXT NOT NULL DEFAULT '',"
+                + "search_key TEXT NOT NULL DEFAULT '',"
+                + "state TEXT NOT NULL DEFAULT 'ACTIVE' "
+                + "CHECK(state IN ('ACTIVE','PENDING_REVIEW','DUPLICATE_REVIEW')),"
+                + "created_at INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS library_media_items_source_book_idx "
+                + "ON library_media_items(source_book_id) WHERE source_book_id IS NOT NULL");
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_media_items_kind_idx "
+                + "ON library_media_items(kind)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_media_files ("
+                + "id TEXT PRIMARY KEY NOT NULL,uri TEXT,location_key TEXT,"
+                + "display_name TEXT NOT NULL DEFAULT '',relative_path TEXT,"
+                + "mtime INTEGER NOT NULL DEFAULT 0,size_bytes INTEGER NOT NULL DEFAULT -1,"
+                + "search_key TEXT NOT NULL DEFAULT '',"
+                + "state TEXT NOT NULL DEFAULT 'AVAILABLE' "
+                + "CHECK(state IN ('AVAILABLE','NEEDS_RELINK','UNAVAILABLE')))");
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS library_media_files_location_key_idx "
+                + "ON library_media_files(location_key) WHERE location_key IS NOT NULL");
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_media_files_state_idx "
+                + "ON library_media_files(state)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_media_item_files ("
+                + "item_id TEXT NOT NULL REFERENCES library_media_items(id) ON DELETE CASCADE,"
+                + "file_id TEXT NOT NULL REFERENCES library_media_files(id) ON DELETE RESTRICT,"
+                + "role TEXT NOT NULL CHECK(role IN "
+                + "('CONTENT','COVER','SUBTITLE','LYRICS','CUE_SHEET','ARCHIVE_ATTACHMENT')),"
+                + "consumer_kind TEXT,consumer_id TEXT,"
+                + "PRIMARY KEY(item_id,file_id,role))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_media_item_files_file_idx "
+                + "ON library_media_item_files(file_id,item_id)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_media_item_files_consumer_idx "
+                + "ON library_media_item_files(consumer_kind,consumer_id)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_media_categories ("
+                + "id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,"
+                + "search_key TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_media_item_categories ("
+                + "item_id TEXT NOT NULL REFERENCES library_media_items(id) ON DELETE CASCADE,"
+                + "category_id TEXT NOT NULL REFERENCES library_media_categories(id) ON DELETE CASCADE,"
+                + "PRIMARY KEY(item_id,category_id))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_media_item_categories_category_idx "
+                + "ON library_media_item_categories(category_id,item_id)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_media_directories ("
+                + "id TEXT PRIMARY KEY NOT NULL,tree_uri TEXT NOT NULL,"
+                + "strategy TEXT NOT NULL DEFAULT 'PENDING_REVIEW',"
+                + "formats_json TEXT NOT NULL DEFAULT '[]',"
+                + "scan_state TEXT NOT NULL DEFAULT 'IDLE',"
+                + "started_at INTEGER NOT NULL DEFAULT 0,completed_at INTEGER NOT NULL DEFAULT 0,"
+                + "last_error TEXT NOT NULL DEFAULT '')");
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_media_directories_scan_idx "
+                + "ON library_media_directories(scan_state,completed_at DESC)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_media_operations ("
+                + "id TEXT PRIMARY KEY NOT NULL,"
+                + "location_id TEXT NOT NULL REFERENCES library_media_files(id) ON DELETE RESTRICT,"
+                + "operation_type TEXT NOT NULL,source_uri TEXT NOT NULL,"
+                + "destination_tree_uri TEXT NOT NULL DEFAULT '',destination_uri TEXT NOT NULL DEFAULT '',"
+                + "phase TEXT NOT NULL,error TEXT NOT NULL DEFAULT '',"
+                + "created_at INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_media_operations_phase_idx "
+                + "ON library_media_operations(phase,updated_at)");
     }
 
     /**
@@ -331,30 +403,100 @@ public final class LibraryDatabase extends SQLiteOpenHelper {
     }
 
     /**
+     * v0.75.0 — upsert an audio/video shadow row in {@code media_items}.
+     * Synthetic keys come from {@link org.openleaf.reader.core.MediaShadowPolicy};
+     * no plaintext SAF URI or download key is written. Failures are swallowed
+     * by design — the shadow table is rebuildable from the source records.
+     */
+    static void upsertMediaShadow(SQLiteDatabase db, String path, String kind,
+                                  String title, long durationMs, long sizeBytes, String cover) {
+        if (db == null || path == null || path.isEmpty()) return;
+        try {
+            ContentValues row = new ContentValues();
+            row.put("path", path);
+            row.put("mtime", System.currentTimeMillis());
+            row.put("size", Math.max(0L, sizeBytes));
+            row.put("kind", kind);
+            row.put("title", title == null ? "" : title);
+            row.put("duration", Math.max(0L, durationMs));
+            row.put("cover", cover == null ? "" : cover);
+            db.insertWithOnConflict("media_items", null, row, SQLiteDatabase.CONFLICT_REPLACE);
+        } catch (RuntimeException ignored) { /* 影子表失败绝不影响主写入 */ }
+    }
+
+    /** v0.75.0 — remove one or all ephemeral audio/video shadow rows. */
+    static int deleteMediaShadows(SQLiteDatabase db, String path) {
+        if (db == null) return 0;
+        try {
+            if (path != null && !path.isEmpty()) {
+                return db.delete("media_items", "path=?", new String[]{path});
+            }
+            return db.delete("media_items", "path LIKE 'audio://v1_%' OR path LIKE 'video://v1_%'", null);
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
+    /**
      * 阶段 3-B Y-2：books 行 → Book 对象。文件级 title 改从 media_items 读（统一媒体库权威源）；
      * media_items 无对应行（老库/异常）时回退 books.title，保证零回归。
      * 双读不一致只写日志、不抛错——Y-2 观察期用，Y-3 去重后再移除回退。
      */
     static BookStore.Book toBook(SQLiteDatabase db, Cursor cursor) {
+        return toBook(db, cursor, null);
+    }
+
+    /** 列表读路径的批量重载：mediaTitles 一次查完，避免逐本 LIKE 全表扫描 media_items。 */
+    static BookStore.Book toBook(SQLiteDatabase db, Cursor cursor, java.util.Map<String, String> mediaTitles) {
         String id = cursor.getString(cursor.getColumnIndexOrThrow("id"));
         String bookTitle = cursor.getString(cursor.getColumnIndexOrThrow("title"));
-        String title = bookTitle;
-        if (db != null && id != null) {
-            try (Cursor m = db.query("media_items", new String[]{"title"}, "path LIKE ?",
-                    new String[]{"book://" + id + ".%"}, null, null, null, "1")) {
-                if (m.moveToFirst()) {
-                    String mediaTitle = m.getString(0);
-                    if (mediaTitle != null && !mediaTitle.isEmpty()) {
-                        title = mediaTitle;
-                        if (!mediaTitle.equals(bookTitle))
-                            android.util.Log.w("OL-Y2", "title 双读不一致 id=" + id);
-                    }
-                }
-            } catch (RuntimeException ignored) { title = bookTitle; }
-        }
-        return new BookStore.Book(id, title,
+        return new BookStore.Book(id, resolveTitle(db, id, bookTitle, mediaTitles),
                 cursor.getString(cursor.getColumnIndexOrThrow("format")),
                 cursor.getString(cursor.getColumnIndexOrThrow("file")),
                 cursor.getLong(cursor.getColumnIndexOrThrow("added")));
+    }
+
+    /**
+     * 一次读出全部 book:// 影子行的标题，键为书籍 id。
+     * media_items.path 是 TEXT 主键，LIKE 前缀无法走索引，逐本查询会退化成 N 次全表扫描。
+     */
+    static java.util.Map<String, String> mediaTitles(SQLiteDatabase db) {
+        java.util.Map<String, String> titles = new java.util.HashMap<>();
+        if (db == null) return titles;
+        try (Cursor m = db.rawQuery("SELECT path, title FROM media_items WHERE path LIKE 'book://%'", null)) {
+            while (m.moveToNext()) {
+                String path = m.getString(0);
+                String title = m.getString(1);
+                if (path == null || title == null || title.isEmpty()) continue;
+                int dot = path.indexOf('.', "book://".length());
+                if (dot < 0) continue;
+                titles.putIfAbsent(path.substring("book://".length(), dot), title);
+            }
+        } catch (RuntimeException ignored) { /* 影子表不可用时全部回退 books.title */ }
+        return titles;
+    }
+
+    private static String resolveTitle(SQLiteDatabase db, String id, String bookTitle,
+                                       java.util.Map<String, String> mediaTitles) {
+        if (db == null || id == null) return bookTitle;
+        if (mediaTitles != null) {
+            String mediaTitle = mediaTitles.get(id);
+            if (mediaTitle == null) return bookTitle;
+            if (!mediaTitle.equals(bookTitle))
+                android.util.Log.w("OL-Y2", "title 双读不一致 id=" + id);
+            return mediaTitle;
+        }
+        try (Cursor m = db.query("media_items", new String[]{"title"}, "path LIKE ?",
+                new String[]{"book://" + id + ".%"}, null, null, null, "1")) {
+            if (m.moveToFirst()) {
+                String mediaTitle = m.getString(0);
+                if (mediaTitle != null && !mediaTitle.isEmpty()) {
+                    if (!mediaTitle.equals(bookTitle))
+                        android.util.Log.w("OL-Y2", "title 双读不一致 id=" + id);
+                    return mediaTitle;
+                }
+            }
+        } catch (RuntimeException ignored) { /* 影子表失败回退 books.title */ }
+        return bookTitle;
     }
 }

@@ -147,7 +147,7 @@ public final class BookParserTest {
 
     private static void chapterLimit() throws Exception {
         StringBuilder text = new StringBuilder();
-        for (int i = 1; i <= BookParser.MAX_CHAPTERS + 1; i++) text.append("第").append(i).append("章 标题\n正文\n");
+        for (int i = 1; i <= BookParser.MAX_TEXT_CHAPTERS + 1; i++) text.append("第").append(i).append("章 标题\n正文\n");
         expectFailure("章节数", () -> parseText(text.toString()));
     }
 
@@ -254,7 +254,7 @@ public final class BookParserTest {
     }
 
     private static void badZipPaths() throws Exception {
-        for (String path : new String[] {"../escape", "/absolute", "C:/drive", "OPS/../escape", "OPS\\escape"}) {
+        for (String path : new String[] {"../escape", "/absolute", "C:/drive", "./C:/drive", "OPS/../escape", "OPS\\escape"}) {
             Map<String, byte[]> entries = base();
             entries.put(path, bytes("unused"));
             expectFailure("路径", () -> parseZip(entries));
@@ -360,14 +360,19 @@ public final class BookParserTest {
     private static void duplicateManifest() throws Exception {
         Map<String, byte[]> entries = base();
         String item = "<item id='one' href='chapter.xhtml' media-type='application/xhtml+xml'/>";
-        entries.put("OPS/package.opf", bytes(opf(item + item, "<itemref idref='one'/>")));
+        entries.put("OPS/package.opf", bytes(opf(item + "<item id='one' href='other.xhtml' media-type='application/xhtml+xml'/>", "<itemref idref='one'/>")));
         expectFailure("id 重复", () -> parseZip(entries));
     }
 
     private static void spineLimit() throws Exception {
         Map<String, byte[]> entries = base();
-        entries.put("OPS/package.opf", bytes(opf("<item id='one' href='chapter.xhtml' media-type='application/xhtml+xml'/>",
-                "<itemref idref='one'/>".repeat(BookParser.MAX_CHAPTERS + 1))));
+        String manifest = "<item id='one' href='chapter.xhtml' media-type='application/xhtml+xml'/>";
+        entries.put("OPS/package.opf", bytes(opf(manifest,
+                "<itemref idref='one'/>".repeat(BookParser.MAX_EPUB_CHAPTERS))));
+        BookContent atLimit = parseZip(entries);
+        equal(BookParser.MAX_EPUB_CHAPTERS, atLimit.chapters.size());
+        entries.put("OPS/package.opf", bytes(opf(manifest,
+                "<itemref idref='one'/>".repeat(BookParser.MAX_EPUB_CHAPTERS + 1))));
         expectFailure("章节数", () -> parseZip(entries));
     }
 

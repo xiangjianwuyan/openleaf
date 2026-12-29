@@ -1,0 +1,427 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + dirty working tree",
+    "files": {
+      "app/src/main/java/org/openleaf/reader/AudioPlayerActivity.java": {
+        "original": "e896a3c9fa76c8cac2b7bf1c23291579a3e5b1db23e6c4a689056dda2175273a",
+        "source": "1cc8fa87ee64838d3c0746350b84907ee5185e06653c999a9706fb242ff2fa61",
+        "snapshot": "1cc8fa87ee64838d3c0746350b84907ee5185e06653c999a9706fb242ff2fa61"
+      },
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java": {
+        "original": "983dcdd92e02915649e86269b096327c2e9151ac70b2d90521963f983adb7534",
+        "source": "bb23c496e95fd01d933895f70449afb34499935b22e7a4c4551c3e0e94ded705",
+        "snapshot": "bb23c496e95fd01d933895f70449afb34499935b22e7a4c4551c3e0e94ded705"
+      },
+      "app/src/main/java/org/openleaf/reader/core/PlayerPalette.java": {
+        "original": null,
+        "source": "1e92de2b315e2fa0841c65bae0da5859d91a389769144d78c9fe81ccea314877",
+        "snapshot": "1e92de2b315e2fa0841c65bae0da5859d91a389769144d78c9fe81ccea314877"
+      },
+      "core-tests/PlayerPaletteTest.java": {
+        "original": null,
+        "source": "b67ad45476d2408ea76942c1516038740c92eaef311967a12ffa3bb41bb9eaaa",
+        "snapshot": "b67ad45476d2408ea76942c1516038740c92eaef311967a12ffa3bb41bb9eaaa"
+      },
+      "app/src/debug/java/org/openleaf/reader/AudioLifecycleInstrumentation.java": {
+        "original": "df36915eb7eba9d406f09c493f624c33c25e3bc651ff11dfccb5dfe8ceeb5b12",
+        "source": "77a78ce9cfe2598851e1e639dce707c9c1fb023b53c132a4503fab45115bfde0",
+        "snapshot": "77a78ce9cfe2598851e1e639dce707c9c1fb023b53c132a4503fab45115bfde0"
+      },
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java": {
+        "original": "5d272cc50c34af13300a59b7229ea39038cf9379a6585433ec3dc4690f97d6d5",
+        "source": "d67c6f186c68bfc60b187c1f7b4d6e9ab6468c9be0e3a889130171d0914195c6",
+        "snapshot": "d67c6f186c68bfc60b187c1f7b4d6e9ab6468c9be0e3a889130171d0914195c6"
+      },
+      "app/src/main/java/org/openleaf/reader/OpenLeafMediaService.java": {
+        "original": "dab11ef5d0dd2f158910e0a87a259e911b7a79ea058b0a17412d1e67bfcea5ed",
+        "source": "bc0a80cd519706d3a29a647bfb50959e19577851913db3c9c32a2a7753b3bb27",
+        "snapshot": "bc0a80cd519706d3a29a647bfb50959e19577851913db3c9c32a2a7753b3bb27"
+      },
+      "app/src/main/res/drawable/video_thumb.xml": {
+        "original": "5df3099ccb6b1565804f94c61f0cbc28107b0bea6a73746f490d8172125ffbed",
+        "source": "9d4adc814e5e9569f1796ff7f208e7f1f4c9fecbab5075057b20a4ed6f4effac",
+        "snapshot": "9d4adc814e5e9569f1796ff7f208e7f1f4c9fecbab5075057b20a4ed6f4effac"
+      },
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java": {
+        "original": "0f144ebd5c353b67048a40e01f2cf726ce40af3e10316128210e1ca130fe97fc",
+        "source": "28eed50b30b568ddd330b7a177234e4613a00ae4496f2da291875c356c8b149d",
+        "snapshot": "28eed50b30b568ddd330b7a177234e4613a00ae4496f2da291875c356c8b149d"
+      },
+      "validation/fixtures/media/make-video-session.py": {
+        "original": "949788e628ee64b89da1cafe720933b476f34adf28b5d8af5a1a7b3f6f10063a",
+        "source": "9d9e542a0622b3ad837511c7231a9be8bdf38ecdd46e3284bd6a47b2e9588223",
+        "snapshot": "9d9e542a0622b3ad837511c7231a9be8bdf38ecdd46e3284bd6a47b2e9588223"
+      }
+    }
+  },
+  "change": {
+    "goal": "音频主控随封面，视频主控随画面",
+    "expected": "暂停时同步，黑白、无图回退；对比至少 4.5:1，位置不跳",
+    "actual": {
+      "audio": [
+        {
+          "file": "build\\player-color-1228\\before\\audio-0.png",
+          "accent": "#24594e",
+          "icon": 8.03,
+          "surface": 7.37
+        },
+        {
+          "file": "build\\player-color-1228\\final\\audio-0.png",
+          "accent": "#1e201d",
+          "icon": 16.41,
+          "surface": 15.06
+        },
+        {
+          "file": "build\\player-color-1228\\final\\audio-1.png",
+          "accent": "#ab4c33",
+          "icon": 5.51,
+          "surface": 5.05
+        },
+        {
+          "file": "build\\player-color-1228\\final\\audio-2.png",
+          "accent": "#2668c5",
+          "icon": 5.43,
+          "surface": 4.98
+        }
+      ],
+      "video": [
+        {
+          "file": "build\\player-color-1228\\before\\wide-full.png",
+          "ink": "#ddc497",
+          "bg": "#19201f",
+          "ratio": 9.79
+        },
+        {
+          "file": "build\\player-color-1228\\final\\wide-full.png",
+          "ink": "#4ab3d4",
+          "bg": "#19201f",
+          "ratio": 6.85
+        },
+        {
+          "file": "build\\player-color-1228\\final\\warm-full.png",
+          "ink": "#e28778",
+          "bg": "#261d19",
+          "ratio": 6.27
+        },
+        {
+          "file": "build\\player-color-1228\\final\\cool-full.png",
+          "ink": "#82a1e5",
+          "bg": "#192028",
+          "ratio": 6.4
+        }
+      ]
+    },
+    "rootCauseEvidence": "封面仅用于背景，视频固定浅金，模式仅以文字颜色区分。见 before 和 changes.patch。",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/AudioPlayerActivity.java",
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java",
+      "app/src/main/java/org/openleaf/reader/core/PlayerPalette.java",
+      "core-tests/PlayerPaletteTest.java",
+      "app/src/debug/java/org/openleaf/reader/AudioLifecycleInstrumentation.java",
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java",
+      "app/src/main/java/org/openleaf/reader/OpenLeafMediaService.java",
+      "app/src/main/res/drawable/video_thumb.xml",
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java",
+      "validation/fixtures/media/make-video-session.py"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "Version 6.0.3",
+    "gradle": "9.4.1",
+    "androidCompileSdk": 37,
+    "targetSdk": 35,
+    "deviceModel": "Android SDK built for x86_64 / OpenLeafVideo",
+    "androidApi": "37",
+    "adbSerial": "emulator-5574",
+    "display": "900x1600"
+  },
+  "commands": [
+    "validation/build-current-ascii-android.ps1 -TargetAbi x86_64 -MinFreeGB 50",
+    "mobi D:\\qa\\openleaf-ascii-qa-20261228-141556 D:/Android/Sdk/ndk/27.0.12077973/ndk-build.cmd NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=app/src/main/cpp/Android.mk NDK_APPLICATION_MK=app/src/main/cpp/Application.mk APP_ABI=x86_64 NDK_LIBS_OUT=build/mobi-libs NDK_OUT=build/mobi-obj -j2",
+    "classification python validation/classify_change_types.py --paths-file build\\player-color-1228\\paths.json --evidence build\\player-color-1228\\classification.json",
+    "selftest python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "core python validation/run-core-tests.py --output-dir build\\player-color-1228\\core",
+    "rn npm.cmd test",
+    "typecheck npm.cmd run typecheck",
+    "bundle npm.cmd run bundle:android -- --bundle-output build\\player-color-1228\\index.android.bundle --assets-dest build\\player-color-1228\\res",
+    "after-gradle D:\\qa\\openleaf-ascii-qa-20261228-141556 D:\\qa\\openleaf-ascii-qa-20261228-141556\\gradlew.bat --offline --no-daemon --max-workers=2 --console=plain -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "audio D:\\qa\\openleaf-ascii-qa-20261228-141556 C:/Users/欧阳/AppData/Local/Programs/Git/bin/bash.exe validation/run-audio-tests.sh",
+    "import-compat D:\\qa\\openleaf-ascii-qa-20261228-141556 C:/Users/欧阳/AppData/Local/Programs/Git/bin/bash.exe validation/run-import-compat-tests.sh",
+    "after-apk D:\\qa\\openleaf-ascii-qa-20261228-141556 python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "final-gradle D:\\qa\\openleaf-ascii-qa-20261228-141556 D:\\qa\\openleaf-ascii-qa-20261228-141556\\gradlew.bat --offline --no-daemon --max-workers=2 --console=plain -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "final-apk D:\\qa\\openleaf-ascii-qa-20261228-141556 python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "python -X utf8 build/player-color-1228/final-gate.py",
+    "python -X utf8 build/player-color-1228/avd.py before audio compare",
+    "python -X utf8 build/player-color-1228/avd.py final install frameColor audio compare playTaps smoke",
+    "python -X utf8 build/player-color-1228/summary.py",
+    "validation/rotate-build-runs.ps1 -RunName player-color-1228",
+    "npm run visualize"
+  ],
+  "checks": [
+    {
+      "id": "classify",
+      "name": "分类器自测",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/selftest.log"
+      ]
+    },
+    {
+      "id": "core",
+      "name": "JVM",
+      "status": "PASS",
+      "passed": 168,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/core/results.json"
+      ]
+    },
+    {
+      "id": "rn",
+      "name": "RN",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/rn.log"
+      ]
+    },
+    {
+      "id": "android",
+      "name": "Android 单元测试",
+      "status": "PASS",
+      "passed": 84,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/final-check/results.json"
+      ]
+    },
+    {
+      "id": "lint",
+      "name": "Lint",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/final-check/lint-results-debug.xml"
+      ]
+    },
+    {
+      "id": "audio",
+      "name": "音频专项",
+      "status": "PASS",
+      "passed": 10,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/audio.log"
+      ]
+    },
+    {
+      "id": "import",
+      "name": "导入兼容",
+      "status": "PASS",
+      "passed": 32,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/import-compat.log"
+      ]
+    },
+    {
+      "id": "auto",
+      "name": "自动化汇总",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/final-required.log"
+      ]
+    },
+    {
+      "id": "A1",
+      "name": "封面、模式、焦点和播放状态",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/final/audio.log"
+      ]
+    },
+    {
+      "id": "V1",
+      "name": "视频位置与颜色",
+      "status": "PASS",
+      "passed": 16,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/final/measures.json"
+      ]
+    },
+    {
+      "id": "V2",
+      "name": "同片换色与暂停定位",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/final/frameColor.log"
+      ]
+    },
+    {
+      "id": "V3",
+      "name": "视频点按门禁",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/final/playTaps.log"
+      ]
+    },
+    {
+      "id": "S1",
+      "name": "TXT/MOBI/EPUB 与复开",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/player-color-1228/final/smoke.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "D:\\qa\\openleaf-ascii-qa-20261228-141556\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "f7ac06e4287e30f72b806da204cb74daef9beefb4c3305458c93d1b94a03d9ac",
+      "bytes": 69571955,
+      "temporary": true
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "path": "smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "path": "smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "path": "bars.mp4",
+      "sha256": "0a6cac2a756fbd9e82a7c11a458bfbc181379f973c5a728b108ed8e0b95571e9"
+    },
+    {
+      "path": "dark.mp4",
+      "sha256": "81ef243a8140e8079486e779c4ac9d5b4183383a259360fc15f9bfc3161ed349"
+    },
+    {
+      "path": "long.mp4",
+      "sha256": "5ed094d8d0959eb123afefa2c80eed9c689581cbbad52a8d25f0f4505896ea07"
+    },
+    {
+      "path": "portrait.mp4",
+      "sha256": "372ef172120bc39304c87b688482c47e3c4cfb9899009575f147be55679041f8"
+    },
+    {
+      "path": "scope.mp4",
+      "sha256": "ae7f39a9e2db7d923157c5f91e6bea65793347247e46b0583ee2cafb54e456da"
+    },
+    {
+      "path": "std.mp4",
+      "sha256": "f9afc4000ff4f1d3ae8e038e31b26603cb6310c5d1c2a717dddc82ac770dc2f1"
+    },
+    {
+      "path": "white.mp4",
+      "sha256": "f1fc4ccc4d86390bd81d4820372b22d8278c5f9d9052403003de648dc799565c"
+    },
+    {
+      "path": "wide.mp4",
+      "sha256": "62312cfa8a6260deea6a97310cb03c1c4cd14cad7c7390b5ce9e277418c27d34"
+    },
+    {
+      "path": "player-color.mp4",
+      "sha256": "7e41120f12eb4356b1ee1deb68fda9f392f53506e37d075d16a6d3132dc427b6"
+    }
+  ],
+  "limitations": [
+    "API 37 x86_64 模拟器，未测真机、受保护视频或 HDR。",
+    "音频为设备测试生成的两段 90 秒 PCM WAV 和运行时 PNG，已清理，未单独留存哈希。",
+    "标准核心测试默认排除 CatalogProtocolTest。",
+    "QA 快照单独编译 x86_64 MOBI 供开书验证。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "baseline": {
+    "serial": "emulator-5574",
+    "model": "Android SDK built for x86_64",
+    "api": "37",
+    "sha256": "29d14438daf2c51e811661628df0ead3f53cd26260fc6be2d308a1c22128d624",
+    "version": [
+      "primaryCpuAbi=x86_64",
+      "versionCode=84 minSdk=26 targetSdk=35",
+      "versionName=0.72.0"
+    ],
+    "focus": [
+      "mCurrentFocus=Window{8cf7115 u0 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}"
+    ]
+  },
+  "lint": {
+    "Warning": 293
+  },
+  "rotation": {
+    "script": "validation/rotate-build-runs.ps1",
+    "ranAt": "2026-12-28 14:32:02 +08:00",
+    "dryRun": {
+      "IsPresent": false
+    },
+    "activeWindowHours": 24,
+    "apkRetentionDays": 7,
+    "processedRunCount": 1,
+    "actionedCount": 0,
+    "plannedBytes": 0,
+    "removedCount": 0,
+    "removedBytes": 0,
+    "failedCount": 0,
+    "skippedCount": 0,
+    "skippedActiveCount": 0,
+    "qaIdleMinutes": 60,
+    "qaCopiesRemoved": 0,
+    "results": []
+  },
+  "excluded": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  }
+}

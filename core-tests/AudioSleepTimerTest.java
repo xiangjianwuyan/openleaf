@@ -9,6 +9,7 @@ public final class AudioSleepTimerTest {
         expiredOnlyInMinutes();
         invalidMinutes();
         remainingClamped();
+        presetSurvivesCountdown();
         switchModesClearsDeadline();
         independentInstances();
         System.out.println("PASS: " + passed + " audio sleep timer checks");
@@ -54,6 +55,22 @@ public final class AudioSleepTimerTest {
         eq(0L, timer.remainingSeconds(1000L + 60_000L));
         eq(0L, timer.remainingSeconds(1000L + 600_000L));
         check(timer.expired(1000L + 60_000L), "到点 expired 为 true");
+        passed++;
+    }
+
+    /** 同样剩余 14 分钟时，菜单必须能区分原先设置的 15 和 30 分钟两档。 */
+    private static void presetSurvivesCountdown() {
+        SpeechText.SleepTimer timer = new SpeechText.SleepTimer();
+        for (int preset : new int[]{15, 30}) {
+            timer.setMinutes(0L, preset);
+            eq(840L, timer.remainingSeconds((preset - 14) * 60_000L));
+            eq(preset, timer.configuredMinutes());
+        }
+        timer.setChapterEnd();
+        eq(0, timer.configuredMinutes());
+        timer.setMinutes(0L, 15);
+        timer.off();
+        eq(0, timer.configuredMinutes());
         passed++;
     }
 

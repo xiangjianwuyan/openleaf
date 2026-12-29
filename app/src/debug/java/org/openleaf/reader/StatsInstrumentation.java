@@ -34,11 +34,11 @@ public final class StatsInstrumentation extends Instrumentation {
         // 设备会反复跑同一套插桩；开始前先清掉自己的夹具，避免上一轮的残留让本轮基线变 180
         cleanup();
         try {
-            check("database schema 16 creates non-book media tables", this::schema);
+            check("current database schema creates non-book media tables", this::schema);
             check("media seconds write source, aggregate and session rows", this::writesThreeTables);
             check("per-kind totals see the media segment", this::perKindTotals);
             check("overall totals include non-book media", this::overallTotals);
-            check("backup manifest carries both media tables at version 4", this::backupLists);
+            check("current backup manifest carries both media tables", this::backupLists);
             check("re-submitting the same segment does not double count", this::idempotentSegment);
             result.putString("stream", "\nPASS: " + passed + " stats attribution checks\n" + report);
             result.putInt("passed", passed);
@@ -55,13 +55,13 @@ public final class StatsInstrumentation extends Instrumentation {
 
     private void schema() {
         SQLiteDatabase db = LibraryDatabase.get(getTargetContext()).getWritableDatabase();
-        eq(16, db.getVersion(), "DATABASE_VERSION 应为 16");
+        eq(LibraryDatabase.schemaVersion(), db.getVersion(), "数据库应升级到当前结构版本");
         for (String table : new String[]{"media_sources", "media_time"}) {
             Cursor c = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                     new String[]{table});
             try { require(c.moveToFirst(), "缺少表 " + table); } finally { c.close(); }
         }
-        record("schema=16 media_sources+media_time");
+        record("schema=" + db.getVersion() + " media_sources+media_time");
     }
 
     private void writesThreeTables() {
@@ -94,17 +94,19 @@ public final class StatsInstrumentation extends Instrumentation {
     }
 
     private void backupLists() {
-        eq(4, BackupManifest.SCHEMA_VERSION, "备份清单版本应为 4");
+        eq(6, BackupManifest.SCHEMA_VERSION, "备份清单版本应为 6");
         List<String> sections = Arrays.asList(BackupManifest.DATA_SECTIONS);
         require(sections.contains("media_sources"), "DATA_SECTIONS 缺 media_sources");
         require(sections.contains("media_time"), "DATA_SECTIONS 缺 media_time");
-        record("schemaVersion=3 sections=" + sections.size());
+        record("schemaVersion=" + BackupManifest.SCHEMA_VERSION + " sections=" + sections.size());
     }
 
     private void idempotentSegment() {
         Context ctx = getTargetContext();
-        new ReadingStatsStore(ctx).addMediaSeconds(ReadingLedger.Kind.COMIC,
-                FIXTURE_KEY, "统计测试样书", 90, SEGMENT_START);
+        for (int replay = 0; replay < 100; replay++) {
+            new ReadingStatsStore(ctx).addMediaSeconds(ReadingLedger.Kind.COMIC,
+                    FIXTURE_KEY, "统计测试样书", 90, SEGMENT_START);
+        }
         SQLiteDatabase db = LibraryDatabase.get(ctx).getReadableDatabase();
         eq(90, scalar(db, "SELECT seconds FROM media_time WHERE source_id=?", sourceId),
                 "同段重复提交不应翻倍");

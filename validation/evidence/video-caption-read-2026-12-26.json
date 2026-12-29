@@ -1,0 +1,420 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + dirty tree",
+    "sources": {
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java": {
+        "before": "9abf51bbc81411de5bf6fd01d14b7566114dbed7189aeece8c15ecfae99a137a",
+        "source": "4ce3cce8338fdaf8f365302ba946de1060731c101dfeaa7da5bad614b8fc5a09",
+        "build": "4ce3cce8338fdaf8f365302ba946de1060731c101dfeaa7da5bad614b8fc5a09"
+      },
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java": {
+        "before": "9e42da24c54b65872975953cff4721351887f69bac2481781087c3a09db70eab",
+        "source": "e1db62a9fda5525df7b487de9c6a52ab4d0a70881fbb14b1d213af51427ca8f3",
+        "build": "e1db62a9fda5525df7b487de9c6a52ab4d0a70881fbb14b1d213af51427ca8f3"
+      },
+      "app/src/main/java/org/openleaf/reader/OpenLeafPlayer.java": {
+        "before": "3553b58cb426c4f650f755081ae2e90ac44071dea7144909848d8a7482033c0d",
+        "source": "6197ab94e285fbf3589ce39edcb04d6a42d792f23738cc500eae5ecf442fb38d",
+        "build": "6197ab94e285fbf3589ce39edcb04d6a42d792f23738cc500eae5ecf442fb38d"
+      },
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java": {
+        "before": "6d329eb02f3ff4ca553773aca648c0c7aa36c3c71a3b9d2503b52512b94e6a9d",
+        "source": "b99191fa499567ee06d858de50b505812fd9225ed68d495b7ef1fa43d80a7474",
+        "build": "b99191fa499567ee06d858de50b505812fd9225ed68d495b7ef1fa43d80a7474"
+      },
+      "app/src/main/java/org/openleaf/reader/VideoSubtitle.java": {
+        "before": null,
+        "source": "a3db2eb71f1fbd9eab8648ae5060416a03b3ea75e442ebc9574ffa535a24e95a",
+        "build": "a3db2eb71f1fbd9eab8648ae5060416a03b3ea75e442ebc9574ffa535a24e95a"
+      }
+    },
+    "otherSnapshotChanges": [
+      "app\\src\\test\\java\\org\\openleaf\\reader\\AnnotationStoreTest.java",
+      "app\\src\\test\\java\\org\\openleaf\\reader\\VeneraComicsImportTest.java",
+      "app\\src\\main\\java\\org\\openleaf\\reader\\EpubActivity.java",
+      "app\\src\\main\\java\\org\\openleaf\\reader\\FolderImportActivity.java",
+      "app\\src\\main\\java\\org\\openleaf\\reader\\PickerImport.java",
+      "app\\src\\main\\java\\org\\openleaf\\reader\\core\\VeneraComicsFormat.java"
+    ]
+  },
+  "change": {
+    "goal": "视频 B 版：慢字幕不阻塞主片双向交接",
+    "expected": "字幕提供器未返回时主片仍能就绪和定位；结果只交给当前选择，保留暂停、位置、音轨与倍速。",
+    "actual": "INSTRUMENTATION_RESULT: stream=\ninitial provider opens=1\nreadyMs=2928\nready while blocked pos=7000 play=false speed=1.25\nlate cue pos=42000 play=false speed=1.5\nenter elapsedMs=4325 opens=1\nreadyMs=2250\nready while blocked pos=42000 play=false speed=1.5\nreplacement pos=42000 play=false speed=1.5\nreturn elapsedMs=2822 opens=1\nreplacement after handoff pos=42000 play=false speed=1.5\ncancel pending pos=42000 play=false speed=1.5\noversize rejected pos=42000 play=false speed=1.5\nPASS slowCaption\n\nINSTRUMENTATION_CODE: -1\n",
+    "rootCauseEvidence": "INSTRUMENTATION_RESULT: stream=\ninitial provider opens=2\nenter elapsedMs=12367 opens=1\njava.lang.AssertionError: timeout ready org.openleaf.reader.VideoPlayerActivity\n\tat org.openleaf.reader.VideoSessionInstrumentation.await(VideoSessionInstrumentation.java:149)\n\tat org.openleaf.reader.VideoSessionInstrumentation.ready(VideoSessionInstrumentation.java:192)\n\tat org.openleaf.reader.VideoSessionInstrumentation.enter(VideoSessionInstrumentation.java:225)\n\tat org.openleaf.reader.VideoSessionInstrumentation.enter(VideoSessionInstrumentation.java:211)\n\tat org.openleaf.reader.VideoSessionInstrumentation.slowCaption(VideoSessionInstrumentation.java:676)\n\tat org.openleaf.reader.VideoSessionInstrumentation.onStart(VideoSessionInstrumentation.java:71)\n\tat android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2637)\nFAIL slowCaption\n\nINSTRUMENTATION_CODE: 1\n",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java",
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java",
+      "app/src/main/java/org/openleaf/reader/OpenLeafPlayer.java",
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java",
+      "app/src/main/java/org/openleaf/reader/VideoSubtitle.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "6.0.3",
+    "gradle": "9.4.1",
+    "androidCompileSdk": 37,
+    "targetSdk": 35,
+    "minSdk": 26,
+    "media3": "1.11.1",
+    "deviceModel": "sdk_gphone64_x86_64",
+    "androidApi": "37",
+    "adbSerial": "emulator-5572"
+  },
+  "commands": [
+    "core C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/run-core-tests.py --output-dir build\\vcap26\\core",
+    "classification C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/classify_change_types.py --paths-file build\\vcap26\\paths.json --evidence build\\vcap26\\classification.json",
+    "self-tests C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "rn npm.cmd test",
+    "typecheck npm.cmd run typecheck",
+    "bundle npm.cmd run bundle:android -- --bundle-output build\\vcap26\\index.android.bundle --assets-dest build\\vcap26\\res",
+    "before-qa gradlew.bat --offline -Dorg.gradle.jvmargs=-Xmx1130m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --no-parallel --max-workers=1 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "before-qa-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\vcap26\\work\\app\\build\\outputs\\apk\\debug",
+    "final-normal gradlew.bat --offline -Dorg.gradle.jvmargs=-Xmx1130m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --no-parallel --max-workers=1 --console=plain --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "final-normal-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\vcap26\\work\\app\\build\\outputs\\apk\\debug",
+    "fixed-qa gradlew.bat --offline -Dorg.gradle.jvmargs=-Xmx640m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Pkotlin.compiler.execution.strategy=in-process --no-parallel --max-workers=1 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "fixed-qa-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\vcap26\\work\\app\\build\\outputs\\apk\\debug",
+    "python validation/classify_change_types.py --paths-file build/vcap26/paths.json --evidence build/vcap26/classification.json",
+    "python build/vcap26/final-gate.py (validation/require_checks.py)",
+    "npm run visualize",
+    "ADB commands: build/vcap26/baseline/commands.txt",
+    "ADB commands: build/vcap26/controls-before/commands.txt",
+    "ADB commands: build/vcap26/fixed/commands.txt"
+  ],
+  "checks": [
+    {
+      "id": "GATE",
+      "name": "变更分类、门禁自测及汇总",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/classification.json",
+        "build/vcap26/self-tests.log",
+        "build/vcap26/final-required.log"
+      ]
+    },
+    {
+      "id": "CORE",
+      "name": "项目自动发现的 JVM 回归",
+      "status": "PASS",
+      "passed": 165,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/core/results.json",
+        "build/vcap26/core.log"
+      ]
+    },
+    {
+      "id": "RN",
+      "name": "RN 测试、类型检查与打包",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/rn.log",
+        "build/vcap26/typecheck.log",
+        "build/vcap26/bundle.log"
+      ]
+    },
+    {
+      "id": "ANDROID",
+      "name": "四种 ABI、单元测试和 Lint",
+      "status": "PASS",
+      "passed": 77,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/final-normal.log",
+        "build/vcap26/final-normal-apk.log",
+        "build/vcap26/unit.json",
+        "build/vcap26/lint-results-debug.txt"
+      ]
+    },
+    {
+      "id": "QA",
+      "name": "隔离验收包及包内资源",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/before-qa-apk.log",
+        "build/vcap26/fixed-qa-apk.log",
+        "build/vcap26/fixed-qa.log"
+      ]
+    },
+    {
+      "id": "V07-before",
+      "name": "改前：字幕阻塞，全屏超过 12 秒仍未就绪",
+      "status": "FAIL",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/baseline/slowCaption.log"
+      ]
+    },
+    {
+      "id": "V07-after",
+      "name": "改后：慢字幕、跨页后改位置与音轨、替换、取消和超限",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/fixed/slowCaption.log"
+      ]
+    },
+    {
+      "id": "G1",
+      "name": "两页播放点按、双击与无障碍操作",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/controls-before/playTaps.log",
+        "build/vcap26/fixed/playTaps.log"
+      ]
+    },
+    {
+      "id": "G2",
+      "name": "显隐、手势、暂停时钟与读屏时间",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/controls-before/gesture.log",
+        "build/vcap26/baseline/pauseClock.log",
+        "build/vcap26/fixed/gesture.log",
+        "build/vcap26/fixed/pauseClock.log"
+      ]
+    },
+    {
+      "id": "G3",
+      "name": "音轨、SRT/VTT、跨页与连续重播",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/baseline/captionHandoff.log",
+        "build/vcap26/controls-before/continuity.log",
+        "build/vcap26/fixed/captionHandoff.log",
+        "build/vcap26/fixed/continuity.log"
+      ]
+    },
+    {
+      "id": "CRASH-baseline",
+      "name": "本轮隔离包崩溃日志检查",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/baseline/crash-current.json",
+        "build/vcap26/baseline/identity.json"
+      ]
+    },
+    {
+      "id": "CRASH-controls-before",
+      "name": "本轮隔离包崩溃日志检查",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/controls-before/crash-current.json",
+        "build/vcap26/controls-before/identity.json"
+      ]
+    },
+    {
+      "id": "DEVICE-smoke",
+      "name": "smoke",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/fixed/smoke.log"
+      ]
+    },
+    {
+      "id": "CRASH-fixed",
+      "name": "本轮隔离包崩溃日志检查",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vcap26/fixed/crash-current.json",
+        "build/vcap26/fixed/identity.json"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/vcap26/before-qa/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 133129431,
+      "sha256": "3d43adac904f4311723121c56081b5bd2882800d30610c8aae6549746e027364"
+    },
+    {
+      "path": "build/vcap26/final-normal/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 34191249,
+      "sha256": "09154ee3bd48dc17b9dce7c23b957b2b96754508a411ffaf9270885c582ca146"
+    },
+    {
+      "path": "build/vcap26/final-normal/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 46291574,
+      "sha256": "46d1ab965b5845c494d63f469bc93c436e923de918a5841d10593e068adff9af"
+    },
+    {
+      "path": "build/vcap26/final-normal/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 47054717,
+      "sha256": "8dbc34437b93c02abcd2b70141f296e353a7a8a7d9e17600cfaf5d0532010b72"
+    },
+    {
+      "path": "build/vcap26/final-normal/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 46918573,
+      "sha256": "63481f18b59accff8ec53f7c5e002abee3beecfb9d944578f00da6d57e7aa528"
+    },
+    {
+      "path": "build/vcap26/fixed-qa/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 133129431,
+      "sha256": "522cfa50acbfb0a5a18fa8271bf29327e63f2390cb76e95d8be62162cc0ab8eb"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "build/video-b-1226/fixtures/b.srt",
+      "sha256": "5912360f1c560ce53f8850b2eab89d027c11258ca90d076f696477bbba3496d0"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/b.vtt",
+      "sha256": "58fbc9730128a256ce2eccae3ac16bced9caa15ee5573e1cd837eb70e57eb89c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/bars.mp4",
+      "sha256": "0a6cac2a756fbd9e82a7c11a458bfbc181379f973c5a728b108ed8e0b95571e9"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/dark.mp4",
+      "sha256": "81ef243a8140e8079486e779c4ac9d5b4183383a259360fc15f9bfc3161ed349"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/long.mp4",
+      "sha256": "5ed094d8d0959eb123afefa2c80eed9c689581cbbad52a8d25f0f4505896ea07"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/portrait.mp4",
+      "sha256": "372ef172120bc39304c87b688482c47e3c4cfb9899009575f147be55679041f8"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/scope.mp4",
+      "sha256": "ae7f39a9e2db7d923157c5f91e6bea65793347247e46b0583ee2cafb54e456da"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/std.mp4",
+      "sha256": "f9afc4000ff4f1d3ae8e038e31b26603cb6310c5d1c2a717dddc82ac770dc2f1"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/white.mp4",
+      "sha256": "f1fc4ccc4d86390bd81d4820372b22d8278c5f9d9052403003de648dc799565c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/wide.mp4",
+      "sha256": "62312cfa8a6260deea6a97310cb03c1c4cd14cad7c7390b5ce9e277418c27d34"
+    }
+  ],
+  "limitations": [
+    "专用模拟器 API 37，延迟由可控文档提供器注入；不代表真实云服务或实体机时延。",
+    "项目默认排除 CatalogProtocolTest.java，依赖 Android runtime 与 org.json。",
+    "QA 包含超限字幕插桩断言，普通 Debug 构建后仅补了这一测试。",
+    "构建副本和旧 APK 按工作区轮换约定清理，哈希、测试和日志保留。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "observations": {
+    "lint": "0 errors, 295 warnings",
+    "excluded": {
+      "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+    },
+    "bundleSha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+    "before": {
+      "serial": "emulator-5572",
+      "model": "sdk_gphone64_x86_64",
+      "api": "37",
+      "sha256": "3d43adac904f4311723121c56081b5bd2882800d30610c8aae6549746e027364",
+      "version": [
+        "primaryCpuAbi=arm64-v8a",
+        "versionCode=84 minSdk=26 targetSdk=35",
+        "versionName=0.72.0"
+      ],
+      "focus": [
+        "mCurrentFocus=Window{dcb7288 u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}"
+      ]
+    },
+    "after": {
+      "serial": "emulator-5572",
+      "model": "sdk_gphone64_x86_64",
+      "api": "37",
+      "sha256": "522cfa50acbfb0a5a18fa8271bf29327e63f2390cb76e95d8be62162cc0ab8eb",
+      "version": [
+        "primaryCpuAbi=arm64-v8a",
+        "versionCode=84 minSdk=26 targetSdk=35",
+        "versionName=0.72.0"
+      ],
+      "focus": [
+        "mCurrentFocus=Window{dcb7288 u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}"
+      ]
+    }
+  }
+}

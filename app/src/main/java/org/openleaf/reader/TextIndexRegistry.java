@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 
 import org.openleaf.reader.core.ChapterRule;
+import org.openleaf.reader.core.ChapterRuleSet;
 import org.openleaf.reader.core.TextEncoding;
 import org.openleaf.reader.core.TextIndexSpec;
 
@@ -28,6 +29,8 @@ public final class TextIndexRegistry {
     public static final String EXTRA_SPEC_ENCODING = "spec_encoding";
     public static final String EXTRA_SPEC_RULE_MODE = "spec_ruleMode";
     public static final String EXTRA_SPEC_RULE_CUSTOM = "spec_ruleCustom";
+    /** 0.72 组合档预设掩码；旧四档/旧 intent 无此键，按 0 处理以保持零回归。 */
+    public static final String EXTRA_SPEC_RULE_PRESETS = "spec_rulePresets";
     public static final String EXTRA_SPEC_ID = "spec_id";
     /** 搜索结果回传的作品级 UTF-16 偏移。 */
     public static final String EXTRA_SOURCE_START = "sourceStart";
@@ -44,11 +47,15 @@ public final class TextIndexRegistry {
         boolean hasOverride = prefs.contains("chapter_rule_override_" + bookId);
         String modeKey = hasOverride ? "chapter_rule_mode_" + bookId : "chapter_rule_mode";
         String customKey = hasOverride ? "chapter_rule_custom_" + bookId : "chapter_rule_custom";
+        String presetsKey = hasOverride ? "chapter_rule_presets_" + bookId : "chapter_rule_presets";
         int ruleMode = prefs.getInt(modeKey, 0);
-        if (ruleMode < 0 || ruleMode > 3) ruleMode = 0;
+        if (ruleMode < 0 || ruleMode > 4) ruleMode = 0;
         String ruleCustom = prefs.getString(customKey, "");
         if (ruleCustom == null) ruleCustom = "";
-        return TextIndexSpec.of(bookId, storedShaOrNull(context, bookId), encoding, ruleMode, ruleCustom);
+        int rulePresets = ruleMode == 4
+                ? (prefs.getInt(presetsKey, 0) & ChapterRule.PRESETS_ALL) : 0;
+        return TextIndexSpec.of(bookId, storedShaOrNull(context, bookId), encoding,
+                ruleMode, ruleCustom, rulePresets);
     }
 
     /** 复用既有 BookStore.storedHash（package-private，抛 IOException）；异常/空列视为「未提供」。 */
@@ -84,6 +91,7 @@ public final class TextIndexRegistry {
                 intent.getStringExtra(EXTRA_SPEC_ENCODING),
                 intent.getStringExtra(EXTRA_SPEC_RULE_MODE),
                 intent.getStringExtra(EXTRA_SPEC_RULE_CUSTOM),
+                intent.getStringExtra(EXTRA_SPEC_RULE_PRESETS),
                 intent.getStringExtra(EXTRA_SPEC_ID));
     }
 
@@ -94,6 +102,7 @@ public final class TextIndexRegistry {
                 bundle.getString(EXTRA_SPEC_ENCODING),
                 bundle.getString(EXTRA_SPEC_RULE_MODE),
                 bundle.getString(EXTRA_SPEC_RULE_CUSTOM),
+                bundle.getString(EXTRA_SPEC_RULE_PRESETS),
                 bundle.getString(EXTRA_SPEC_ID));
     }
 
@@ -110,13 +119,11 @@ public final class TextIndexRegistry {
     }
 
     /**
-     * spec → 分章规则。档位口径与 ReaderActivity.modeFromIndex() 逐字一致：
-     * ChapterRule.Mode.values()[clamp(mode,0,len-1)]，非法值落保守档。
+     * spec → 分章规则。档位口径与 ReaderActivity.ruleFromKeys() 一致：
+     * 0-3 走旧档位（忽略 presets），4 用 ChapterRuleSet 组合还原，非法值落保守档。
      */
     static ChapterRule ruleOf(TextIndexSpec spec) {
-        ChapterRule.Mode[] modes = ChapterRule.Mode.values();
-        int mode = spec.ruleMode < 0 || spec.ruleMode >= modes.length ? 0 : spec.ruleMode;
-        return ChapterRule.of(modes[mode], spec.ruleCustom);
+        return ChapterRuleSet.fromStored(spec.ruleMode, spec.rulePresets, spec.ruleCustom).rule();
     }
 
     /**
@@ -149,16 +156,21 @@ public final class TextIndexRegistry {
         sink.put(EXTRA_SPEC_ENCODING, Integer.toString(spec.encoding));
         sink.put(EXTRA_SPEC_RULE_MODE, Integer.toString(spec.ruleMode));
         sink.put(EXTRA_SPEC_RULE_CUSTOM, spec.ruleCustom);
+        sink.put(EXTRA_SPEC_RULE_PRESETS, Integer.toString(spec.rulePresets));
         sink.put(EXTRA_SPEC_ID, spec.specId());
     }
 
     private static TextIndexSpec assemble(String bookId, String sha, String encoding,
-                                          String ruleMode, String ruleCustom, String claimedId) {
+                                          String ruleMode, String ruleCustom, String rulePresets, String claimedId) {
         if (bookId == null || sha == null || encoding == null || ruleMode == null
                 || ruleCustom == null || claimedId == null || claimedId.isEmpty()) return null;
         try {
+            // 旧 intent 无 presets 键（null）按 0 处理；配合 TextIndexSpec 的条件规范化，
+            // 旧四档 specId 逐字不变，安全通过 claimedId 校验。
+            int presets = 0;
+            if (rulePresets != null && !rulePresets.isEmpty()) presets = Integer.parseInt(rulePresets);
             TextIndexSpec spec = TextIndexSpec.of(bookId, sha,
-                    Integer.parseInt(encoding), Integer.parseInt(ruleMode), ruleCustom);
+                    Integer.parseInt(encoding), Integer.parseInt(ruleMode), ruleCustom, presets);
             return claimedId.equals(spec.specId()) ? spec : null;
         } catch (NumberFormatException malformed) {
             return null;

@@ -9,7 +9,9 @@ public class ReadingLedgerTest {
     public static void main(String[] args) {
         eventKeyStable();
         eventKeyDistinct();
+        retryIdentity();
         dedupe();
+        dedupeRejectsChangedPayload();
         byKind();
         estimate();
         labels();
@@ -31,6 +33,18 @@ public class ReadingLedgerTest {
         check(!base.equals(ReadingLedger.eventKey("b1", ReadingLedger.Kind.TEXT, "2026-11-23", 1L)), "不同天应不同键");
     }
 
+    static void retryIdentity() {
+        String key = ReadingLedger.retryEventKey("b1", ReadingLedger.Kind.TEXT, 7L);
+        check(key.equals(ReadingLedger.retryEventKey("b1", ReadingLedger.Kind.TEXT, 7L)), "opaque token 重试身份稳定");
+        check(key.startsWith("v2:") && key.length() == 67, "新键与旧键命名空间隔离");
+        check(!key.equals(ReadingLedger.retryEventKey("b1", ReadingLedger.Kind.TEXT, 8L)), "不同 token 不同身份");
+        check(!key.equals(ReadingLedger.retryEventKey("b2", ReadingLedger.Kind.TEXT, 7L)), "不同来源不同身份");
+        check(!key.equals(ReadingLedger.retryEventKey("b1", ReadingLedger.Kind.AUDIO, 7L)), "不同类型不同身份");
+        ReadingLedger.Segment first = new ReadingLedger.Segment(key, "b1", "2026-12-04", ReadingLedger.Kind.TEXT, 90);
+        check(ReadingLedger.samePayload(first, new ReadingLedger.Segment(key, "b1", "2026-12-04", ReadingLedger.Kind.TEXT, 90)), "相同业务参数可重试");
+        check(!ReadingLedger.samePayload(first, new ReadingLedger.Segment(key, "b1", "2026-12-05", ReadingLedger.Kind.TEXT, 90)), "显式事件日期变化是冲突");
+    }
+
     static void dedupe() {
         String k1 = ReadingLedger.eventKey("b1", ReadingLedger.Kind.TEXT, "2026-11-22", 1L);
         String k2 = ReadingLedger.eventKey("b1", ReadingLedger.Kind.AUDIO, "2026-11-22", 2L);
@@ -41,6 +55,22 @@ public class ReadingLedgerTest {
         check(ReadingLedger.dedupe(segments).size() == 2, "重复事件键应去重");
         check(ReadingLedger.sumAll(ReadingLedger.dedupe(segments)) == 30, "去重后时长应正确");
         check(ReadingLedger.sumAll(segments) == 40, "未去重时重复计入（对比用）");
+    }
+
+    static void dedupeRejectsChangedPayload() {
+        ReadingLedger.Segment first = new ReadingLedger.Segment("fixed-id", "b1", "2026-12-04", ReadingLedger.Kind.TEXT, 90);
+        for (ReadingLedger.Segment changed : Arrays.asList(
+                new ReadingLedger.Segment("fixed-id", "b1", "2026-12-04", ReadingLedger.Kind.TEXT, 91),
+                new ReadingLedger.Segment("fixed-id", "b2", "2026-12-04", ReadingLedger.Kind.TEXT, 90),
+                new ReadingLedger.Segment("fixed-id", "b1", "2026-12-05", ReadingLedger.Kind.TEXT, 90),
+                new ReadingLedger.Segment("fixed-id", "b1", "2026-12-04", ReadingLedger.Kind.AUDIO, 90))) {
+            try {
+                ReadingLedger.dedupe(Arrays.asList(first, changed));
+                throw new AssertionError("同一事件身份参数变化必须报告冲突");
+            } catch (IllegalArgumentException expected) {
+                check(true, "冲突已报告");
+            }
+        }
     }
 
     static void byKind() {

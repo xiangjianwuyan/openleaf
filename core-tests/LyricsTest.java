@@ -7,13 +7,20 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/** 0.30.0 #9 歌词四格式回归；纯 JVM、无 JUnit、断言始终启用。 */
+/**
+ * 文件名：LyricsTest.java
+ * 所属模块：测试 / Android 纯业务逻辑
+ * 文件职责：验证歌词格式解析、兼容边界与可选词级时间片段。
+ */
 public final class LyricsTest {
     private static int passed;
 
     public static void main(String[] args) {
         test("标准 LRC 解析与旧 parseLrc 逐字等价", LyricsTest::lrcParity);
         test("增强 LRC 一行多标签展开并按时间稳定排序", LyricsTest::enhancedLrc);
+        test("行内时间标签解析成可选词段并推导结束时间", LyricsTest::inlineWordTiming);
+        test("异常词时间顺序保留可读文本并关闭逐字同步", LyricsTest::invalidWordTiming);
+        test("普通歌词格式保持行级回退", LyricsTest::lineOnlyFallback);
         test("SRT 序号行/空行处理与毫秒归一", LyricsTest::srtParsing);
         test("TXT 无时间戳静态歌词", LyricsTest::txtParsing);
         test("UTF-8 严格解码与 GB18030 兜底", LyricsTest::encodingFallback);
@@ -65,6 +72,70 @@ public final class LyricsTest {
         equal("主歌", doc.lines.get(1).text);
         equal(15000, doc.lines.get(2).timeMs);
         equal("副歌", doc.lines.get(2).text);
+    }
+
+    private static void inlineWordTiming() {
+        String sample = "[00:01.00]<00:01.20>你🙂<00:01.55>好\n"
+                + "[00:02.00]<00:02.10>呀\n";
+        Lyrics.Doc doc = Lyrics.parse(sample.getBytes(StandardCharsets.UTF_8));
+        equal("lrc", doc.format);
+        equal(2, doc.lines.size());
+
+        Lyrics.Line first = doc.lines.get(0);
+        equal("你🙂好", first.text, "行内时间标签不进入显示文本");
+        equal(2, first.wordTimings.size());
+        Lyrics.WordTiming firstWord = first.wordTimings.get(0);
+        equal(1200, firstWord.startMs);
+        equal(1550, firstWord.endMs, "结束时间取下一个词段的开始");
+        equal(0, firstWord.startCharIndex);
+        equal(3, firstWord.endCharIndex, "字符区间按 UTF-16 索引覆盖完整代理对");
+        Lyrics.WordTiming secondWord = first.wordTimings.get(1);
+        equal(1550, secondWord.startMs);
+        equal(2000, secondWord.endMs, "行内末词结束于下一句的开始");
+        equal(3, secondWord.startCharIndex);
+        equal(4, secondWord.endCharIndex);
+
+        equal(-1, first.activeWordIndex(1199));
+        equal(0, first.activeWordIndex(1200), "词段开始边界包含");
+        equal(0, first.activeWordIndex(1549));
+        equal(1, first.activeWordIndex(1550), "词段结束边界不包含");
+        equal(1, first.activeWordIndex(1999));
+        equal(-1, first.activeWordIndex(2000));
+
+        Lyrics.Line finalLine = doc.lines.get(1);
+        equal("呀", finalLine.text);
+        equal(1, finalLine.wordTimings.size());
+        equal(-1, finalLine.wordTimings.get(0).endMs, "末句没有后继时间时保留未知结束");
+        equal(0, finalLine.activeWordIndex(2100));
+
+        Lyrics.Doc repeatedRows = Lyrics.parse(
+                "[00:01.00][00:03.00]<00:01.20>副<00:01.50>歌\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        equal(2, repeatedRows.lines.size());
+        equal("副歌", repeatedRows.lines.get(1).text);
+        equal(3200, repeatedRows.lines.get(1).wordTimings.get(0).startMs,
+                "一行多个外层时间标签应平移词级时间");
+    }
+
+    private static void invalidWordTiming() {
+        String sample = "[00:01.00]<00:01.50>后<00:01.40>前\n";
+        Lyrics.Doc doc = Lyrics.parse(sample.getBytes(StandardCharsets.UTF_8));
+        equal(1, doc.lines.size());
+        equal("后前", doc.lines.get(0).text, "畸形时间标签仍剥离以保留可读歌词");
+        equal(0, doc.lines.get(0).wordTimings.size(), "非单调词时间不参与高亮");
+    }
+
+    private static void lineOnlyFallback() {
+        Lyrics.Doc lrc = Lyrics.parse("[00:01.00]普通 LRC\n".getBytes(StandardCharsets.UTF_8));
+        equal("普通 LRC", lrc.lines.get(0).text);
+        equal(0, lrc.lines.get(0).wordTimings.size());
+
+        Lyrics.Doc srt = Lyrics.parse(
+                "1\n00:00:01,000 --> 00:00:02,000\n普通 SRT\n".getBytes(StandardCharsets.UTF_8));
+        equal(0, srt.lines.get(0).wordTimings.size());
+
+        Lyrics.Doc txt = Lyrics.parse("静态歌词\n".getBytes(StandardCharsets.UTF_8));
+        equal(0, txt.lines.get(0).wordTimings.size());
     }
 
     private static void srtParsing() {

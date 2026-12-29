@@ -228,7 +228,7 @@ final class ExternalCssStore {
         text.setTextSize(size);
         if (lineHeight > 0f) {
             int index = nearestIndex(lineHeight, ReaderStyle.LINE_SPACING);
-            text.setLineSpacing(Ui.dp(a, ReaderStyle.get(a).paraSpacingSp()), ReaderStyle.LINE_SPACING[index]);
+            text.setLineSpacing(Ui.dp(a, ReaderStyle.get(a).paraSpacingSp(baseFontSize)), ReaderStyle.LINE_SPACING[index]);
         }
         if (letterSpacing > 0f) text.setLetterSpacing(nearest(letterSpacing, ReaderStyle.LETTER_SPACING));
         if (align != null) text.setGravity(align);

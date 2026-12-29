@@ -1,0 +1,398 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + dirty working tree",
+    "files": {
+      "app/src/main/java/org/openleaf/reader/MediaSourceActivity.java": {
+        "original": "58885cc579b5807f4d726a84c0a02b9d1d41a343ff08dc2c4b52864ba974888b",
+        "source": "797728eb5fd9259b36a4682891f8a71358189cf92111ac1f71f8113165ba9960",
+        "snapshot": "797728eb5fd9259b36a4682891f8a71358189cf92111ac1f71f8113165ba9960"
+      },
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java": {
+        "original": "a614df441a6b28a534bfaf01cd9994286af474189e920504a8113c245eccf768",
+        "source": "5d272cc50c34af13300a59b7229ea39038cf9379a6585433ec3dc4690f97d6d5",
+        "snapshot": "5d272cc50c34af13300a59b7229ea39038cf9379a6585433ec3dc4690f97d6d5"
+      },
+      "app/src/main/java/org/openleaf/reader/VideoPlayerActivity.java": {
+        "original": "414327b9bf1fc958e3d4475a93ca228f6f8ad0ac5b51df0fdd758862c7216ed4",
+        "source": "363dcde5fedf982d731ce0b91530ec5d87aa912eb909ff6f84feb800693407d3",
+        "snapshot": "363dcde5fedf982d731ce0b91530ec5d87aa912eb909ff6f84feb800693407d3"
+      },
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java": {
+        "original": "c5cffb066be42258d691eee99e57abd21e0988feeef2be71a31b417bc2ad2879",
+        "source": "0f144ebd5c353b67048a40e01f2cf726ce40af3e10316128210e1ca130fe97fc",
+        "snapshot": "0f144ebd5c353b67048a40e01f2cf726ce40af3e10316128210e1ca130fe97fc"
+      },
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java": {
+        "original": "31ce8d9e0b3e5c32b55543795896aabb778a9331e3836c1104c6f085fce05db6",
+        "source": "983dcdd92e02915649e86269b096327c2e9151ac70b2d90521963f983adb7534",
+        "snapshot": "983dcdd92e02915649e86269b096327c2e9151ac70b2d90521963f983adb7534"
+      }
+    },
+    "patch": "build\\vpip28\\changes.patch"
+  },
+  "change": {
+    "goal": "视频 B 版：画中画换片不重音，字幕到达不中断长按",
+    "expected": "取消选片保留小窗；新视频独立播放，迟到结果不修改新片；字幕在手势结束后应用。",
+    "actual": "INSTRUMENTATION_RESULT: stream=\ncanceled picker pos=8054 play=true speed=1.0\nnew playing=true old playing=false\nplaying after PiP pos=1222 play=true speed=1.0\nreplacement after old result pos=12000 play=false speed=1.0\nnew fullscreen pos=12000 play=false speed=1.0\nnew return pos=12000 play=false speed=1.0\nPASS pipSwitch\n\nINSTRUMENTATION_CODE: -1\nINSTRUMENTATION_RESULT: stream=\nheld vtt pos=7788 play=true speed=2.0\nreleased vtt pos=7808 play=true speed=1.25\nheld srt pos=8710 play=true speed=2.0\nreleased srt pos=8746 play=true speed=1.25\nreturn after hold pos=9346 play=true speed=1.25\nPASS captionBoost\n\nINSTRUMENTATION_CODE: -1\n",
+    "rootCauseEvidence": [
+      "旧小窗没有收到换片通知；主动结束后旧窗口结果在新片前台触发 pause/result/resume。",
+      "字幕重绑仅判断定位预览，未涵盖长按。"
+    ],
+    "files": [
+      "app/src/main/java/org/openleaf/reader/MediaSourceActivity.java",
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java",
+      "app/src/main/java/org/openleaf/reader/VideoPlayerActivity.java",
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java",
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "Version 6.0.3",
+    "gradle": "9.4.1",
+    "androidCompileSdk": 37,
+    "targetSdk": 35,
+    "minSdk": 26,
+    "media3": "1.11.1",
+    "deviceModel": "OpenLeafVideo / Android SDK built for x86_64",
+    "androidApi": 37,
+    "adbSerial": "emulator-5574"
+  },
+  "commands": [
+    "validation/build-current-ascii-android.ps1 -TargetAbi x86_64 -MinFreeGB 50",
+    "python -X utf8 build/vpip28/avd.py before install smoke pipSwitch captionBoost pip pauseClock",
+    "python validation/classify_change_types.py --paths-file build/vpip28/paths.json --evidence build/vpip28/classification-final.json",
+    "classification python validation/classify_change_types.py --paths-file build\\vpip28\\paths.json --evidence build\\vpip28\\classification.json",
+    "mobi D:\\qa\\openleaf-ascii-qa-20261228-130405 D:/Android/Sdk/ndk/27.0.12077973/ndk-build.cmd NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=app/src/main/cpp/Android.mk NDK_APPLICATION_MK=app/src/main/cpp/Application.mk APP_ABI=x86_64 NDK_LIBS_OUT=build/mobi-libs NDK_OUT=build/mobi-obj -j2",
+    "selftest python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "core python validation/run-core-tests.py --output-dir build\\vpip28\\core",
+    "before-gradle D:\\qa\\openleaf-ascii-qa-20261228-130405 D:\\qa\\openleaf-ascii-qa-20261228-130405\\gradlew.bat --offline --no-daemon --max-workers=2 --console=plain -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug",
+    "before-apk D:\\qa\\openleaf-ascii-qa-20261228-130405 python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "rn npm.cmd test",
+    "typecheck npm.cmd run typecheck",
+    "bundle npm.cmd run bundle:android -- --bundle-output build\\vpip28\\index.android.bundle --assets-dest build\\vpip28\\res",
+    "after-gradle D:\\qa\\openleaf-ascii-qa-20261228-130405 D:\\qa\\openleaf-ascii-qa-20261228-130405\\gradlew.bat --offline --no-daemon --max-workers=2 --console=plain -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "audio D:\\qa\\openleaf-ascii-qa-20261228-130405 C:/Users/欧阳/AppData/Local/Programs/Git/bin/bash.exe validation/run-audio-tests.sh",
+    "import-compat D:\\qa\\openleaf-ascii-qa-20261228-130405 C:/Users/欧阳/AppData/Local/Programs/Git/bin/bash.exe validation/run-import-compat-tests.sh",
+    "after-apk D:\\qa\\openleaf-ascii-qa-20261228-130405 python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 build/vpip28/gate.py",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 build/vpip28/avd.py after install smoke pipSwitch captionBoost pip pauseClock pipExpand pipClose captionScrub recreate continuity previewInterrupt playTaps slowCaption captionRollback captionReentry interruptions",
+    "final-gradle D:\\qa\\openleaf-ascii-qa-20261228-130405 D:\\qa\\openleaf-ascii-qa-20261228-130405\\gradlew.bat --offline --no-daemon --max-workers=2 --console=plain -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "final-apk D:\\qa\\openleaf-ascii-qa-20261228-130405 python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 build/vpip28/final-gate.py",
+    "C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -X utf8 build/vpip28/avd.py final install smoke pipSwitch captionBoost pip pauseClock pipExpand pipClose captionScrub recreate continuity previewInterrupt playTaps slowCaption interruptions",
+    "validation/rotate-build-runs.ps1 -RunName vpip28 -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "classify",
+      "name": "分类及汇总",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/classification-final.json",
+        "build/vpip28/selftest.log",
+        "build/vpip28/final-required.log"
+      ]
+    },
+    {
+      "id": "core",
+      "name": "核心测试",
+      "status": "PASS",
+      "passed": 166,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/core/results.json",
+        "build/vpip28/core.log"
+      ]
+    },
+    {
+      "id": "RN",
+      "name": "RN、TypeScript 与 bundle 一致性",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/rn.log",
+        "build/vpip28/typecheck.log",
+        "build/vpip28/bundle.log"
+      ]
+    },
+    {
+      "id": "audio",
+      "name": "音频策略两轮",
+      "status": "PASS",
+      "passed": 10,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/audio.log"
+      ]
+    },
+    {
+      "id": "import",
+      "name": "导入兼容",
+      "status": "PASS",
+      "passed": 31,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/import-compat.log"
+      ]
+    },
+    {
+      "id": "Android",
+      "name": "单 ABI QA 构建、包校验、单元测试、Lint",
+      "status": "PASS",
+      "passed": 84,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/final-gradle.log",
+        "build/vpip28/final-apk.log",
+        "build/vpip28/final-check/results.json",
+        "build/vpip28/final-check/lint-results-debug.xml"
+      ]
+    },
+    {
+      "id": "baseline",
+      "name": "原包开书、画中画与暂停基线",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/before/smoke.log",
+        "build/vpip28/before/pip.log",
+        "build/vpip28/before/pauseClock.log"
+      ]
+    },
+    {
+      "id": "V04/07",
+      "name": "小窗换片、取消、放大、关闭、重建及往返",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/final/pipSwitch.log",
+        "build/vpip28/final/pip.log",
+        "build/vpip28/final/pipExpand.log",
+        "build/vpip28/final/pipClose.log",
+        "build/vpip28/final/recreate.log",
+        "build/vpip28/final/continuity.log"
+      ]
+    },
+    {
+      "id": "V03/05",
+      "name": "字幕与长按、拖动、失焦及延迟读取",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/final/captionBoost.log",
+        "build/vpip28/final/captionScrub.log",
+        "build/vpip28/final/previewInterrupt.log",
+        "build/vpip28/final/slowCaption.log",
+        "build/vpip28/final/interruptions.log"
+      ]
+    },
+    {
+      "id": "V08",
+      "name": "暂停时间和点击次数",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/final/pauseClock.log",
+        "build/vpip28/final/playTaps.log"
+      ]
+    },
+    {
+      "id": "smoke",
+      "name": "TXT、MOBI、EPUB 及重开",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/final/smoke.log"
+      ]
+    },
+    {
+      "id": "crash",
+      "name": "本轮三次设备测试均无本包崩溃记录",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vpip28/before/crash-current.json",
+        "build/vpip28/after/crash-current.json",
+        "build/vpip28/final/crash-current.json"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/vpip28/before/identity.json",
+      "stage": "before",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "0674b34c05969ae1e1e57c4a7b47169e8eff3677db03ec23e1907aad9ede809e"
+    },
+    {
+      "path": "build/vpip28/after/identity.json",
+      "stage": "after",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "bcb34be3ecf1d2fc9a7751091af77afae9f3b189b7b72ac248d29dc045d692ac"
+    },
+    {
+      "path": "build/vpip28/final/identity.json",
+      "stage": "final",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "65ce841b82ea61effe2901087668727466bf3510dcc708144b6565c2e72428c0"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "build/video-b-1226/fixtures/smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/wide.mp4",
+      "sha256": "62312cfa8a6260deea6a97310cb03c1c4cd14cad7c7390b5ce9e277418c27d34"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/long.mp4",
+      "sha256": "5ed094d8d0959eb123afefa2c80eed9c689581cbbad52a8d25f0f4505896ea07"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/portrait.mp4",
+      "sha256": "372ef172120bc39304c87b688482c47e3c4cfb9899009575f147be55679041f8"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/b.srt",
+      "sha256": "5912360f1c560ce53f8850b2eab89d027c11258ca90d076f696477bbba3496d0"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/b.vtt",
+      "sha256": "58fbc9730128a256ce2eccae3ac16bced9caa15ee5573e1cd837eb70e57eb89c"
+    }
+  ],
+  "limitations": [
+    "只在专用 API 37 模拟器复现；通过两个播放器的 isPlaying 和位置推进判断并发，不含实体机声学采样。",
+    "选片确认/取消使用插桩投递结果，小窗和窗口生命周期由 Android 实际执行。",
+    "未重跑在线来源、系统文件选择器与完整读屏；priorEvidence 是本轮之前的记录。",
+    "QA 临时工作树按目标 ABI 从项目自带源码构建 MOBI 库，未修改主项目的原生库或构建配置。",
+    "历史运行按轮换规则清理；APK 哈希、日志和本轮 diff 保留。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "excluded": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  },
+  "priorEvidence": [
+    "build/vseek28/documents/captionRevoked.log",
+    "build/vseek28/documents/videoPicker.log",
+    "build/vseek28/documents/captionPicker.log",
+    "build/vseek28/documents/captionScrub.log",
+    "build/vseek28/documents/switchHandoff.log",
+    "build/vseek28/documents/timeoutHandoff.log",
+    "build/vseek28/documents/pip.log",
+    "build/vseek28/avd-final/sources.log"
+  ],
+  "priorMatchingSources": [
+    "app\\src\\main\\java\\org\\openleaf\\reader\\MediaSourceActivity.java",
+    "app\\src\\main\\java\\org\\openleaf\\reader\\VideoControlsView.java",
+    "app\\src\\main\\java\\org\\openleaf\\reader\\VideoPlayback.java",
+    "app\\src\\main\\java\\org\\openleaf\\reader\\VideoPlayerActivity.java",
+    "app\\src\\debug\\java\\org\\openleaf\\reader\\VideoSessionInstrumentation.java"
+  ],
+  "lint": {
+    "Warning": 294
+  },
+  "touchedLintVsPrevious": {
+    "previous": {
+      "VideoControlsView.java:ViewConstructor": 1,
+      "VideoPlayerActivity.java:ClickableViewAccessibility": 1,
+      "MediaSourceActivity.java:SetTextI18n": 14
+    },
+    "current": {
+      "VideoControlsView.java:ViewConstructor": 1,
+      "VideoPlayerActivity.java:ClickableViewAccessibility": 1,
+      "MediaSourceActivity.java:SetTextI18n": 14
+    }
+  },
+  "deviceCommands": {
+    "before": "build/vpip28/before/commands.txt",
+    "after": "build/vpip28/after/commands.txt",
+    "final": "build/vpip28/final/commands.txt"
+  },
+  "baselineFailures": [
+    {
+      "status": "FAIL",
+      "evidence": "build/vpip28/before/pipSwitch.log"
+    },
+    {
+      "status": "FAIL",
+      "evidence": "build/vpip28/before/captionBoost.log"
+    },
+    {
+      "status": "FAIL",
+      "evidence": "build/vpip28/after/pipSwitch.log"
+    }
+  ],
+  "diagnosis": "build/vpip28/after/switch-events.log",
+  "rotation": {
+    "script": "validation/rotate-build-runs.ps1",
+    "ranAt": "2026-12-28 13:21:07 +08:00",
+    "dryRun": {
+      "IsPresent": false
+    },
+    "activeWindowHours": 24,
+    "apkRetentionDays": 7,
+    "processedRunCount": 1,
+    "actionedCount": 0,
+    "plannedBytes": 0,
+    "removedCount": 0,
+    "removedBytes": 0,
+    "failedCount": 0,
+    "skippedCount": 0,
+    "skippedActiveCount": 0,
+    "qaIdleMinutes": 60,
+    "qaCopiesRemoved": 0,
+    "results": []
+  }
+}

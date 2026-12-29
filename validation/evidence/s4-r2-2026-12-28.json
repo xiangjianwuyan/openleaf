@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0e52805418f0e1403a2afbcf1a3a74695caf67586d22db93a8f47841b1a56163",
+    "snapshotAt": "2026-12-28T11:55:00.903391+00:00",
+    "checkedAt": "2026-12-28T12:04:56.126251+00:00"
+  },
+  "candidate": {
+    "sourceRef": "review/s4-gates-20261228",
+    "sourceSha": "c41c3cdbdccdf7c2c82dd195d02ab91ed52d5b0b",
+    "workspaceSnapshotId": "0e52805418f0e1403a2afbcf1a3a74695caf67586d22db93a8f47841b1a56163",
+    "packageName": "org.openleaf.reader",
+    "versionName": "0.65.0",
+    "versionCode": "77",
+    "abi": "",
+    "bundleSha256": "",
+    "apkSha256": "",
+    "samePackageDeviceEvidence": ""
+  },
+  "change": {
+    "goal": "S4 R2：落实独立技术复审、合入 PR #2 并启用单人仓库主线保护",
+    "expected": "必须经 PR；0 票人工批准；管理员同受 GitHub Actions Required checks 严格检查约束",
+    "actual": "9 个作业成功，主线与复审树相同，REST 与 GraphQL 确认保护生效",
+    "rootCauseEvidence": "作业成功不保证自测、分类产物和 APK 上传三步实际运行；旧版失败反例见 red.log。原仓库只有作者可写，维护者明确选择单人规则。",
+    "files": [
+      ".github/workflows/android.yml",
+      "DEVELOPMENT_WORKFLOW.md",
+      "validation/require_checks.py",
+      "validation/test_classify_change_types.py",
+      "validation/validate_archive.py"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "17 (CI)",
+    "node": "",
+    "gradle": "8.13 (CI)",
+    "androidCompileSdk": "36",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": "",
+    "python": "3.13.0",
+    "git": "2.56.1.windows.2",
+    "gh": "2.106.1"
+  },
+  "commands": [
+    "git worktree add --detach build/s4-r2-20261228-1946/work/pr2 97bbb18034d1014562e949be4aef7080ac76a59e",
+    "python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "python -B validation/classify_change_types.py --event pull_request --base 5c20309a4f14f6494ec878e772f74a740ec0f494 --head c41c3cdbdccdf7c2c82dd195d02ab91ed52d5b0b --shadow",
+    "python -B validation/require_checks.py",
+    "git diff --check 5c20309a4f14f6494ec878e772f74a740ec0f494 c41c3cdbdccdf7c2c82dd195d02ab91ed52d5b0b",
+    "gh api repos/xiangjianwuyan/openleaf/git/refs/heads/review/s4-gates-20261228 -X PATCH (force=false)",
+    "gh pr ready 2 --repo xiangjianwuyan/openleaf",
+    "gh api repos/xiangjianwuyan/openleaf/pulls/2/merge -X PUT (sha pinned, merge)",
+    "gh api repos/xiangjianwuyan/openleaf/branches/main/protection -X PUT --input main-protection.proposed.json",
+    "gh api repos/xiangjianwuyan/openleaf/branches/main/protection",
+    "gh api graphql (defaultBranchRef.branchProtectionRule, pullRequest)",
+    "gh run watch 52290616830 -R xiangjianwuyan/openleaf --exit-status --interval 6",
+    "validation/rotate-build-runs.ps1 -RunName s4-r2-20261228-1946 -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "R2-01",
+      "name": "独立 AI 技术评审及复审：原三项已修复，获准按单人规则执行；没有 GitHub 人工批准",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r2-20261228-1946/pr-final.md",
+        "build/s4-r2-20261228-1946/review-fixes.patch",
+        "build/s4-r2-20261228-1946/candidate-manifest.json",
+        "build/s4-r2-20261228-1946/merged-pr.json"
+      ]
+    },
+    {
+      "id": "R2-02",
+      "name": "修复后门禁测试，保留旧版 16 个失败和 1 个错误",
+      "status": "PASS",
+      "passed": 20,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r2-20261228-1946/red.log",
+        "build/s4-r2-20261228-1946/green-final.log"
+      ]
+    },
+    {
+      "id": "R2-03",
+      "name": "本地 42 个异常、3 个正常或恢复场景及 4 次纯归档演练",
+      "status": "PASS",
+      "passed": 49,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r2-20261228-1946/gate-drill.json",
+        "build/s4-r2-20261228-1946/archive-drill.json"
+      ]
+    },
+    {
+      "id": "R2-04",
+      "name": "候选 push #31 与 PR #32 影子全量",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r2-20261228-1946/push.json",
+        "build/s4-r2-20261228-1946/ci-final.json",
+        "build/s4-r2-20261228-1946/ci-pr/classification.json",
+        "build/s4-r2-20261228-1946/ci-push/classification.json"
+      ]
+    },
+    {
+      "id": "R2-05",
+      "name": "锁定提交合并及同树核对",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r2-20261228-1946/premerge.json",
+        "build/s4-r2-20261228-1946/merge.json",
+        "build/s4-r2-20261228-1946/main-before-write.json"
+      ]
+    },
+    {
+      "id": "R2-06",
+      "name": "main 保护写入与 REST、GraphQL 读回",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r2-20261228-1946/before-protection.json",
+        "build/s4-r2-20261228-1946/main-protection.proposed.json",
+        "build/s4-r2-20261228-1946/protection-write.json",
+        "build/s4-r2-20261228-1946/protection-readback.json"
+      ]
+    },
+    {
+      "id": "R2-07",
+      "name": "合并后主线 #33 影子全量与检查来源",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r2-20261228-1946/ci-main/classification.json",
+        "build/s4-r2-20261228-1946/main-ci.json"
+      ]
+    },
+    {
+      "id": "R2-08",
+      "name": "临时检出及运行产物清理",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r2-20261228-1946/rotation.json"
+      ]
+    }
+  ],
+  "artifacts": [],
+  "fixtures": [],
+  "limitations": [
+    "技术评审由另一名 AI 代理执行，不是 GitHub 人工批准。",
+    "异常输入及纯归档演练为本地验证；未向受保护分支试推失败提交。",
+    "无设备验收或发布，不为本地 0.72.0 工作区背书。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false,
+    "signingChanged": false
+  },
+  "remote": {
+    "repository": "xiangjianwuyan/openleaf",
+    "base": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+    "head": "c41c3cdbdccdf7c2c82dd195d02ab91ed52d5b0b",
+    "merge": "bab86ea96ee1d7e45fefe09edab6a99685c3c3d4",
+    "tree": "788fb74dd0775001e942e86d1c3653a8f2207a76",
+    "mergedAt": "2026-12-28T12:01:26Z",
+    "pr": "https://github.com/xiangjianwuyan/openleaf/pull/2",
+    "protectionAt": "2026-12-28T12:02:24.028565+00:00",
+    "rule": {
+      "pattern": "main",
+      "requiresApprovingReviews": true,
+      "requiredApprovingReviewCount": 0,
+      "requiresStatusChecks": true,
+      "requiresStrictStatusChecks": true,
+      "requiredStatusCheckContexts": [
+        "Required checks"
+      ],
+      "isAdminEnforced": true,
+      "allowsForcePushes": false,
+      "allowsDeletions": false
+    },
+    "appId": 15368,
+    "humanApprovals": 0,
+    "shadowVariable": "unset",
+    "mainCI": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52290616830"
+  }
+}

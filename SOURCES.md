@@ -136,12 +136,12 @@ runner覆盖配置往返、请求编码与分页、漫画完整接口链路、�
 
 ## 第三方本地解析器（libmobi，0.14.0 T01 地基）
 
-本地 MOBI / PRC / AZW / AZW3 文本解析由 **libmobi v0.12**（LGPL-3.0-or-later）承担，
+本地 MOBI / PRC / AZW / AZW3 文本解析由 **libmobi v0.12**承担，
 不涉及上述任何 HTTP 媒体源协议，也不需要联网：
 
 - 来源与固定 commit：`https://github.com/bfabiszewski/libmobi`，`85dcfe803fc2a21020ddcf15c3eb66b93d388add`
 - 随包形态：原样 C 源码位于 `app/src/main/cpp/libmobi/`，经 NDK `ndk-build` 编为独立动态库 `libopenleafmobi.so`（ABI：arm64-v8a / armeabi-v7a）
-- 许可原文 `THIRD_PARTY_LICENSES/libmobi-LGPL-3.0.txt`；源码 / 重建 / 替换软件说明 `THIRD_PARTY_LICENSES/libmobi-SOURCE-OFFER.md`
+- 源码与重建步骤见组件分发说明。
 - libmobi 的 DRM 解密能力未启用；加密文档在解析前被拒绝，不入库、不解析。
 
 > 播放能力文案已在 T02 随 Media3 引入同步更新。
@@ -152,5 +152,4 @@ runner覆盖配置往返、请求编码与分页、漫画完整接口链路、�
 不涉及上述任何 HTTP 媒体源协议；媒体源 JSON 协议保持不变。
 
 - 组件：`androidx.media3:media3-exoplayer` / `media3-ui` / `media3-session`（1.11.1，Q6 拍板稳定版）
-- **许可证：Apache-2.0**；许可原文 `THIRD_PARTY_LICENSES/media3-APACHE-2.0.txt`，完整声明见 `THIRD_PARTY_NOTICES.md`
 - 不引入在线 DRM、不登录付费、不新增常驻播放服务；`TtsActivity` 仍使用系统 TextToSpeech。

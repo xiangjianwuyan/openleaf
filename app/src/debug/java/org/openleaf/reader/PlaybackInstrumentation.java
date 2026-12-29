@@ -50,6 +50,8 @@ public final class PlaybackInstrumentation extends Instrumentation {
             check("listening position writes the reader progress contract", this::positionContract);
             check("external position revision advances on each write", this::positionRevision);
             check("service tracks the active book for reader handoff", this::activeBookTracking);
+            check("pause settles midnight listening without duplicate writes", this::calendarPause);
+            check("temporary speech releases book controls", this::switchToText);
             check("stop releases service and clears notification", this::stopClears);
             result.putString("stream", "\nPASS: " + passed + " playback path checks\n" + report);
             result.putInt("passed", passed);
@@ -95,7 +97,8 @@ public final class PlaybackInstrumentation extends Instrumentation {
         File text = File.createTempFile("playback-fixture-", ".txt", ctx.getCacheDir());
         File pack = File.createTempFile("playback-fixture-", ".olbook", ctx.getCacheDir());
         java.nio.file.Files.write(text.toPath(),
-                ("第一章 甲\n甲一。甲二。\n\n第二章 乙\n乙一。乙二。\n").getBytes(StandardCharsets.UTF_8));
+                ("第一章 甲\n甲一。甲二。\n\n第二章 乙\n乙一。乙二。🌱\n\n第三章 丙\n丙一。丙二。\n"
+                        + java.util.UUID.randomUUID() + "\n").getBytes(StandardCharsets.UTF_8));
         // 普通 importUri 会拒绝临时路径；书包导入是插桩已验证过的入库路径（会复制正文副本）
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(pack)) {
             TaggedBookPackage.write(out, text, "播放测试样书", "txt", java.util.Collections.emptyList());
@@ -105,8 +108,8 @@ public final class PlaybackInstrumentation extends Instrumentation {
         pack.delete();
         require(imported != null && imported.book != null, "测试书导入失败");
         testBookId = imported.book.id;
-        ctx.startActivity(new Intent(ctx, TtsActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ReaderDeviceTestSupport.foreground(this);
+        ReaderDeviceTestSupport.start(this, new Intent(ctx, TtsActivity.class)
                 .putExtra(TtsPlaybackService.EXTRA_BOOK_ID, testBookId)
                 .putExtra(TtsPlaybackService.EXTRA_CHAPTER, 0));
         await(() -> {
@@ -136,8 +139,10 @@ public final class PlaybackInstrumentation extends Instrumentation {
 
     /** 换章：服务要真的把下一章正文载进来，而不是只改一个字段。 */
     private void chapterSkip() throws Exception {
+        Object session = TtsPlaybackService.currentSourceToken();
         TtsPlaybackService.command(getTargetContext(), TtsPlaybackService.ACTION_NEXT_CHAPTER);
         await(() -> TtsPlaybackService.current().chapter == 1, "下一章没有生效");
+        require(session == TtsPlaybackService.currentSourceToken(), "普通换章不应打断定时选择");
         require(TtsPlaybackService.current().count > 0, "换章后没有切出任何句子");
         TtsPlaybackService.command(getTargetContext(), TtsPlaybackService.ACTION_PREV_CHAPTER);
         await(() -> TtsPlaybackService.current().chapter == 0, "上一章没有生效");
@@ -156,19 +161,24 @@ public final class PlaybackInstrumentation extends Instrumentation {
         try (BookAccess access = store.open(record)) {
             LazyChapterBook book = LazyChapterBook.open(access.file, record.format, ctx.getCacheDir());
             try {
-                require(book.size() >= 2, "测试书应至少两章");
-                TtsPlaybackService.writePosition(ctx, testBookId, book, 1, 3, new ProgressModel(book));
+                require(book.size() == 3, "测试书应有三章");
+                // 取长度不同的两段原文为独立参照，防止写回上一章长度或 UTF-8 字节数。
+                TtsPlaybackService.writePosition(ctx, testBookId, book, 2, 3, new ProgressModel(book));
+                ReadingAnchor saved = ReadingAnchor.parse(ctx.getSharedPreferences("reader", 0)
+                        .getString("anchor_" + testBookId, null));
+                require(saved != null && saved.sourceCharOffset == book.load(0).length() + book.load(1).length() + 3,
+                        "朗读写回的原文位置错误");
+                var restored = ReaderCoordinator.resolveAnchor(saved, book);
+                require(restored.chapterIndex == 2 && restored.chapterCharOffset == 3, "阅读页未恢复到朗读位置");
             } finally {
                 book.close();
             }
         }
         SharedPreferences prefs = ctx.getSharedPreferences("reader", 0);
-        require(prefs.getInt("chapter_" + testBookId, -1) == 1, "chapter_ 未写回第 1 章");
-        require(prefs.getInt("offset_" + testBookId, -1) >= 0, "offset_ 未写回");
+        require(prefs.getInt("chapter_" + testBookId, -1) == 2, "chapter_ 未写回第三章");
+        require(prefs.getInt("offset_" + testBookId, -1) == 3, "offset_ 未写回");
         require(prefs.contains("progress_" + testBookId), "progress_ 未写回");
-        ReadingAnchor anchor = ReadingAnchor.parse(prefs.getString("anchor_" + testBookId, null));
-        require(anchor != null, "anchor_ 无法被阅读页解析");
-        record("chapter=1 offset=" + prefs.getInt("offset_" + testBookId, -1));
+        record("chapter=2 offset=3");
     }
 
     /** 阅读页靠这个修订号区分「听书写的」与「自己写的」。 */
@@ -197,6 +207,15 @@ public final class PlaybackInstrumentation extends Instrumentation {
         record("activeBook=" + testBookId);
     }
 
+    /** 书籍切换到临时文本时，保留朗读但不能让原书继续控制新会话。 */
+    private void switchToText() throws Exception {
+        Object session = TtsPlaybackService.currentSourceToken();
+        TtsPlaybackService.playText(getTargetContext(), "临时文本朗读验收。");
+        await(() -> TtsPlaybackService.current().hasSource && TtsPlaybackService.current().chapters == 1
+                && session != TtsPlaybackService.currentSourceToken(), "未切换到新文本会话");
+        require(!TtsPlaybackService.isPlayingBook(testBookId), "临时文本仍冒用上一本书的标识");
+    }
+
     /** 停止必须收干净：通知消失、服务不再持有正文，否则会留下看不出在跑的后台服务。 */
     private void stopClears() throws Exception {
         TtsPlaybackService.command(getTargetContext(), TtsPlaybackService.ACTION_STOP);
@@ -220,6 +239,36 @@ public final class PlaybackInstrumentation extends Instrumentation {
         return null;
     }
 
+    private void calendarPause() throws Exception {
+        var running = TtsPlaybackService.class.getDeclaredField("running");
+        var window = TtsPlaybackService.class.getDeclaredField("statsWindow");
+        var pause = TtsPlaybackService.class.getDeclaredMethod("pause");
+        running.setAccessible(true);
+        window.setAccessible(true);
+        pause.setAccessible(true);
+        var action = new java.util.concurrent.FutureTask<Void>(() -> {
+            var service = running.get(null);
+            require(service != null, "fixture service is not running");
+            window.set(service, new org.openleaf.reader.core.ReadingTimeWindow(
+                    android.os.SystemClock.elapsedRealtime() - 4500,
+                    java.time.Instant.parse("1999-01-01T23:59:58.500Z").toEpochMilli(), java.time.ZoneOffset.UTC));
+            pause.invoke(service);
+            pause.invoke(service);
+            require(window.get(service) == null, "paused listening window remained active");
+            return null;
+        });
+        runOnMainSync(action);
+        action.get();
+        var db = LibraryDatabase.get(getTargetContext()).getWritableDatabase();
+        try (var rows = db.rawQuery("SELECT day,seconds FROM reading_sessions WHERE book_id=? "
+                + "AND day IN ('1999-01-01','1999-01-02') ORDER BY day", new String[]{testBookId})) {
+            require(rows.getCount() == 2 && rows.moveToFirst(), "expected two day parts and no duplicate writes");
+            require("1999-01-01".equals(rows.getString(0)) && rows.getLong(1) == 1, "lost midnight prefix");
+            require(rows.moveToNext() && "1999-01-02".equals(rows.getString(0)) && rows.getLong(1) >= 3,
+                    "lost next-day listening time");
+        }
+    }
+
     private void cleanup() {
         try { TtsPlaybackService.command(getTargetContext(), TtsPlaybackService.ACTION_STOP); }
         catch (RuntimeException ignored) { }
@@ -228,6 +277,9 @@ public final class PlaybackInstrumentation extends Instrumentation {
                 BookStore store = new BookStore(getTargetContext());
                 BookStore.Book record = store.find(testBookId);
                 if (record != null) store.remove(record);
+                var db = LibraryDatabase.get(getTargetContext()).getWritableDatabase();
+                db.delete("reading_sessions", "book_id=?", new String[]{testBookId});
+                db.delete("reading_time", "book_id=?", new String[]{testBookId});
             } catch (Exception ignored) { }
             try {
                 getTargetContext().getSharedPreferences("reader", 0).edit()

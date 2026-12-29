@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-23",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "96ec5c3 + existing local changes"
+  },
+  "change": {
+    "goal": "保持功能布局，按原型优化原生排版与字体面板",
+    "expected": "保留预设、即时设置和草稿提交边界",
+    "actual": "已接入面板局部样式，真机待验",
+    "rootCauseEvidence": "原预设只用圆点显示选中状态，小样字色固定。",
+    "files": [
+      {
+        "path": "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+        "role": "排版草稿、字体面板与共享分类栏"
+      },
+      {
+        "path": "app/src/main/java/org/openleaf/reader/Ui.java",
+        "role": "优先使用面板提供的局部语义色"
+      },
+      {
+        "path": "app/src/main/java/org/openleaf/reader/TypographyPanel.java",
+        "role": "明暗配色、选中态与导航行"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "17.0.21.1",
+    "node": "26.13.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/typography-1223/core",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "command": "python validation/build-android-windows.py",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "command": "python validation/check-rn-apk.py",
+      "exitCode": 0,
+      "result": "PASS"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CORE",
+      "name": "CORE",
+      "status": "PASS",
+      "passed": 156,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/typography-1223/core.log"
+      ]
+    },
+    {
+      "id": "ANDROID",
+      "name": "ANDROID",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/typography-1223/android.log"
+      ]
+    },
+    {
+      "id": "APK",
+      "name": "APK",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "DEVICE",
+      "name": "DEVICE",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "设备锁屏，未取得改前面板基线",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "8e7b6ea5afddfac5d3dcc00c2c258ce42d43f85519d1546c27dd17e24389315a"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "fa6aca2f304b16ec14d7de9c129e22a11e6106099573fce4a0128ee9a6f59a37"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "b14011b38ab0c195328e93b6650a67bc523803ec3fc525cc653bc5997deab52c"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "4b1c3779e20bbcc89bdea96b33b374dc8c7cd04dc9a4161edc6cd0ddfd8d9f00"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "面板明暗、手势、点按次数、阅读位置和入口可达性未在设备验证。未发布。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

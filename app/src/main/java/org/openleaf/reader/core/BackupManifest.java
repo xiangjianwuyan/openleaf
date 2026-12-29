@@ -117,12 +117,26 @@ public final class BackupManifest {
             issues.add(new Issue("manifest", "条目列表为空", true));
             return issues;
         }
+        // entries 不包含清单自身，先占一项；真实清单字节在读写流时另行精确计量。
+        BackupCapacity capacity = new BackupCapacity();
+        try {
+            capacity.begin("manifest.json");
+            for (Entry entry : entries) {
+                if (entry == null || entry.size < 0) continue;
+                capacity.begin(entry.path);
+                capacity.add(entry.size);
+            }
+        } catch (java.io.IOException error) {
+            issues.add(new Issue("manifest", error.getMessage(), true));
+        }
         Set<String> seen = new java.util.HashSet<>();
         for (Entry e : entries) {
             if (e == null) { issues.add(new Issue("manifest", "存在空条目", true)); continue; }
             if (e.path == null || e.path.trim().isEmpty())
                 issues.add(new Issue(String.valueOf(e.path), "条目路径为空", true));
             else {
+                if ("manifest.json".equals(e.path) || e.path.endsWith("/"))
+                    issues.add(new Issue(e.path, "清单不能声明自身或目录", true));
                 if (!safePath(e.path))
                     issues.add(new Issue(e.path, "路径含穿越或绝对路径", true));
                 if (!seen.add(e.path))

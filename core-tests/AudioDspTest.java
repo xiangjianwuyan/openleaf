@@ -14,6 +14,7 @@ public final class AudioDspTest {
         lyricBest();
         scanDiff();
         cacheKeyAndPath();
+        loudnessAndReverb();
         System.out.println("PASS: " + passed + " audio dsp checks");
     }
 
@@ -144,6 +145,39 @@ public final class AudioDspTest {
         String root = "C:/app/files";
         check(AudioDsp.isPathSafe(root, "C:/app/files/a.mp3"), "根内路径安全");
         check(!AudioDsp.isPathSafe(root, "C:/app/files/../secret"), "路径穿越拒绝");
+        passed++;
+    }
+
+    private static void loudnessAndReverb() {
+        AudioDsp.LoudnessNormalizer norm = new AudioDsp.LoudnessNormalizer(44100);
+        // 静音门限以下不抬升底噪
+        for (int i = 0; i < 4410; i++) norm.updateFrameGain(0f);
+        approx(1f, norm.currentGain(), 0.05f);
+        // 低响度信号应平滑抬升增益（>1 且 <= MAX_GAIN）
+        for (int i = 0; i < 44100; i++) norm.updateFrameGain(0.05f * 0.05f);
+        check(norm.currentGain() > 1.5f && norm.currentGain() <= AudioDsp.LoudnessNormalizer.MAX_GAIN + 1e-4f,
+                "低响度应抬升增益: " + norm.currentGain());
+        // 高响度信号应平滑压低增益（<1 且 >= MIN_GAIN）
+        for (int i = 0; i < 44100; i++) norm.updateFrameGain(0.8f * 0.8f);
+        check(norm.currentGain() < 0.7f && norm.currentGain() >= AudioDsp.LoudnessNormalizer.MIN_GAIN - 1e-4f,
+                "高响度应压低增益: " + norm.currentGain());
+        norm.reset();
+        approx(1f, norm.currentGain(), 1e-4f);
+
+        AudioDsp.SimpleReverb rev = new AudioDsp.SimpleReverb(44100);
+        // wet=0 应直通无损耗
+        approx(0.42f, rev.processLeft(0.42f, 0f), 1e-5f);
+        approx(-0.31f, rev.processRight(-0.31f, 0f), 1e-5f);
+        // 冲激响应在延迟后应产生非零衰减尾音，且保持有限值
+        float tailEnergy = 0f;
+        for (int i = 0; i < 4000; i++) {
+            float y = rev.processLeft(i == 0 ? 0.8f : 0f, 0.30f);
+            check(Float.isFinite(y) && Math.abs(y) < 2f, "混响输出必须有界");
+            if (i > 1200) tailEnergy += Math.abs(y);
+        }
+        check(tailEnergy > 0.01f, "混响尾音应非零: " + tailEnergy);
+        rev.reset();
+        approx(0f, rev.processLeft(0f, 0.30f), 1e-5f);
         passed++;
     }
 

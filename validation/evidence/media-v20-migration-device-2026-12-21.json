@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-21",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "working tree; pre-existing unrelated changes retained"
+  },
+  "change": {
+    "goal": "Bypass the Windows React Native Prefab/CMake command parsing failure, build the isolated instrumentation APK, and run the v20 database migration instrumentation on device.",
+    "expected": "The path-mapped Windows build produces both isolated QA and androidTest APKs; the selected authorized device reports a passing MediaLibraryDatabaseInstrumentation result.",
+    "actual": "The existing subst-based Windows build helper now supports --android-test. Both APKs built and installed, and the targeted database instrumentation passed two checks with zero failures.",
+    "rootCauseEvidence": "Direct Gradle invocation from the Chinese Windows profile path failed during configureCMakeDebug[arm64-v8a] while invoking React Native Prefab. The existing build helper maps the profile and paths used by Gradle to a temporary ASCII drive; the same native configure and APK packaging tasks then completed without changes to Prefab or CMake arguments.",
+    "files": [
+      {
+        "path": "validation/build-android-windows.py",
+        "role": "Adds --android-test to build the isolated QA app and instrumentation APK through the temporary ASCII drive mapping."
+      },
+      {
+        "path": "README.md",
+        "role": "Documents the Android instrumentation build option for the Windows path workaround."
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "OpenJDK 17.0.21.1",
+    "node": "",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "python -B validation/build-android-windows.py --android-test",
+      "result": "BUILD SUCCESSFUL; :app:assembleDebugAndroidTest and :app:assembleDebug completed, including React Native Prefab/CMake configuration for arm64-v8a, armeabi-v7a, x86, and x86_64."
+    },
+    {
+      "command": "adb -s 39e2e16f install -r <app/build/outputs/apk/debug/app-debug.apk>",
+      "result": "Success; isolated package org.openleaf.reader.localreaderqa installed."
+    },
+    {
+      "command": "adb -s 39e2e16f install -r <app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk>",
+      "result": "Success; instrumentation package org.openleaf.reader.localreaderqa.test installed."
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.MediaLibraryDatabaseInstrumentation",
+      "result": "INSTRUMENTATION_RESULT: failed=0; passed=2; stream=PASS v20 create + genuine v19->v20 upgrade + repeated migration; legacy row preserved. Raw output: build/media-v20-migration-device.log."
+    }
+  ],
+  "checks": [
+    {
+      "id": "DB-MIGRATION-WIN-001",
+      "name": "Path-mapped Windows instrumentation APK build",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "python -B validation/build-android-windows.py --android-test",
+        "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+      ]
+    },
+    {
+      "id": "DB-MIGRATION-DEVICE-001",
+      "name": "Install isolated QA app and instrumentation APK",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "adb -s 39e2e16f install -r app/build/outputs/apk/debug/app-debug.apk",
+        "adb -s 39e2e16f install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+        "adb -s 39e2e16f shell dumpsys package org.openleaf.reader.localreaderqa"
+      ]
+    },
+    {
+      "id": "DB-MIGRATION-DEVICE-002",
+      "name": "MediaLibraryDatabaseInstrumentation",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/media-v20-migration-device.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "FD0ADA25127B93D31FB1E0DBF7025328B75173EA8096867322BA06E691D6EE4D"
+    },
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "786A8849E96005C422F21210B64427E12F144D5B377A681CAD389ED8D705C891"
+    }
+  ],
+  "fixtures": [
+    {
+      "type": "isolated in-memory SQLite",
+      "description": "Instrumentation constructs new and v19-shaped databases in memory; it does not open or modify the app's persistent database."
+    }
+  ],
+  "limitations": [
+    "This result covers only MediaLibraryDatabaseInstrumentation on device 39e2e16f (24117RK2CC, Android API 37).",
+    "No personal library database was cleared, migrated, or used as test input."
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

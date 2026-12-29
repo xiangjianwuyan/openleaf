@@ -39,6 +39,7 @@ public final class ComicFlowTest {
         check(ComicFlow.naturalCompare("page1.jpg", "page2.jpg") < 0, "普通比较");
         check(ComicFlow.naturalCompare("001.jpg", "1.jpg") == 0, "前导零等价");
         check(ComicFlow.naturalCompare("a.jpg", "b.jpg") < 0, "字母序");
+        check(ComicFlow.naturalCompare("Page2.jpg", "page10.jpg") < 0, "大小写不影响自然序");
         passed++;
     }
 

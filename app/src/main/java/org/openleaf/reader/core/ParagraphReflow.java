@@ -31,17 +31,20 @@ public final class ParagraphReflow {
         public int[] map() { return map.clone(); }
     }
 
-    /**
-     * 重排原文。三个开关由 UI 统一传（本轮都随 paragraph_reflow 一起开/关）。
-     * detectIndent=true 时，段首已有全角空格/制表符的诗歌行不参与硬换行合并。
-     */
+    /** Keeps the original API; leading blank lines are removed only by explicit opt-in. */
     public static Result reflow(String original, boolean mergeHardBreaks,
                                 boolean collapseBlankLines, boolean detectIndent) {
+        return reflow(original, mergeHardBreaks, collapseBlankLines, detectIndent, false);
+    }
+
+    /** Reflows display text without editing the source. Original indices remain valid for anchors. */
+    public static Result reflow(String original, boolean mergeHardBreaks,
+                                boolean collapseBlankLines, boolean detectIndent,
+                                boolean removeTopBlankLines) {
         String source = original == null ? "" : original;
         int length = source.length();
         if (length == 0) return new Result(source, new int[0]);
-        // M4：不改变文本的两个开关全关 → 恒等快速路径（detectIndent 只判定，不改文本）
-        if (!mergeHardBreaks && !collapseBlankLines) {
+        if (!mergeHardBreaks && !collapseBlankLines && !removeTopBlankLines) {
             int[] identity = new int[length];
             for (int i = 0; i < length; i++) identity[i] = i;
             return new Result(source, identity);
@@ -51,13 +54,15 @@ public final class ParagraphReflow {
         int lineCount = lines.length;
         markFences(lines);
         boolean[] deleteNewline = new boolean[lineCount];
+        boolean[] deleteLine = new boolean[lineCount];
 
         int index = 0;
+        if (removeTopBlankLines) {
+            while (index < lineCount && lines[index].blank) deleteLine[index++] = true;
+        }
         while (index < lineCount) {
             LineInfo current = lines[index];
             if (current.newlineLen == 0) { index++; continue; }
-            // 空行是上一段 newline run 的组成部分，不单独处理
-            if (current.blank && index > 0) { index++; continue; }
 
             // 从当前非空行起的连续换行 token：后续每多一个空行，run 长度 +1
             int runLength = 1;
@@ -65,10 +70,14 @@ public final class ParagraphReflow {
                     && lines[index + runLength].blank
                     && lines[index + runLength].newlineLen > 0) runLength++;
 
-            if (collapseBlankLines && runLength >= 2) {
-                // 保留前两个换行 = 一个段间空行，其余空行的换行全部删除
-                for (int k = 2; k < runLength; k++) deleteNewline[index + k] = true;
-            } else if (runLength == 1 && mergeHardBreaks && index + 1 < lineCount
+            if (collapseBlankLines && !current.fenced && !isFenceLine(current)) {
+                // Preserve one blank line and drop the entire surplus lines, including whitespace.
+                for (int k = current.blank ? 1 : 2; k < runLength; k++) deleteLine[index + k] = true;
+                int tail = index + runLength;
+                if (tail < lineCount && lines[tail].blank && lines[tail].newlineLen == 0
+                        && (current.blank || runLength >= 2)) deleteLine[tail] = true;
+            }
+            if (runLength == 1 && mergeHardBreaks && index + 1 < lineCount
                     && canMerge(lines[index], lines[index + 1], detectIndent)) {
                 // 合并被切断段落：只删行尾换行，不插空格（避免污染逐字溯源）
                 deleteNewline[index] = true;
@@ -81,6 +90,7 @@ public final class ParagraphReflow {
         int[] map = new int[length];
         int kept = 0;
         for (LineInfo line : lines) {
+            if (deleteLine[line.ordinal]) continue;
             for (int i = line.start; i < line.contentEnd; i++) {
                 display.append(source.charAt(i));
                 map[kept++] = i;

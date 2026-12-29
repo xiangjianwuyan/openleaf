@@ -1,0 +1,10 @@
+INSTRUMENTATION_RESULT: stream=
+inline before play pos=7000 play=false speed=1.0
+inline elapsed=5003 pos=12066 cue=QA cue 12 playShown=false barShown=true
+inline pause pos=12076 播放进度 00:12 / 01:35
+fullscreen before play pos=7000 play=false speed=1.0
+fullscreen elapsed=5005 pos=11962 cue=QA cue 11 playShown=false barShown=false
+fullscreen pause pos=11975 播放进度 00:11 / 01:35
+PASS captionControls
+
+INSTRUMENTATION_CODE: -1

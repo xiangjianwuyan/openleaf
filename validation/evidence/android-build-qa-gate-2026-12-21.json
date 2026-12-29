@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-21",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "local working tree; see preserved pre-existing changes"
+  },
+  "change": {
+    "goal": "Refresh the current source SHA-256 manifest, build an isolated localReaderQa APK through the Windows build helper, and pass artifact checks before device QA.",
+    "expected": "A fresh QA APK contains the current Android bundle, includes all four ABI libraries, and matches every current source manifest entry.",
+    "actual": "The QA APK and source manifest checks passed. The matching application APK was installed and its on-device SHA-256 was verified. Installing the matching AndroidTest APK was canceled by the device, so no instrumentation or UI test was started.",
+    "rootCauseEvidence": "adb install -r for app-debug-androidTest.apk returned INSTALL_FAILED_USER_RESTRICTED: Install canceled by user. The device is serial 39e2e16f, model 24117RK2CC, Android API 37. The QA application package is isolated from the regular application and its existing app data was preserved.",
+    "files": [
+      "SOURCE-SHA256.txt",
+      "validation/evidence/android-build-qa-gate-2026-12-21.json",
+      "报告/Android构建与QA门槛-2026-12-21.md"
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "Temurin 21.0.13.1 (from current project environment record)",
+    "node": "",
+    "gradle": "9.4.1 (Gradle Wrapper)",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "$env:GRADLE_USER_HOME='build/android-gradle-home'; $env:TEMP='build/android-tmp'; $env:TMP=$env:TEMP; python -B validation/build-android-windows.py --qa",
+      "result": "PASS: BUILD SUCCESSFUL; localReaderQa assembleDebug completed.",
+      "evidence": [
+        "build/qa-20261221/build-qa.log"
+      ]
+    },
+    {
+      "command": "python -B validation/check-rn-apk.py",
+      "result": "PASS: app-debug.apk embeds the current bundle and contains arm64-v8a, armeabi-v7a, x86, and x86_64.",
+      "evidence": [
+        "build/qa-20261221/apk-check.log"
+      ]
+    },
+    {
+      "command": "Gradle wrapper with -PlocalReaderQa :app:assembleDebugAndroidTest and per-ABI CMake configure/build tasks excluded",
+      "result": "PASS: the matching AndroidTest APK was packaged using the already successful, up-to-date native outputs. A normal test APK invocation retriggered the CMake compiler link probe, which failed on the Unicode SDK profile path; no CMake cache was deleted or edited.",
+      "evidence": [
+        "build/qa-20261221/androidTest-build.log",
+        "build/qa-20261221/androidTest-build-mapped-retry.log",
+        "build/qa-20261221/androidTest-build-excluded-native.log"
+      ]
+    },
+    {
+      "command": "Recalculate SHA-256 for every path in SOURCE-SHA256.txt and verify each path is unique and present.",
+      "result": "PASS: 2797 unique entries; zero missing paths, duplicates, or hash mismatches after adding this round's evidence and report.",
+      "evidence": [
+        "SOURCE-SHA256.txt"
+      ]
+    },
+    {
+      "command": "adb -s 39e2e16f install -r app/build/outputs/apk/debug/app-debug.apk",
+      "result": "PASS: the isolated QA app APK installed successfully without clearing app data.",
+      "evidence": [
+        "build/qa-20261221/device-install-app.log"
+      ]
+    },
+    {
+      "command": "adb -s 39e2e16f install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "result": "BLOCKED: INSTALL_FAILED_USER_RESTRICTED: Install canceled by user. No instrumentation or UI test was started.",
+      "evidence": [
+        "build/qa-20261221/device-install-test.log"
+      ]
+    },
+    {
+      "command": "adb -s 39e2e16f shell pm path org.openleaf.reader.localreaderqa; adb -s 39e2e16f shell sha256sum <installed base.apk>",
+      "result": "PASS: installed QA app hash matches the freshly built APK; version 0.72.0 / 84.",
+      "evidence": []
+    }
+  ],
+  "checks": [
+    {
+      "id": "G1",
+      "name": "Current source manifest",
+      "status": "PASS",
+      "passed": 2797,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "SOURCE-SHA256.txt"
+      ]
+    },
+    {
+      "id": "G3",
+      "name": "Isolated localReaderQa Android build",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/qa-20261221/build-qa.log",
+        "build/qa-20261221/androidTest-build-excluded-native.log"
+      ]
+    },
+    {
+      "id": "G4",
+      "name": "QA APK and bundle identity",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/qa-20261221/apk-check.log"
+      ]
+    },
+    {
+      "id": "R1",
+      "name": "Isolated QA device verification",
+      "status": "BLOCKED",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "The current app APK hash matches, but installation of the matching AndroidTest APK was canceled by the device. Instrumentation and UI QA were not started.",
+      "evidence": [
+        "build/qa-20261221/device-install-app.log",
+        "build/qa-20261221/device-install-test.log",
+        "build/qa-20261221/device-installed-app-sha256.txt"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "333F0351FCFC93D4BAB8D545BAD60F120A044121C951F4C24D5CB12D5A8C7488"
+    },
+    {
+      "path": "app/src/main/assets/index.android.bundle",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "9BC3701544E62B48FED4D43A8868171B1A7C5DA51BB80B47540A3505EE95B6DD"
+    },
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "6F525B5335539DBB54643E32FCF8FF08D7B6228429F439C150308FCEB6A8FD04"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "Device instrumentation and UI QA have not started. The matching isolated app APK was installed, but AndroidTest installation was canceled by the device.",
+    "The connected device is a physical handset. The local AVD configuration cannot run because the Android emulator executable is absent. No app data was cleared and no library was accessed.",
+    "The new QA artifact was built and verified; no older APK was used as a substitute.",
+    "Pre-existing deleted documents, untracked reports, evidence, and source files were preserved."
+  ],
+  "followUp": {
+    "date": "2026-12-21",
+    "scope": "MediaLibraryDatabaseInstrumentation only; this does not represent UI QA or other instrumentation.",
+    "result": "A subsequent path-mapped build produced and installed the isolated QA and AndroidTest APKs. The database instrumentation was actually run on device 39e2e16f and reported passed=2, failed=0.",
+    "evidence": [
+      "validation/evidence/media-v20-migration-device-2026-12-21.json",
+      "build/media-v20-migration-device.log",
+      "报告/Windows-Prefab-修复与v20数据库设备验证-2026-12-21.md"
+    ]
+  },
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

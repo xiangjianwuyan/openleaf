@@ -1,0 +1,370 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "D:\\dev\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + 本地改动，按本轮源码 SHA-256 核对",
+    "files": {
+      "app/src/main/java/org/openleaf/reader/core/ReaderRecordTarget.java": {
+        "before": "699d6dc366abe3bbbc1cef06727b4b58d7f85093abbbdaf0d47f07b0a5adfc35",
+        "after": "e327704ed3b09986c8cbc378988dd6b384f1f683ca9f1fb561ba7725cd06f1f9"
+      },
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java": {
+        "before": "d26c3e0e47bde341f459e627fe6817f26e927bce47ceca506270d6298c9b0828",
+        "after": "2b5c5e7518da2675b6d00413c8814de9be611e314b51c1cdcea9e0d06f64d7c0"
+      },
+      "app/src/main/java/org/openleaf/reader/EpubPageLayout.java": {
+        "before": "4b205083d0b53508e0e036baa48f0b066c20c6cc2579251bf47c501cd39e2c53",
+        "after": "fd1504adbdfff9135df1aa9c5082375905ffe625f7130d5937e3ef00eb1c90b6"
+      },
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java": {
+        "before": "6cf228b3f90cd8c314b5349a508bffb88ecf0f5d5536ccd3aae7466608cdea5a",
+        "after": "8bd893a9d5b509a3d961793ce360d97f8fdc316e48786336890a8cb2dc643d65"
+      },
+      "core-tests/ReaderRecordTargetTest.java": {
+        "before": "5d899655c463edb6a8057ee4b519539a12a702d5146a287f24a4e9557e103700",
+        "after": "eceb93a60f053698292c562a30f389f7dac81a62c333d27b649bc9709becca7b"
+      },
+      "app/src/main/java/org/openleaf/reader/EpubActivity.java": {
+        "before": "bfe782fdb2c6bebae60f82b6854e22f14301e12a4bd1dec3845b2c07d9d87618",
+        "after": "b52a22f1003eeefcd55a4f65941c7eb89d5b622a24233dea1faf79c1129b2426"
+      }
+    },
+    "qaWorktree": "D:/qa/openleaf-ascii-qa-20261228-112116"
+  },
+  "change": {
+    "goal": "目录、书签、标注跳转后逐级返回实际阅读位置。",
+    "expected": "有可靠落点时提交历史，失效记录保留原位、进度和前进分支。",
+    "actual": "改前 TXT 越界书签及标注由 1173 跳到 60436；EPUB 书签错落 567。改后 TXT 保持 1173，EPUB 恢复 1500 并能返回 1272。",
+    "rootCauseEvidence": "ReaderRecordTarget 原本把越界偏移截到章末；图文页将已不存在的字符定位到段尾，绕过同模式备用位置。见 build/jh28b/changes.patch、red-history.log、green-history.log。",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/core/ReaderRecordTarget.java",
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+      "app/src/main/java/org/openleaf/reader/EpubPageLayout.java",
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java",
+      "core-tests/ReaderRecordTargetTest.java",
+      "app/src/main/java/org/openleaf/reader/EpubActivity.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "6.0.3",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "targetSdk": "35",
+    "adb": "1.0.41 / 37.0.4",
+    "deviceModel": "MuMu-8 / V2241A",
+    "adbSerial": "127.0.0.1:16640",
+    "androidApi": "35",
+    "targetAbi": "x86_64",
+    "sdk": "D:/Android/Sdk",
+    "javaToolOptions": "-XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=96m"
+  },
+  "commands": [
+    "python -X utf8 build/jh28/device.py fixed install smoke history progress back ReaderChromeInteraction crash",
+    "python validation/classify_change_types.py --paths-file build/jh28b/paths.json --evidence build/jh28b/classify.json",
+    "python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "python -X utf8 validation/run-core-tests.py --output-dir build/jh28b/core",
+    "npm.cmd test",
+    "npm.cmd run typecheck",
+    "npm.cmd run bundle:android -- --bundle-output build/jh28b/index.android.bundle --assets-dest build/jh28b/res",
+    "D:/qa/openleaf-ascii-qa-20261228-112116: gradlew.bat --offline --no-daemon --console=plain --max-workers=2 -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebugAndroidTest",
+    "python -X utf8 build/jh28b/device.py red install smoke history",
+    "python -X utf8 build/jh28b/snapshot.py",
+    "D:/qa/openleaf-ascii-qa-20261228-112116: gradlew.bat --offline --no-daemon --console=plain --max-workers=2 -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug",
+    "D:/qa/openleaf-ascii-qa-20261228-112116: python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "python -X utf8 build/jh28b/gates.py (validation/require_checks.py)",
+    "python -X utf8 build/jh28b/device.py green install smoke history progress back ReaderChromeInteraction readerSettings IndexCrossEntry crash",
+    "gradlew.bat --offline --no-daemon --console=plain --max-workers=1 -PlocalReaderQa -PtargetAbi=x86_64 :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac",
+    "./validation/rotate-build-runs.ps1 -RunName jh28b -PassThru",
+    "./validation/rotate-build-runs.ps1 -RunName jh28 -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "G1",
+      "name": "分类与门禁自测",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/classify.json",
+        "build/jh28b/classifier.log",
+        "build/jh28b/required.log",
+        "build/jh28b/needs.json"
+      ]
+    },
+    {
+      "id": "G2",
+      "name": "JVM 自动发现",
+      "status": "PASS",
+      "passed": 165,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/core/results.json",
+        "build/jh28b/core.log",
+        "build/jh28b/red-core-utf8.log",
+        "build/jh28b/green-target.log"
+      ]
+    },
+    {
+      "id": "G3",
+      "name": "RN 测试、类型检查和 bundle 一致性",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/rn.log",
+        "build/jh28b/typecheck.log",
+        "build/jh28b/bundle.log"
+      ]
+    },
+    {
+      "id": "G4",
+      "name": "Android 单测、QA 构建、Lint、当前工作区编译",
+      "status": "PASS",
+      "passed": 82,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-build.log",
+        "build/jh28b/green-apk.log",
+        "build/jh28b/android.json",
+        "build/jh28b/workspace-compile.log"
+      ]
+    },
+    {
+      "id": "DEVICE-history",
+      "name": "history",
+      "status": "PASS",
+      "passed": 21,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-history.log",
+        "build/jh28b/green-install.json",
+        "build/jh28b/adb.log"
+      ]
+    },
+    {
+      "id": "DEVICE-progress",
+      "name": "progress",
+      "status": "PASS",
+      "passed": 11,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-progress.log",
+        "build/jh28b/green-install.json",
+        "build/jh28b/adb.log"
+      ]
+    },
+    {
+      "id": "DEVICE-back",
+      "name": "back",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-back.log",
+        "build/jh28b/green-install.json",
+        "build/jh28b/adb.log"
+      ]
+    },
+    {
+      "id": "DEVICE-readerSettings",
+      "name": "readerSettings",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-readerSettings.log",
+        "build/jh28b/green-install.json",
+        "build/jh28b/adb.log"
+      ]
+    },
+    {
+      "id": "DEVICE-IndexCrossEntry",
+      "name": "IndexCrossEntry",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-IndexCrossEntry.log",
+        "build/jh28b/green-install.json",
+        "build/jh28b/adb.log"
+      ]
+    },
+    {
+      "id": "DEVICE-ReaderChromeInteraction",
+      "name": "ReaderChromeInteraction",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-ReaderChromeInteraction.log",
+        "build/jh28b/green-install.json",
+        "build/jh28b/adb.log"
+      ]
+    },
+    {
+      "id": "DEVICE-smoke",
+      "name": "smoke",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-smoke.log",
+        "build/jh28b/green-install.json",
+        "build/jh28b/adb.log"
+      ]
+    },
+    {
+      "id": "DEVICE-crash",
+      "name": "安装后崩溃缓冲为空",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/jh28b/green-crash.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/jh28b/OpenLeaf-reader-history-x86_64-qa.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionCode": 84,
+      "versionName": "0.72.0",
+      "sha256": "968113b0325b3a312381e591cf3e9ddb1d44879b6e906ce9201e1bcc6ac627ea",
+      "bytes": 48244776
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "name": "smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "name": "smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    }
+  ],
+  "limitations": [
+    "API 35 隔离模拟器，未测真机、旋转、TalkBack 或其他厂商 WebView。历史限本次阅读会话。",
+    "设备用同一 ASCII 工作树，延用其单独编译的 x86_64 MOBI 库；与主树另有 7 个导入及视频文件差异，主树另做编译。",
+    "基础夹具逐字节校验，专项书籍使用相同生成器及起始条件，文件名带 UUID。原文已换但坐标仍合法时无法保证语义相同。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false,
+    "signingChanged": false
+  },
+  "baseline": [
+    {
+      "status": "FAIL",
+      "evidence": "build/jh28/probe-history.log",
+      "passed": 16,
+      "failed": 2
+    },
+    {
+      "status": "FAIL",
+      "evidence": "build/jh28/probe-progress.log",
+      "passed": 9,
+      "failed": 2
+    },
+    {
+      "status": "PASS",
+      "evidence": "build/jh28/fixed-history.log",
+      "passed": 18,
+      "failed": 0
+    },
+    {
+      "status": "PASS",
+      "evidence": "build/jh28/fixed-progress.log",
+      "passed": 11,
+      "failed": 0
+    },
+    {
+      "status": "FAIL",
+      "evidence": "build/jh28b/red-history.log",
+      "passed": 18,
+      "failed": 3
+    }
+  ],
+  "comparison": {
+    "count": 746,
+    "changed": [
+      "app/src/main/java/org/openleaf/reader/EpubActivity.java",
+      "app/src/main/java/org/openleaf/reader/EpubPageLayout.java",
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+      "app/src/main/java/org/openleaf/reader/core/ReaderRecordTarget.java",
+      "core-tests/ReaderRecordTargetTest.java"
+    ],
+    "differsFromMain": [
+      "app/src/debug/java/org/openleaf/reader/EhViewerImportChecks.java",
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java",
+      "app/src/main/java/org/openleaf/reader/BookStore.java",
+      "app/src/main/java/org/openleaf/reader/EhViewerImport.java",
+      "app/src/main/java/org/openleaf/reader/FolderImportActivity.java",
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java",
+      "app/src/main/java/org/openleaf/reader/VideoSubtitle.java",
+      "app/src/main/jniLibs/x86_64/libopenleafmobi.so"
+    ],
+    "files": {
+      "app/src/main/java/org/openleaf/reader/core/ReaderRecordTarget.java": {
+        "before": "699d6dc366abe3bbbc1cef06727b4b58d7f85093abbbdaf0d47f07b0a5adfc35",
+        "after": "e327704ed3b09986c8cbc378988dd6b384f1f683ca9f1fb561ba7725cd06f1f9"
+      },
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java": {
+        "before": "d26c3e0e47bde341f459e627fe6817f26e927bce47ceca506270d6298c9b0828",
+        "after": "2b5c5e7518da2675b6d00413c8814de9be611e314b51c1cdcea9e0d06f64d7c0"
+      },
+      "app/src/main/java/org/openleaf/reader/EpubPageLayout.java": {
+        "before": "4b205083d0b53508e0e036baa48f0b066c20c6cc2579251bf47c501cd39e2c53",
+        "after": "fd1504adbdfff9135df1aa9c5082375905ffe625f7130d5937e3ef00eb1c90b6"
+      },
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java": {
+        "before": "6cf228b3f90cd8c314b5349a508bffb88ecf0f5d5536ccd3aae7466608cdea5a",
+        "after": "8bd893a9d5b509a3d961793ce360d97f8fdc316e48786336890a8cb2dc643d65"
+      },
+      "core-tests/ReaderRecordTargetTest.java": {
+        "before": "5d899655c463edb6a8057ee4b519539a12a702d5146a287f24a4e9557e103700",
+        "after": "eceb93a60f053698292c562a30f389f7dac81a62c333d27b649bc9709becca7b"
+      },
+      "app/src/main/java/org/openleaf/reader/EpubActivity.java": {
+        "before": "bfe782fdb2c6bebae60f82b6854e22f14301e12a4bd1dec3845b2c07d9d87618",
+        "after": "b52a22f1003eeefcd55a4f65941c7eb89d5b622a24233dea1faf79c1129b2426"
+      }
+    },
+    "initialDeviceBuild": "9399dc1aa4d7dcffbd551eb307393d4e5397adf90258a933a70ed4fb9ce640c9",
+    "sameTestApkSha256": "e216570163ee96df2f758478ad87b4e4030141324a6168c322b6245b6b51114b",
+    "patch": "build/jh28b/changes.patch",
+    "inputs": [
+      "build/jh28b/red-hashes.json",
+      "build/jh28b/green-hashes.json"
+    ]
+  },
+  "bundleSha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+  "excluded": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  },
+  "lint": {
+    "bySeverity": {
+      "Warning": 294
+    },
+    "added": []
+  },
+  "rotation": [
+    "build/jh28/rotation.json",
+    "build/jh28b/rotation.json"
+  ]
+}

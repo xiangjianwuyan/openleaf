@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-16",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": "OpenLeaf 0.72.0 (84) source snapshot; no Git metadata",
+    "snapshotAt": "2026-12-16T08:38:56+08:00",
+    "checkedAt": "2026-12-16T08:38:56+08:00"
+  },
+  "change": {
+    "goal": "为现有验证证据建立离线可浏览的可视化工作流。",
+    "expected": "提供单一生成入口、逐份证据状态页、机器可读汇总和可复现的边界测试。",
+    "actual": "新增 Python/HTML/SVG 生成器、npm 入口、项目流程说明和 10 项离线测试；证据按文件分开显示，兼容 UTF-8 BOM，未知状态和无效显式输入会显式提示。",
+    "rootCauseEvidence": "项目已有 validation/evidence JSON、按变更分类和 Required checks 汇总，但缺少统一查看入口；散落的 Mermaid 图不能反映当前台账状态。",
+    "files": [
+      "validation/visualize_workflow.py",
+      "validation/test_visualize_workflow.py",
+      "docs/visual-workflow.md",
+      "DEVELOPMENT_WORKFLOW.md",
+      "README.md",
+      "package.json",
+      "validation/evidence/visual-workflow-2026-12-16.json",
+      "报告/可视化工作流建设报告-2026-12-16.md"
+    ]
+  },
+  "environment": {
+    "os": "Windows 11",
+    "jdk": "Temurin 21.0.13.1",
+    "node": "26.13.1",
+    "gradle": "",
+    "androidCompileSdk": "37",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": "",
+    "npm": "11.20.0",
+    "python": "3.13.0",
+    "reactNative": "0.88.2",
+    "typescript": "6.0.3"
+  },
+  "commands": [
+    "python -B -m unittest validation.test_visualize_workflow -v",
+    "npm run visualize",
+    "python validation/classify_change_types.py --event workflow_dispatch --evidence build/visualization/verification/classification.json",
+    "python -B -m unittest discover -s validation -p 'test_classify_change_types.py' -v",
+    "python validation/run-core-tests.py --output-dir build/visualization/verification/core",
+    "npm test",
+    "npm run typecheck",
+    "npm run bundle:android -- --max-workers 2",
+    "python validation/build-android-windows.py"
+  ],
+  "checks": [
+    {
+      "id": "VIS-UNIT",
+      "name": "可视化生成器单元测试",
+      "status": "PASS",
+      "passed": 10,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "validation/test_visualize_workflow.py"
+      ]
+    },
+    {
+      "id": "VIS-CLI",
+      "name": "离线仪表盘生成",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/visualization/workflow-dashboard.html",
+        "build/visualization/workflow-summary.json"
+      ]
+    },
+    {
+      "id": "GATE-CLASSIFY",
+      "name": "变更分类",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "无可信 Git 差异，按项目规则选择 full。",
+      "evidence": [
+        "build/visualization/verification/classification.json"
+      ]
+    },
+    {
+      "id": "GATE-TEST",
+      "name": "分类器与 Required checks 自测",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "validation/test_classify_change_types.py"
+      ]
+    },
+    {
+      "id": "CORE",
+      "name": "纯 JVM core 回归",
+      "status": "PASS",
+      "passed": 149,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/visualization/verification/core/results.json"
+      ]
+    },
+    {
+      "id": "RN",
+      "name": "React Native 测试",
+      "status": "PASS",
+      "passed": 55,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "TYPECHECK",
+      "name": "TypeScript 类型检查",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "BUNDLE",
+      "name": "Android RN bundle",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "生成 bundle 与运行前文件 SHA-256 相同。",
+      "evidence": [
+        "build/visualization/verification/index.android.bundle.before",
+        "app/src/main/assets/index.android.bundle"
+      ]
+    },
+    {
+      "id": "ANDROID",
+      "name": "Android assemble、单测、Lint 与 APK 检查",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "项目 Windows 构建入口无法启动 Gradle：CreateProcess 返回 FileNotFoundError [WinError 2]。提升权限重试结果相同；本轮未得到 Android 构建、单测、Lint 或 APK 结果。",
+      "evidence": []
+    },
+    {
+      "id": "REQUIRED",
+      "name": "全量 Required checks",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "分类选择 full；core 与 RN 检查通过，但 Android 检查受环境阻塞，因此本地全量门禁不能判 PASS。",
+      "evidence": [
+        "build/visualization/verification/classification.json",
+        "build/visualization/verification/core/results.json"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/visualization/workflow-dashboard.html",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": ""
+    },
+    {
+      "path": "build/visualization/workflow-summary.json",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": ""
+    },
+    {
+      "path": "app/src/main/assets/index.android.bundle",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "0d56a40e0ce324bff4e46cf5c2637e181b4ddad64367d5e62a447707adb774fb"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "主工作区无 Git 元数据；未采集源码文件集合的 SHA-256 快照标识。",
+    "Android Gradle 构建入口未能启动，因此未运行 Gradle 单测、Lint 或 APK 检查；全量 Required checks 标为 BLOCKED。",
+    "未运行托管 CI 或设备验收；本次变更只涉及开发验证工具和文档。",
+    "仪表盘逐项忠实展示输入台账；保留的失败重试记录不代表最终门禁裁定。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

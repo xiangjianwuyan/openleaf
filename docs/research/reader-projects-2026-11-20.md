@@ -1,18 +1,18 @@
-# 五个开源阅读器的学习笔记与青简改进建议
+# 五个阅读器的学习笔记与青简改进建议
 
 核验日期：2026-11-20。目标项目：青简 OpenLeaf 0.5.0，Android 原生 Java，SQLite 本地书架，当前默认用 MuMu 测试。
 
 ## 研究方式与边界
 
-本次读取官方仓库的说明、许可证、构建配置和部分关键源文件，不安装或执行这些项目。以下“已确认”指文档或源码中可定位的事实，不代表已经完成它们的真机体验、性能评测或全面代码审计。星数、平台数量和截图观感不作为架构结论。
+本次读取官方仓库的说明、构建配置和部分关键源文件，不安装或执行这些项目。以下“已确认”指文档或源码中可定位的事实，不代表已经完成它们的真机体验、性能评测或全面代码审计。星数、平台数量和截图观感不作为架构结论。
 
-公开仓库会变化，关键结论尽量引用固定提交。没有把这些项目的源码或依赖合入青简，也没有改变青简现有 MIT 许可证。本研究未修改青简应用代码，只产生研究笔记和候选计划。
+公开仓库会变化，关键结论尽量引用固定提交。没有把这些项目的源码或依赖合入青简。本研究未修改青简应用代码，只产生研究笔记和候选计划。
 
 ## 先确认一个重要变化：Legado 当前官方仓库已无应用源码
 
-核验到 `gedoor/legado` 当前默认分支为 main，提交 `9bb0569269ed557753fc3866250970de6d454fcf`。该提交根目录仅包含 README 公告与公告图片，没有原 Android 工程和 LICENSE 文件。
+核验到 `gedoor/legado` 当前默认分支为 main，提交 `9bb0569269ed557753fc3866250970de6d454fcf`。该提交根目录仅包含 README 公告与公告图片，没有原 Android 工程。
 
-因此，本次不能从这个现状确认其旧版书架 DAO、导入、缓存、排版或许可证条款，也不能把历史印象当作现行源码结论。不改用未核验的第三方镜像来替代官方项目。
+因此，本次不能从这个现状确认其旧版书架 DAO、导入、缓存、或排版，也不能把历史印象当作现行源码结论。不改用未核验的第三方镜像来替代官方项目。
 
 证据：[当前固定提交目录](https://github.com/gedoor/legado/tree/9bb0569269ed557753fc3866250970de6d454fcf)、[README 公告](https://github.com/gedoor/legado/blob/9bb0569269ed557753fc3866250970de6d454fcf/README.md)。
 
@@ -86,7 +86,7 @@
 - README 把它描述为主要面向电子墨水设备的文档查看器，同时支持 Android / Linux；列出 PDF、DjVu、CBT / CBZ、EPUB、FB2、Mobi、DOC、RTF、HTML、CHM、TXT 等格式，以及页边距、行距、字体、样式和连字等能力。
 - `frontend/cache.lua` 实现按容量 / 槽位管理的缓存，包含内存与磁盘缓存、LRU 淘汰、对象大小预算；过大的对象不会写入，磁盘缓存加载失败会删除坏条目，内存紧张时裁剪缓存并回收。
 - `frontend/ui/uimanager.lua` 使用单例 UIManager、窗口栈、任务队列、dirty / refresh 状态和重绘 watchdog；这是事件调度设计，不能当作 Android UI 线程代码。
-- COPYING 确认 GNU AGPL Version 3（19 November 2007）。本次没有把未在固定快照中读取到的 reader / registry / filemanager 路径写成结论。
+- 本次没有把未在固定快照中读取到的 reader / registry / filemanager 路径写成结论。
 
 ### 给青简的借鉴
 
@@ -94,7 +94,7 @@
 2. 把扫描、解析、缓存写入的结果统一投递到一个 UI 状态调度层，避免旧 Activity 回调继续改动新页面；任务需要取消、超时和进度节流。
 3. 保留当前原生 PdfRenderer / BookParser，先实现缓存和稳定锚点；KOReader 的 Lua、C/C++、电子墨水刷新和原生引擎不能直接替换 Java 实现。
 
-证据：[README](https://github.com/koreader/koreader/blob/042d9b39d4835408121970229cc37624e4f794bc/README.md)、[COPYING](https://github.com/koreader/koreader/blob/042d9b39d4835408121970229cc37624e4f794bc/COPYING)、[cache.lua](https://github.com/koreader/koreader/blob/042d9b39d4835408121970229cc37624e4f794bc/frontend/cache.lua)、[uimanager.lua](https://github.com/koreader/koreader/blob/042d9b39d4835408121970229cc37624e4f794bc/frontend/ui/uimanager.lua)。
+证据：[README](https://github.com/koreader/koreader/blob/042d9b39d4835408121970229cc37624e4f794bc/README.md)、[cache.lua](https://github.com/koreader/koreader/blob/042d9b39d4835408121970229cc37624e4f794bc/frontend/cache.lua)、[uimanager.lua](https://github.com/koreader/koreader/blob/042d9b39d4835408121970229cc37624e4f794bc/frontend/ui/uimanager.lua)。
 
 
 
@@ -104,18 +104,14 @@
 | P0 | 分章磁盘缓存和稳定定位 | 当前解析整本进内存、EPUB纯文本；字体与窗口变化易影响位置 | 大TXT / EPUB可打开；换字体、横竖屏和重开不跳章 |
 | P1 | 书架网格 / 列表、封面与元数据编辑 | 目前主要为文字卡片和40项分页，长说明与按钮占用阅读空间 | 千本可回收滚动；多选状态清楚；单手操作与大字体可用 |
 | P1 | 可导出、校验、恢复的本地备份 | 目前卸载会丢应用副本、分类与进度 | 另一模拟器恢复后内容、目录、进度一致；损坏包不覆盖好库 |
-| P1 | 独立评估 EPUB 排版引擎 | 当前丢图片、CSS、脚注等版式信息 | 同一组合法样书检验图片、目录、脚注、重排及定位；先核许可证 |
+| P1 | 独立评估 EPUB 排版引擎 | 当前丢图片、CSS、脚注等版式信息 | 同一组合法样书检验图片、目录、脚注、重排及定位 |
 | P2 | 系统TTS、标注 / 搜索、阅读统计 | 阅读体验尚缺基础辅助能力 | 听书停止恢复、标注稳定锚点、搜索定位、无网络可阅读 |
 | P3 | 可选同步提供器 | 只有单设备使用 | 冲突有确定规则、删除不复活、不会覆盖更正确的进度 |
 
-优先保留现有原生Android项目与可用SQLite模型，不因为参考项目跨平台就立即重写为React或Tauri。是否选用第三方排版引擎，应通过小型验证与许可证评估决定，不能以“支持格式最多”单项决定。
+优先保留现有原生Android项目与可用SQLite模型，不因为参考项目跨平台就立即重写为React或Tauri。是否选用第三方排版引擎，应通过小型验证决定，不能以“支持格式最多”单项决定。
 
 验证继续使用 MuMu，已有34项回归作为基线；新增任务恢复、真实大小混合书籍、目录变化、备份恢复和版式定位的专项样例。1050份小型合成文件测试只证明数量与事务边界，不能冒充几千本真实大书的性能结论。
 
-## 许可证处理
 
-已核验 Koodo Reader 和 Readest 根 LICENSE 为 GNU Affero GPL v3；LightRead 的 LICENSE / package.json / README 明确 AGPL-3.0-or-later，并说明 MuPDF 的许可影响。学习产品行为、架构思想与自行独立实现，和实际复制源码、打包组件，是不同的行为。
 
-青简当前为MIT。不能把复制来的GPL / AGPL实现标为MIT原创或忽略其分发义务。真要复用时，应针对准确组件版本和整体分发方式检查源代码提供、声明及兼容性；并不是把代码放到单独模块或进程就自动免除要求。主项目许可也不能替代依赖引擎、字体、图标等各自许可。
 
-许可证原文：[Koodo](https://github.com/koodo-reader/koodo-reader/blob/f756853555c8e2f1a5fd880ebb5681e5a022e1d7/LICENSE)、[Readest](https://github.com/readest/readest/blob/761c29f808c1eca28ff831494de7bf751213d245/LICENSE)、[LightRead](https://github.com/yzfly/LightRead/blob/5e2d61e4c35d82c6148f5ff1341a450bbc3097d7/LICENSE)。Legado当前快照不包含许可证，不作现行许可证结论。

@@ -26,7 +26,7 @@ public final class UiTokensTest {
                 UiTokensTest::rolesAcrossDirections);
         test("架构 §3.3 三方向完整对比度矩阵（ink/muted/on/accent/danger/warn ...）",
                 UiTokensTest::contrastMatrix);
-        test("ON_DANGER 方向化：A/B 白、C 用 on（对 danger 6.63/6.63/7.65）",
+        test("ON_DANGER 方向化：A/B 白、C 用 on（对 danger 6.88/6.63/7.65）",
                 UiTokensTest::dangerAndOnDanger);
         test("次级文字方向门禁：B/tint=4.47 拦截、A/soft 放行、旧单参等价 A",
                 UiTokensTest::secondaryPlacementGate);
@@ -36,7 +36,7 @@ public final class UiTokensTest {
                 UiTokensTest::directionEnum);
         test("UiPrefs SP/key 常量（纯字符串断言，Android 层不进纯 JVM 编译集）",
                 UiTokensTest::uiPrefsKeys);
-        test("divider 对 surface 1.50/1.47/2.10，只作装饰、不得作唯一控件边界",
+        test("divider 对 surface 1.32/1.47/2.10，只作装饰、不得作唯一控件边界",
                 UiTokensTest::dividerIsDecorativeOnly);
         test("paper/paperInk 委托 ThemePalette.resolve：4 档 + 自定义 + clamp + 夜读对比度",
                 UiTokensTest::paperDelegation);
@@ -51,8 +51,8 @@ public final class UiTokensTest {
         // 顺序严格对齐 Role ordinal：BACKGROUND,SURFACE,SOFT,PRIMARY,SECONDARY,ACCENT,
         // ACCENT_SOFT,ON_ACCENT,DIVIDER,DANGER,WARN,ON_DANGER
         int[] a = {
-                0xFFF6F5EF, 0xFFFFFEF8, 0xFFEAECE3, 0xFF243D31, 0xFF5B6B60, 0xFF285840,
-                0xFFE0E9DB, 0xFFFFFEF8, 0xFFCED4C9, 0xFF9C3F30, 0xFF77551E, 0xFFFFFFFF
+                0xFFF7F5F0, 0xFFFFFFFF, 0xFFEFECE5, 0xFF1E201D, 0xFF5B5951, 0xFF24594E,
+                0xFFE6F0ED, 0xFFFFFFFF, 0xFFE5E0D5, 0xFF963F32, 0xFF8A4B25, 0xFFFFFFFF
         };
         int[] b = {
                 0xFFF3F5F6, 0xFFFCFDFE, 0xFFE7EDF1, 0xFF293E50, 0xFF596B7B, 0xFF315E80,
@@ -93,22 +93,22 @@ public final class UiTokensTest {
     private static void contrastMatrix() {
         // 每行：组合名、A、B、C、是否期望可读（ink/acc 例外，仅装饰）。
         Object[][] rows = {
-                {"ink/bg",      10.76, 10.11, 12.69, true},
-                {"ink/surface", 11.63, 10.86, 11.28, true},
-                {"ink/soft",     9.85,  9.36,  9.34, true},
-                {"ink/tint",     9.43,  8.97,  8.05, true},
-                {"muted/bg",     5.17,  5.03,  8.52, true},
-                {"muted/sf",     5.59,  5.41,  7.57, true},
-                {"muted/soft",   4.74,  4.66,  6.27, true},
-                {"muted/tint",   4.53,  4.47,  5.40, true}, // B 近失由门禁单独拦截
-                {"on/accent",    8.12,  6.78,  7.97, true},
-                {"accent/bg",    7.51,  6.31,  8.81, true},
-                {"accent/sf",    8.12,  6.78,  7.83, true},
-                {"danger/bg",    6.07,  6.06,  8.46, true},
-                {"danger/sf",    6.56,  6.51,  7.52, true},
-                {"warn/bg",      6.20,  6.19, 10.17, true},
-                {"warn/sf",      6.70,  6.65,  9.04, true},
-                {"ink/accent",   1.43,  1.60,  1.44, false}
+                {"ink/bg",      15.06, 10.11, 12.69, true},
+                {"ink/surface", 16.41, 10.86, 11.28, true},
+                {"ink/soft",     13.91,  9.36,  9.34, true},
+                {"ink/tint",     14.11,  8.97,  8.05, true},
+                {"muted/bg",     6.44,  5.03,  8.52, true},
+                {"muted/sf",     7.02,  5.41,  7.57, true},
+                {"muted/soft",   5.95,  4.66,  6.27, true},
+                {"muted/tint",   6.03,  4.47,  5.40, true}, // B 近失由门禁单独拦截
+                {"on/accent",    8.03,  6.78,  7.97, true},
+                {"accent/bg",    7.37,  6.31,  8.81, true},
+                {"accent/sf",    8.03,  6.78,  7.83, true},
+                {"danger/bg",    6.31,  6.06,  8.46, true},
+                {"danger/sf",    6.88,  6.51,  7.52, true},
+                {"warn/bg",      6.19,  6.19, 10.17, true},
+                {"warn/sf",      6.74,  6.65,  9.04, true},
+                {"ink/accent",   2.04,  1.60,  1.44, false}
         };
         Role[][] pairs = {
                 {Role.PRIMARY, Role.BACKGROUND}, {Role.PRIMARY, Role.SURFACE},
@@ -145,7 +145,7 @@ public final class UiTokensTest {
         }
         // 旧双参签名等价 A/STUDY。
         check(UiTokens.contrastOk(Role.PRIMARY, Role.BACKGROUND), "旧签名 contrastOk 等价 A");
-        check(UiTokens.contrastOk(Role.SECONDARY, Role.SOFT), "A/soft 4.74 达标，旧签名放行");
+        check(UiTokens.contrastOk(Role.SECONDARY, Role.SOFT), "A/soft 5.95 达标，旧签名放行");
         System.out.printf("matrix A/B/C: ink/bg=%.2f/%.2f/%.2f muted/tint=%.2f/%.2f/%.2f%n",
                 ratio(0, Role.PRIMARY, Role.BACKGROUND), ratio(1, Role.PRIMARY, Role.BACKGROUND),
                 ratio(2, Role.PRIMARY, Role.BACKGROUND),
@@ -157,7 +157,7 @@ public final class UiTokensTest {
         equal(0xFFFFFFFF, UiTokens.color(0, Role.ON_DANGER), "A ON_DANGER 白");
         equal(0xFFFFFFFF, UiTokens.color(1, Role.ON_DANGER), "B ON_DANGER 白");
         equal(0xFF283127, UiTokens.color(2, Role.ON_DANGER), "C ON_DANGER = on(#283127)");
-        double[] expected = {6.63, 6.63, 7.65};
+        double[] expected = {6.88, 6.63, 7.65};
         for (int d = 0; d < Direction.count(); d++) {
             equal(UiTokens.color(d, Role.ON_DANGER), UiTokens.onStatus(d), "onStatus 等价 ON_DANGER " + d);
             double onDanger = ratio(d, Role.ON_DANGER, Role.DANGER);
@@ -175,11 +175,11 @@ public final class UiTokensTest {
     }
 
     private static void secondaryPlacementGate() {
-        // A 方向：soft 4.74 / tint 4.53 / bg 5.17 全部放行。
+        // A 方向（素笺）：soft 5.95 / tint 6.03 / bg 6.44 全部放行。
         check(UiTokens.canPlaceSecondaryOn(0, Role.SURFACE), "A/surface 放行");
-        check(UiTokens.canPlaceSecondaryOn(0, Role.SOFT), "A/soft 4.74 放行");
-        check(UiTokens.canPlaceSecondaryOn(0, Role.ACCENT_SOFT), "A/tint 4.53 放行");
-        check(UiTokens.canPlaceSecondaryOn(0, Role.BACKGROUND), "A/bg 5.17 放行");
+        check(UiTokens.canPlaceSecondaryOn(0, Role.SOFT), "A/soft 5.95 放行");
+        check(UiTokens.canPlaceSecondaryOn(0, Role.ACCENT_SOFT), "A/tint 6.03 放行");
+        check(UiTokens.canPlaceSecondaryOn(0, Role.BACKGROUND), "A/bg 6.44 放行");
         // B 方向 tint 近失必须拦截，即使 A 达标也不得全局放行。
         double bTint = ratio(1, Role.SECONDARY, Role.ACCENT_SOFT);
         approx(4.47, bTint, 0.01, "B muted/tint 近失");
@@ -201,10 +201,10 @@ public final class UiTokensTest {
     }
 
     private static void statusBackgrounds() {
-        int[][] warnBg = {{0xFFF1E8CF}, {0xFFF0E7D4}, {0xFF4A4030}};
-        int[][] dangerBg = {{0xFFF6E3DE}, {0xFFF5E2DD}, {0xFF4A312B}};
-        double[] warnRatio = {5.54, 5.51, 6.93};
-        double[] dangerRatio = {5.36, 5.31, 6.75};
+        int[][] warnBg = {{0xFFF6EBE3}, {0xFFF0E7D4}, {0xFF4A4030}};
+        int[][] dangerBg = {{0xFFF5E8E5}, {0xFFF5E2DD}, {0xFF4A312B}};
+        double[] warnRatio = {5.75, 5.51, 6.93};
+        double[] dangerRatio = {5.75, 5.31, 6.75};
         for (int d = 0; d < Direction.count(); d++) {
             equal(warnBg[d][0], UiTokens.statusBackground(d, Status.WARN), nameOf(d) + " warn bg");
             equal(dangerBg[d][0], UiTokens.statusBackground(d, Status.DANGER), nameOf(d) + " danger bg");
@@ -282,7 +282,7 @@ public final class UiTokensTest {
     }
 
     private static void dividerIsDecorativeOnly() {
-        double[] expected = {1.50, 1.47, 2.10};
+        double[] expected = {1.32, 1.47, 2.10};
         for (int d = 0; d < Direction.count(); d++) {
             double r = ratio(d, Role.DIVIDER, Role.SURFACE);
             approx(expected[d], r, 0.01, "line/surface direction=" + d);
@@ -334,24 +334,26 @@ public final class UiTokensTest {
         equal(16, UiTokens.textSizeSp(Typography.BODY));
         equal(14, UiTokens.textSizeSp(Typography.AUX));
         equal(12, UiTokens.textSizeSp(Typography.TAB_LABEL));
-        equal("sans-serif-medium", UiTokens.fontFamily(Typography.PAGE_TITLE));
-        equal("sans-serif-medium", UiTokens.fontFamily(Typography.GROUP_TITLE));
+        equal("serif", UiTokens.fontFamily(Typography.PAGE_TITLE));
+        equal("serif", UiTokens.fontFamily(Typography.GROUP_TITLE));
+        equal("serif", UiTokens.fontFamily(Typography.HERO));
         equal("sans-serif", UiTokens.fontFamily(Typography.BODY));
         equal("sans-serif", UiTokens.fontFamily(Typography.AUX));
         equal("sans-serif", UiTokens.fontFamily(Typography.TAB_LABEL));
 
-        equal(14, UiTokens.radiusDp(Radius.BUTTON));
-        equal(15, UiTokens.radiusDp(Radius.INPUT));
-        equal(18, UiTokens.radiusDp(Radius.CARD));
-        equal(20, UiTokens.radiusDp(Radius.CONTINUE_CARD));
-        equal(14, UiTokens.radiusDp(Radius.SEGMENT_CONTAINER));
-        equal(11, UiTokens.radiusDp(Radius.SEGMENT_ITEM));
+        equal(12, UiTokens.radiusDp(Radius.BUTTON));
+        equal(12, UiTokens.radiusDp(Radius.INPUT));
+        equal(16, UiTokens.radiusDp(Radius.CARD));
+        equal(16, UiTokens.radiusDp(Radius.CONTINUE_CARD));
+        equal(12, UiTokens.radiusDp(Radius.SEGMENT_CONTAINER));
+        equal(8, UiTokens.radiusDp(Radius.SEGMENT_ITEM));
         equal(16, UiTokens.radiusDp(Radius.PANEL));
-        equal(25, UiTokens.radiusDp(Radius.DIALOG));
+        equal(24, UiTokens.radiusDp(Radius.DIALOG));
         equal(8, UiTokens.radiusDp(Radius.PILL));
-        equal(14, UiTokens.radiusDp(Radius.TAB_SELECTED));
-        equal(6, UiTokens.radiusDp(Radius.COVER_LEFT));
-        equal(12, UiTokens.radiusDp(Radius.COVER_RIGHT));
+        equal(12, UiTokens.radiusDp(Radius.TAB_SELECTED));
+        equal(7, UiTokens.radiusDp(Radius.COVER_LEFT));
+        equal(7, UiTokens.radiusDp(Radius.COVER_RIGHT));
+        equal(7, UiTokens.radiusDp(Radius.COVER));
 
         equal(4, UiTokens.spacingDp(Spacing.XS));
         equal(8, UiTokens.spacingDp(Spacing.SM));
@@ -369,7 +371,7 @@ public final class UiTokensTest {
         for (int level = 0; level < 4; level++) {
             int argb = UiTokens.heatArgb(level);
             alphas[level] = argb >>> 24;
-            equal(0xFF285840 & 0xFFFFFF, argb & 0xFFFFFF, "热力色 RGB 必须恒等于 A 方向 ACCENT " + level);
+            equal(0xFF24594E & 0xFFFFFF, argb & 0xFFFFFF, "热力色 RGB 必须恒等于 A 方向 ACCENT " + level);
             equal(accentRgb, argb & 0xFFFFFF, "RGB 必须与 color(ACCENT) 一致 " + level);
         }
         approx(0.18, alphas[0] / 255.0, 0.003, "heat level0 alpha");

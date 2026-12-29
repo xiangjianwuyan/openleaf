@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * TTS 听书文本预处理：把整章正文裁剪成「可朗读正文」，切成带全局字符锚点的句子，
  * 供朗读高亮、自动翻页和进度保存共用同一个锚点。
  *
- * 设计借鉴 Shelf（MIT）的 front/back matter 正则裁剪管线与 Passage(section,offset) 锚点，
+ * 设计借鉴 Shelf的 front/back matter 正则裁剪管线与 Passage(section,offset) 锚点，
  * 由 OpenLeaf 自行实现，纯 JVM 可测，不执行任何脚本、不依赖网络。
  */
 public final class SpeechText {
@@ -314,12 +314,17 @@ public final class SpeechText {
         public enum Kind { OFF, MINUTES, CHAPTER_END }
         private Kind kind = Kind.OFF;
         private long deadlineRealtime;
+        private int configuredMinutes;
 
         public void setMinutes(long nowRealtime, int minutes) {
             if (minutes <= 0) { off(); return; }
             this.kind = Kind.MINUTES;
+            this.configuredMinutes = minutes;
             this.deadlineRealtime = nowRealtime + minutes * 60_000L;
         }
+
+        /** 菜单切档依据用户设定的时长而非剩余秒数；关闭或章末模式没有分钟档。 */
+        public int configuredMinutes() { return kind == Kind.MINUTES ? configuredMinutes : 0; }
 
         public void setChapterEnd() { this.kind = Kind.CHAPTER_END; this.deadlineRealtime = 0; }
         public void off() { this.kind = Kind.OFF; this.deadlineRealtime = 0; }
