@@ -8,6 +8,7 @@ public final class AiAssistTest {
         privacyGate();
         keyBinding();
         inputClipping();
+        previewScope();
         sanitizeOutput();
         parseResponse();
         requestBodyEscaping();
@@ -61,6 +62,18 @@ public final class AiAssistTest {
         passed++;
     }
 
+    /** 防止预览与请求各自裁剪，以及 UTF-16 边界把补充平面字符切成半个。 */
+    private static void previewScope() {
+        String body = "文".repeat(1499);
+        eq(body, AiAssist.clipExcerpt("  " + body + "🌱尾", AiAssist.TRANSLATION_UNITS));
+        eq(body + " ", AiAssist.clipExcerpt(body + " 尾", AiAssist.TRANSLATION_UNITS));
+        eq("章节：标题\n\n" + body.repeat(2) + "🌱", AiAssist.mindMapInput(" 标题 ", body.repeat(2) + "🌱尾"));
+        eq("", AiAssist.mindMapInput("标题", "   "));
+        eq("🌱".repeat(2000), AiAssist.clipInput("🌱".repeat(2001)));
+        eq("  原文 \n", AiAssist.clipCleaningInput("  原文 \n"));
+        passed++;
+    }
+
     private static void parseResponse() {
         String json = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"这是摘要\\n第二行\"}}]}";
         eq("这是摘要\n第二行", AiAssist.parseContent(json));
@@ -92,7 +105,7 @@ public final class AiAssistTest {
         eq("规则式首句", AiAssist.fallback("规则式首句"));
         yes(AiAssist.PRIVACY_NOTICE.contains("第三方服务"), "告知含第三方");
         yes(AiAssist.PRIVACY_NOTICE.contains("API key"), "告知含 key");
-        yes(AiAssist.PRIVACY_NOTICE.contains("关闭后应用完全离线"), "告知明确默认关");
+        yes(AiAssist.PRIVACY_NOTICE.contains("每次确认") && AiAssist.PRIVACY_NOTICE.contains("文件全文"), "说明逐次确认与全文范围");
         eq(15000, AiAssist.TIMEOUT_MS);
         passed++;
     }

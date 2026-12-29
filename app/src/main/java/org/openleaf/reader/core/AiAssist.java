@@ -9,8 +9,8 @@ import java.util.Locale;
 /**
  * 阶段 3-A AI 云端旁路（T1=A'）的纯 JVM 逻辑：输入裁剪、请求/响应封装、结果清洗与降级判定。
  *
- * <p>网络 IO 由 Android 层用 HttpURLConnection 完成；本类不碰网络、不碰 Android API，可单测。
- * 隐私口径：只传"单章"文本（规则式已提取的首句/开头），不传整本；输出可被用户关闭。
+ * <p>网络 IO 由 Android 层完成；本类不碰网络、不碰 Android API，可单测。
+ * 隐私口径：阅读工具按操作裁剪，清洁单独限制文件全文；预览和发送共用同一份文本。
  * 安全口径：服务端返回的文本必须经 {@link #sanitize(String)} 去除控制字符与超长截断。</p>
  */
 public final class AiAssist {
@@ -28,6 +28,9 @@ public final class AiAssist {
 
     /** 单次请求最多发送的字符数（按码点），远小于整本书。 */
     public static final int MAX_INPUT_CHARS = 2000;
+    /** 翻译与导图沿用原有 UTF-16 单元预算，截断位置遇到代理对时向前退一位。 */
+    public static final int TRANSLATION_UNITS = 1500;
+    public static final int MIND_MAP_UNITS = 3000;
     /** 单次返回最多接受的字符数。 */
     public static final int MAX_OUTPUT_CHARS = 2000;
     /** Text cleaning is opt-in and bounded separately from short summaries. */
@@ -50,6 +53,22 @@ public final class AiAssist {
         int count = s.codePointCount(0, s.length());
         if (count <= MAX_INPUT_CHARS) return s;
         return s.substring(0, s.offsetByCodePoints(0, MAX_INPUT_CHARS));
+    }
+
+    /** 统一选段与导图正文的预览、发送范围，避免二次裁剪改变尾部空格。 */
+    public static String clipExcerpt(String source, int units) {
+        String text = source == null ? "" : source.trim();
+        int end = Math.max(0, Math.min(units, text.length()));
+        if (end > 0 && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+        return text.substring(0, end);
+    }
+
+    /** 章节标题也会传给模型，单独列出，不能只预览正文。 */
+    public static String mindMapInput(String title, String text) {
+        String body = clipExcerpt(text, MIND_MAP_UNITS);
+        if (body.isEmpty()) return "";
+        String chapter = title == null || title.trim().isEmpty() ? "当前章节" : title.trim();
+        return "章节：" + chapter + "\n\n" + body;
     }
 
     /** 组装完整 prompt；输入为空返回 null（不发送空请求）。 */
@@ -156,8 +175,8 @@ public final class AiAssist {
 
     /** 隐私告知文案（UI 必须原样展示，不能含糊）。 */
     public static final String PRIVACY_NOTICE =
-            "此功能会把你选中的单章文本发送到你配置的第三方服务，需要联网并提供 API key。"
-                    + "关闭后应用完全离线工作，AI 不参与任何流程。应用不会代付费用、不收集你的阅读内容。";
+            "启用后，翻译可发送选段，摘要可发送本章开头，导图还会发送章节标题，文本清洁可发送所选文件全文。"
+                    + "每次确认后才会发送到你配置的第三方服务，需要联网并提供 API key。关闭后仍可用本地提纲和规则清洁。";
 
     /** 生成请求体（OpenAI chat/completions 兼容格式），用字符串拼接不引入 JSON 库。 */
     public static String requestBody(String prompt) {
