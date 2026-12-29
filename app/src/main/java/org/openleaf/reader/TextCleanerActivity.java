@@ -52,6 +52,9 @@ public final class TextCleanerActivity extends Activity {
     private TextCleaningPolicy.Result result;
     private AiClient.Request activeAiRequest;
     private boolean busy;
+    // 仅缓存通过清洁字数限制的本次解码结果，避免确认后再次读取不同版本的文件。
+    private String modelSource;
+    private android.widget.Button modelPreview;
 
     private static final int METHOD_RULE = 0;
     private static final int METHOD_REGEX = 1;
@@ -139,6 +142,8 @@ public final class TextCleanerActivity extends Activity {
     private void renderMethodOptions(int selected) {
         if (methodOptions == null) return;
         methodOptions.removeAllViews();
+        modelPreview = null;
+        localEndpoint = localKey = null;
         if (selected == METHOD_REGEX) {
             TextView hint = Ui.text(this,
                     "正则按行执行。替换文本支持 $1 分组；留空表示只删除命中内容。最多使用一条用户规则。",
@@ -157,7 +162,7 @@ public final class TextCleanerActivity extends Activity {
             methodOptions.addView(regexReplacement);
         } else if (selected == METHOD_API) {
             TextView hint = Ui.text(this,
-                    "使用“扩展 → AI 与离线模型”中配置的 OpenAI 兼容 API。你选中的文本会发送到该服务；单次最多清洁 12000 字，结果必须先预览再覆盖。",
+                    "使用“扩展 → AI 与离线模型”中配置的 OpenAI 兼容 API。确认后会把所选文件全文发送到该服务；单次最多清洁 12000 字，结果必须先预览再覆盖。",
                     12, Ui.MUTED);
             Ui.pad(hint, 8);
             methodOptions.addView(hint);
@@ -184,6 +189,11 @@ public final class TextCleanerActivity extends Activity {
                     12, Ui.MUTED);
             Ui.pad(hint, 8);
             methodOptions.addView(hint);
+        }
+        if (selected == METHOD_API || selected == METHOD_LOCAL) {
+            modelPreview = Ui.button(this, "预览待发送全文", this::confirmModel);
+            modelPreview.setEnabled(false);
+            methodOptions.addView(modelPreview);
         }
     }
 
@@ -243,6 +253,7 @@ public final class TextCleanerActivity extends Activity {
         source = uri;
         sourceName = displayName(uri);
         sourceBytes = null;
+        modelSource = null;
         detection = null;
         result = null;
         setBusy(true);
@@ -283,7 +294,7 @@ public final class TextCleanerActivity extends Activity {
     }
 
     private void refreshPreview() {
-        if (result == null || sourceBytes == null || detection == null || busy) return;
+        if (sourceBytes == null || detection == null || busy) return;
         final byte[] original = sourceBytes;
         final TextEncoding.Detection selected = detection;
         final CleaningOptions options = captureOptions();
@@ -338,26 +349,62 @@ public final class TextCleanerActivity extends Activity {
         if (options.method != METHOD_API && options.method != METHOD_LOCAL) {
             return TextCleaningPolicy.clean(decoded, options.removeAds, options.removeInvalid);
         }
-        if (decoded.codePointCount(0, decoded.length()) > AiAssist.MAX_CLEAN_INPUT_CHARS) {
-            throw new IOException("模型清洁单次最多支持 " + AiAssist.MAX_CLEAN_INPUT_CHARS + " 个字符，请先分段");
+        // 选文件、切方式和勾选选项只准备正文，网络任务只由确认按钮触发。
+        return null;
+    }
+
+    private void confirmModel() {
+        if (busy || modelSource == null) return;
+        CleaningOptions options = captureOptions();
+        boolean local = options.method == METHOD_LOCAL;
+        if (!local && options.method != METHOD_API) return;
+        AiClient.Settings settings = local ? AiClient.localSettings(options.localEndpoint, options.localKey)
+                : AiClient.snapshot(this);
+        if (!settings.ready()) {
+            status.setText(local ? "请检查本地模型地址" : "请先在扩展中启用并配置 AI API");
+            return;
         }
-        String modelText;
-        if (options.method == METHOD_API) {
-            AiClient.Settings settings = AiClient.snapshot(this);
-            if (!settings.ready()) throw new IOException("未配置 AI API，请先到“扩展 → AI 与离线模型”配置");
+        String decoded = modelSource;
+        byte[] original = sourceBytes;
+        AiSendConfirmation.show(this, settings, "清洁文件全文", decoded, () -> {
+            CleaningOptions now = captureOptions();
+            if (busy || sourceBytes != original || modelSource != decoded || now.method != options.method
+                    || !now.localEndpoint.equals(options.localEndpoint) || !now.localKey.equals(options.localKey)) return;
+            if (local) getSharedPreferences("text_cleaner", 0).edit()
+                    .putString("local_endpoint", options.localEndpoint).putString("local_key", options.localKey).apply();
             AiClient.Request request = new AiClient.Request(settings);
             activeAiRequest = request;
-            try {
-                modelText = AiClient.cleanText(request, decoded);
-            } finally {
-                activeAiRequest = null;
-            }
-        } else {
-            getSharedPreferences("text_cleaner", 0).edit()
-                    .putString("local_endpoint", options.localEndpoint)
-                    .putString("local_key", options.localKey).apply();
-            modelText = AiClient.cleanTextAtLocalEndpoint(options.localEndpoint, options.localKey, decoded);
-        }
+            result = null;
+            setBusy(true);
+            status.setText("正在请求模型清洁…");
+            worker.execute(() -> {
+                try {
+                    TextCleaningPolicy.Result cleaned = cleanModel(request, decoded, options);
+                    runOnUiThread(() -> {
+                        if (!finishModel(request)) return;
+                        showPreview(cleaned, decoded, original, detection);
+                    });
+                } catch (Exception failure) {
+                    runOnUiThread(() -> {
+                        if (finishModel(request)) status.setText("无法预览：" + message(failure));
+                    });
+                }
+            });
+        });
+    }
+
+    private boolean finishModel(AiClient.Request request) {
+        if (activeAiRequest != request || isFinishing() || isDestroyed()) return false;
+        activeAiRequest = null;
+        setBusy(false);
+        if (!request.isCancelled()) return true;
+        status.setText("已取消清洁请求。");
+        return false;
+    }
+
+    private TextCleaningPolicy.Result cleanModel(AiClient.Request request, String decoded, CleaningOptions options)
+            throws IOException {
+        String modelText = AiClient.cleanText(request, decoded);
         if (modelText == null || modelText.trim().isEmpty()) {
             throw new IOException(options.method == METHOD_API ? "AI API 未返回可用文本" : "本地模型未返回可用文本");
         }
@@ -370,6 +417,17 @@ public final class TextCleanerActivity extends Activity {
     private void showPreview(TextCleaningPolicy.Result updated, String decoded,
                              byte[] original, TextEncoding.Detection selected) {
         result = updated;
+        if (updated == null) {
+            boolean tooLong = decoded.codePointCount(0, decoded.length()) > AiAssist.MAX_CLEAN_INPUT_CHARS;
+            modelSource = tooLong || decoded.trim().isEmpty() ? null : decoded;
+            save.setEnabled(false);
+            save.setText("覆盖原文件");
+            status.setText(sourceName + " · 尚未发送");
+            preview.setText(tooLong ? "模型清洁最多支持 " + AiAssist.MAX_CLEAN_INPUT_CHARS + " 个字符，请先分段。"
+                    : modelSource == null ? "文件没有可清洁的正文。" : "请预览待发送全文，确认后才会请求模型。");
+            modelPreview.setEnabled(modelSource != null);
+            return;
+        }
         try {
             boolean changed = !updated.text.equals(decoded);
             status.setText(sourceName + " · " + detection.charset.name()
@@ -433,6 +491,8 @@ public final class TextCleanerActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     setBusy(false);
                     sourceBytes = withBom(original, body, selected);
+                    modelSource = null;
+                    if (modelPreview != null) modelPreview.setEnabled(false);
                     save.setEnabled(false);
                     status.setText("原文件已覆盖，已删除广告行 " + result.removedAdLines + " 行。");
                 });
@@ -504,13 +564,21 @@ public final class TextCleanerActivity extends Activity {
         if (method != null) method.setEnabled(!value);
         if (removeAds != null) removeAds.setEnabled(!value);
         if (removeInvalid != null) removeInvalid.setEnabled(!value);
-        if (methodOptions != null) methodOptions.setEnabled(!value);
+        if (methodOptions != null) {
+            for (int i = 0; i < methodOptions.getChildCount(); i++) methodOptions.getChildAt(i).setEnabled(!value);
+        }
+        if (modelPreview != null) modelPreview.setEnabled(!value && modelSource != null);
         if (save != null && value) save.setEnabled(false);
     }
 
     private String message(Exception failure) {
         String text = failure.getMessage();
         return text == null || text.trim().isEmpty() ? failure.getClass().getSimpleName() : text;
+    }
+
+    @Override protected void onPause() {
+        if (activeAiRequest != null) activeAiRequest.cancel();
+        super.onPause();
     }
 
     @Override protected void onDestroy() {

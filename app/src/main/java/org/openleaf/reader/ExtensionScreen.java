@@ -159,6 +159,7 @@ final class ExtensionScreen {
         AiClient.Settings dialogSettings = AiClient.snapshot(a);
         enableBox.setChecked(dialogSettings.enabled());
         box.addView(enableBox);
+        box.addView(Ui.text(a, org.openleaf.reader.core.AiAssist.PRIVACY_NOTICE, 13, Ui.MUTED));
         Ui.gap(box, 10);
 
         box.addView(Ui.micro(a, "接口地址（OpenAI 兼容 Chat Completions）"));

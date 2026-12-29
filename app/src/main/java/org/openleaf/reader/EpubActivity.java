@@ -1850,7 +1850,7 @@ public final class EpubActivity extends Activity {
 
     private void previewTranslation(String source) {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("AI 对照翻译")
-                .setMessage("以下选段取自当前页所显示的段落。选择译入语言后，才会把这段文字发送到已配置的 AI 接口。\n\n" + source)
+                .setMessage("以下选段取自当前页所显示的段落。选择译入语言后，可预览并确认发送。\n\n" + source)
                 .setNegativeButton("取消", null)
                 .setNeutralButton("译为英文", (d, w) -> translateExcerpt(source, "English"))
                 .setPositiveButton("译为简体中文", (d, w) -> translateExcerpt(source, "简体中文"))
@@ -1866,25 +1866,32 @@ public final class EpubActivity extends Activity {
             ExtensionScreen.showAiApiDialog(this);
             return;
         }
-        AiClient.Request request = new AiClient.Request(settings);
-        translationRequest = request;
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("AI 对照翻译")
-                .setMessage("正在翻译…").setNegativeButton("关闭", null).create();
-        translationDialog = dialog;
-        dialog.setOnDismissListener(d -> {
-            request.cancel();
-            if (translationRequest == request) translationRequest = null;
-            if (translationDialog == dialog) translationDialog = null;
-        });
-        dialog.show();
-        new Thread(() -> {
-            String result = AiClient.translate(request, source, language);
-            runOnUiThread(() -> {
-                if (translationRequest != request || !dialog.isShowing() || isFinishing() || isDestroyed()) return;
-                dialog.setMessage(result == null || result.isBlank()
-                        ? "翻译请求失败，请检查网络或 AI 接口设置。" : source + "\n\n译文\n" + result);
+        final Page expected = currentPage;
+        final int page = pageIndex;
+        String excerpt = org.openleaf.reader.core.AiAssist.clipExcerpt(source,
+                org.openleaf.reader.core.AiAssist.TRANSLATION_UNITS);
+        AiSendConfirmation.show(this, settings, "本页选段翻译为" + language, excerpt, () -> {
+            if (currentPage != expected || pageIndex != page) return;
+            AiClient.Request request = new AiClient.Request(settings);
+            translationRequest = request;
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("AI 对照翻译")
+                    .setMessage("正在翻译…").setNegativeButton("关闭", null).create();
+            translationDialog = dialog;
+            dialog.setOnDismissListener(d -> {
+                request.cancel();
+                if (translationRequest == request) translationRequest = null;
+                if (translationDialog == dialog) translationDialog = null;
             });
-        }, "epub-translate").start();
+            dialog.show();
+            new Thread(() -> {
+                String result = AiClient.translate(request, source, language);
+                runOnUiThread(() -> {
+                    if (translationRequest != request || !dialog.isShowing() || isFinishing() || isDestroyed()) return;
+                    dialog.setMessage(result == null || result.isBlank()
+                            ? "翻译请求失败，请检查网络或 AI 接口设置。" : source + "\n\n译文\n" + result);
+                });
+            }, "epub-translate").start();
+        });
     }
 
     private void chapterOutline() {

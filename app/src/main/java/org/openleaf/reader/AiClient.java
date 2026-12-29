@@ -14,7 +14,7 @@ import okhttp3.Call;
  * 阶段 3-A（T1=A'）：AI 云端旁路的 Android 层 HTTP 客户端。
  *
  * <p>隐私：API key 只存独立 prefs 文件 {@code ai_settings}（**不在 LibraryBackup 的 reader_prefs 白名单内**，
- * 不进备份、不写日志）；请求只在用户显式开启且有 key 时发出；单章裁剪文本，不传整本。
+ * 不进备份、不写日志）；请求只在用户显式开启且有 key 时发出；阅读选段或清洁文件全文须逐次确认。
  * 单次网络调用有总时限；取消会关闭活动连接。</p>
  */
 final class AiClient {
@@ -35,8 +35,10 @@ final class AiClient {
         private final boolean enabled;
         private final String key, endpoint;
         private final long revision;
+        private final boolean local;
 
-        private Settings(boolean enabled, String key, String endpoint, long revision) {
+        private Settings(boolean enabled, String key, String endpoint, long revision, boolean local) {
+            this.local = local;
             this.enabled = enabled;
             this.key = key;
             this.endpoint = endpoint;
@@ -45,7 +47,20 @@ final class AiClient {
 
         boolean enabled() { return enabled; }
         String endpoint() { return endpoint; }
-        boolean ready() { return enabled && !key.isEmpty() && !checkedEndpoint(endpoint).isEmpty(); }
+        boolean ready() {
+            return local ? !checkedLocalEndpoint(endpoint).isEmpty()
+                    : enabled && !key.isEmpty() && !checkedEndpoint(endpoint).isEmpty();
+        }
+
+        /** 只展示接收服务的来源，避免把可能含凭据的路径或查询串显示到预览。 */
+        String destination() {
+            java.net.URI uri = java.net.URI.create(endpoint);
+            return (local ? "本地模型 · " : "AI 服务 · ") + uri.getScheme() + "://" + uri.getRawAuthority();
+        }
+
+        boolean current() {
+            synchronized (AiClient.class) { return revision == AiClient.revision; }
+        }
     }
 
     private static final AiHttpTransport TRANSPORT = new AiHttpTransport(AiAssist.TIMEOUT_MS);
@@ -83,7 +98,7 @@ final class AiClient {
         java.util.Map<String, ?> values = prefs(c).getAll();
         Object key = values.get(KEY_API_KEY), endpoint = values.get(KEY_ENDPOINT);
         return new Settings(Boolean.TRUE.equals(values.get(KEY_ENABLED)), key instanceof String ? (String) key : "",
-                endpoint instanceof String ? (String) endpoint : DEFAULT_ENDPOINT, revision);
+                endpoint instanceof String ? (String) endpoint : DEFAULT_ENDPOINT, revision, false);
     }
 
     static boolean ready(Context c) { return snapshot(c).ready(); }
@@ -129,9 +144,8 @@ final class AiClient {
     static String translate(Request request, String snippet, String targetLang) {
         Settings settings = request.settings;
         if (!AiAssist.shouldRequest(settings.enabled, settings.key, snippet)) return null;
-        String clipped = snippet.trim();
+        String clipped = AiAssist.clipExcerpt(snippet, AiAssist.TRANSLATION_UNITS);
         if (clipped.isEmpty()) return null;
-        if (clipped.length() > 1500) clipped = clipped.substring(0, 1500);
         String lang = (targetLang == null || targetLang.trim().isEmpty()) ? "简体中文" : targetLang.trim();
         String prompt = "请将以下阅读选段准确、自然地翻译为" + lang + "，只输出译文，不要附加解释：\n\n" + clipped;
         return execute(request, prompt);
@@ -143,11 +157,9 @@ final class AiClient {
     static String mindMap(Request request, String chapterTitle, String chapterText) {
         Settings settings = request.settings;
         if (!AiAssist.shouldRequest(settings.enabled, settings.key, chapterText)) return null;
-        String clipped = chapterText.trim();
-        if (clipped.isEmpty()) return null;
-        if (clipped.length() > 3000) clipped = clipped.substring(0, 3000);
-        String title = (chapterTitle == null || chapterTitle.trim().isEmpty()) ? "当前章节" : chapterTitle.trim();
-        String prompt = "请将以下章节内容提炼为清晰的 Markdown 思维导图（仅使用 # 章节标题、## 分支主题、- 要点，不超过 12 条，不要附加多余解释）：\n\n章节：" + title + "\n\n" + clipped;
+        String input = AiAssist.mindMapInput(chapterTitle, chapterText);
+        if (input.isEmpty()) return null;
+        String prompt = "请将以下章节内容提炼为清晰的 Markdown 思维导图（仅使用 # 章节标题、## 分支主题、- 要点，不超过 12 条，不要附加多余解释）：\n\n" + input;
         return execute(request, prompt);
     }
 
@@ -162,24 +174,9 @@ final class AiClient {
         return execute(request, prompt, AiAssist.MAX_CLEAN_OUTPUT_CHARS);
     }
 
-    /**
-     * OpenAI-compatible local model endpoint. Only loopback / emulator-host addresses are
-     * accepted here; remote endpoints must use the separate HTTPS API configuration.
-     */
-    static String cleanTextAtLocalEndpoint(String endpoint, String key, String source) {
-        String url = checkedLocalEndpoint(endpoint);
-        String prompt = AiAssist.buildCleaningPrompt(source);
-        if (url.isEmpty() || prompt == null) return null;
-        Call call = null;
-        try {
-            call = TRANSPORT.newCall(url, key, AiAssist.requestBody(prompt, 4096));
-            String json = TRANSPORT.execute(call);
-            return json == null ? null : AiAssist.parseContent(json, AiAssist.MAX_CLEAN_OUTPUT_CHARS);
-        } catch (java.io.IOException | IllegalArgumentException ignored) {
-            return null;
-        } finally {
-            if (call != null) call.cancel();
-        }
+    /** 本机服务也冻结地址和可选密钥，沿用相同的取消与超时规则，不读取云端密钥。 */
+    static synchronized Settings localSettings(String endpoint, String key) {
+        return new Settings(true, key, checkedLocalEndpoint(endpoint), revision, true);
     }
 
     private static String execute(Request request, String prompt) {
@@ -189,7 +186,9 @@ final class AiClient {
     private static String execute(Request request, String prompt, int maxOutputChars) {
         Call call = null;
         try {
-            String url = CatalogClient.checkedUrl(request.settings.endpoint);
+            String url = request.settings.local ? checkedLocalEndpoint(request.settings.endpoint)
+                    : CatalogClient.checkedUrl(request.settings.endpoint);
+            if (url.isEmpty()) return null;
             synchronized (AiClient.class) {
                 if (request.isCancelled() || request.call != null) return null;
                 int maxTokens = maxOutputChars > AiAssist.MAX_OUTPUT_CHARS ? 4096 : 300;
@@ -215,7 +214,7 @@ final class AiClient {
             String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
             boolean localHost = "localhost".equals(host) || "127.0.0.1".equals(host)
-                    || "::1".equals(host) || "10.0.2.2".equals(host);
+                    || "[::1]".equals(host) || "::1".equals(host) || "10.0.2.2".equals(host);
             if ((! "http".equals(scheme) && ! "https".equals(scheme))
                     || !localHost || uri.getUserInfo() != null || uri.getFragment() != null) {
                 return "";

@@ -71,7 +71,7 @@ public final class AiReaderCancellationInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         result.putInt("passed", passed);
         result.putInt("failed", failure == null ? 0 : 1);
-        result.putString("stream", failure == null ? "\nPASS: four ReaderActivity AI UI cancellation cases\n"
+        result.putString("stream", failure == null ? "\nPASS: six confirmed payloads and four AI UI cancellation cases\n"
                 : "\nFAIL: " + android.util.Log.getStackTraceString(failure) + "\n");
         finish(failure == null ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
@@ -97,20 +97,165 @@ public final class AiReaderCancellationInstrumentation extends Instrumentation {
             return text != null && text.getText().toString().contains(marker);
         }));
         aiWorker = (ExecutorService) field("aiWorker");
+        // 使用合成收件端核对最终 HTTP 正文；之后再锁住队列检查任务取消时序。
+        verifyDelivery(target, uri);
         CountDownLatch occupying = new CountDownLatch(1);
         aiWorker.execute(() -> {
             occupying.countDown();
             try { gate.await(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
         });
         require(occupying.await(5, TimeUnit.SECONDS), "AI executor occupied before enabling fixture credentials");
-        require(AiClient.save(target, true, "local-fixture-key-" + UUID.randomUUID(), "https://reader-cancel.invalid/v1/chat/completions"), "fixture configuration");
+        require(AiClient.save(target, true, UUID.randomUUID().toString(), "https://reader-cancel.invalid/v1/chat/completions"), "fixture configuration");
         require(AiClient.ready(target), "valid fixture configuration");
+    }
+
+    private final java.util.concurrent.BlockingQueue<String> deliveries = new java.util.concurrent.LinkedBlockingQueue<>();
+
+    /** 仅在隔离测试进程替换 HTTP 客户端，拦截真实序列化请求；不给外部服务发送任何测试数据。 */
+    private void verifyDelivery(Context target, Uri uri) throws Exception {
+        Field transportField = AiClient.class.getDeclaredField("TRANSPORT");
+        transportField.setAccessible(true);
+        Object transport = transportField.get(null);
+        Field clientField = AiHttpTransport.class.getDeclaredField("client");
+        clientField.setAccessible(true);
+        okhttp3.OkHttpClient previous = (okhttp3.OkHttpClient) clientField.get(transport);
+        clientField.set(transport, previous.newBuilder().addInterceptor(chain -> {
+            okio.Buffer body = new okio.Buffer();
+            chain.request().body().writeTo(body);
+            deliveries.add(chain.request().url().host() + "\n" + body.readUtf8());
+            return new okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200).message("OK").body(okhttp3.ResponseBody.create(
+                            okhttp3.MediaType.get("application/json"), "{\"content\":\"测试返回\"}")).build();
+        }).build());
+        try {
+            AiClient.save(target, false, "", "https://preview.invalid/v1");
+            main(() -> { invoke("translateSelection", new Class<?>[]{String.class}, "关闭服务"); return null; });
+            click("译为中文");
+            idle();
+            click("关闭");
+            require(AiClient.save(target, true, UUID.randomUUID().toString(), "https://preview.invalid/v1"), "fixture ready");
+            main(() -> { invoke("translateSelection", new Class<?>[]{String.class}, "文".repeat(1499) + "🌱尾"); return null; });
+            click("译为中文");
+            verifyConfirmed("preview.invalid");
+            click("关闭");
+            main(() -> { invoke("showChapterMindMap", new Class<?>[0]); return null; });
+            click("AI 深度提炼导图");
+            verifyConfirmed("preview.invalid");
+            click("关闭");
+            main(() -> { invoke("summarizeCurrentChapter", new Class<?>[0]); return null; });
+            verifyConfirmed("preview.invalid");
+            click("关闭");
+            cleaner(target, uri);
+            epub(target);
+            require(deliveries.isEmpty(), "unexpected duplicate delivery");
+        } finally { clientField.set(transport, previous); }
+    }
+
+    /** 对照界面实际展示的整段文本和 HTTP 收件端，包含裁剪边界、换行及标题。 */
+    private void verifyConfirmed(String host) throws Exception {
+        await("confirmation visible", () -> main(() -> findText("确认发送", true) != null));
+        String preview = main(() -> {
+            View button = findText("确认发送", true);
+            TextView message = button.getRootView().findViewById(android.R.id.message);
+            return message.getText().toString();
+        });
+        int split = preview.indexOf("\n\n");
+        require(split > 0 && preview.substring(0, split).contains(host), "destination visible");
+        require(deliveries.isEmpty(), "delivered before permission");
+        click("确认发送");
+        String received = deliveries.poll(6, TimeUnit.SECONDS);
+        require(received != null && received.startsWith(host + "\n"), "confirmed host");
+        String prompt = new org.json.JSONObject(received.substring(host.length() + 1))
+                .getJSONArray("messages").getJSONObject(0).getString("content");
+        require(prompt.endsWith(preview.substring(split + 2)), "actual body must end in exact preview");
+        passed++;
+    }
+
+    private static Object value(Activity page, String name) throws Exception {
+        Field field = page.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(page);
+    }
+
+    /** 选文件、切换方式和勾选清洁选项不得自动发网；本地和远端各自使用已确认的地址。 */
+    private void cleaner(Context target, Uri uri) throws Exception {
+        SharedPreferences prefs = target.getSharedPreferences("text_cleaner", 0);
+        String endpoint = prefs.getString("local_endpoint", null), key = prefs.getString("local_key", null);
+        prefs.edit().putString("local_endpoint", "https://127.0.0.1:8443/v1").remove("local_key").commit();
+        TextCleanerActivity page = (TextCleanerActivity) ReaderDeviceTestSupport.start(this,
+                new Intent(target, TextCleanerActivity.class));
+        try {
+            main(() -> { ((android.widget.Spinner) value(page, "method")).setSelection(2); return null; });
+            await("model mode", () -> main(() -> value(page, "modelPreview") != null));
+            main(() -> { page.onActivityResult(71, Activity.RESULT_OK, new Intent().setData(uri)); return null; });
+            await("model file", () -> main(() -> value(page, "modelSource") != null));
+            main(() -> { ((View) value(page, "removeAds")).performClick(); return null; });
+            click("预览待发送全文");
+            click("取消");
+            click("预览待发送全文");
+            verifyConfirmed("preview.invalid");
+            await("cloud settled", () -> main(() -> value(page, "activeAiRequest") == null));
+            main(() -> { ((android.widget.Spinner) value(page, "method")).setSelection(3); return null; });
+            await("local mode", () -> main(() -> value(page, "localEndpoint") != null));
+            click("预览待发送全文");
+            verifyConfirmed("127.0.0.1");
+            await("local settled", () -> main(() -> value(page, "activeAiRequest") == null));
+        } finally {
+            main(() -> { page.finish(); return null; });
+            prefs.edit().putString("local_endpoint", endpoint).putString("local_key", key).commit();
+        }
+        await("return from cleaner", () -> main(reader::hasWindowFocus));
+    }
+
+    private void epub(Context target) throws Exception {
+        Method fixtureBytes = EpubReaderInstrumentation.class.getDeclaredMethod("epubBytes");
+        fixtureBytes.setAccessible(true);
+        File file = File.createTempFile("ai-fixture-", ".epub", target.getCacheDir());
+        File pack = File.createTempFile("ai-fixture-", ".olbook", target.getCacheDir());
+        Files.write(file.toPath(), (byte[]) fixtureBytes.invoke(null));
+        try (var out = new java.io.FileOutputStream(pack)) {
+            TaggedBookPackage.write(out, file, "AI EPUB", "epub", java.util.Collections.emptyList());
+        }
+        var imported = store.importTagged(Uri.fromFile(pack), null);
+        EpubActivity page = (EpubActivity) ReaderDeviceTestSupport.start(this,
+                new Intent(target, EpubActivity.class).putExtra("bookId", imported.book.id).putExtra("title", "AI EPUB"));
+        try {
+            await("EPUB ready", () -> main(() -> Boolean.TRUE.equals(value(page, "pageReady"))));
+            Method show = EpubActivity.class.getDeclaredMethod("previewTranslation", String.class);
+            show.setAccessible(true);
+            main(() -> { show.invoke(page, "EPUB 选段"); return null; });
+            click("译为简体中文");
+            verifyConfirmed("preview.invalid");
+            click("关闭");
+        } finally {
+            main(() -> { page.finish(); return null; });
+            await("EPUB closed", () -> main(page::isDestroyed));
+            if (!imported.duplicate) store.remove(imported.book);
+            Files.deleteIfExists(file.toPath());
+            Files.deleteIfExists(pack.toPath());
+        }
+        await("return from EPUB", () -> main(reader::hasWindowFocus));
     }
 
     private void translation() throws Exception {
         main(() -> { invoke("translateSelection", new Class<?>[]{String.class}, "翻译选段，本地取消用例。"); return null; });
+        // 打开、选语言、拒绝以及更换服务均不得创建任务。用阻塞队列观察确认的准确时机。
+        idle();
+        click("译为中文");
+        idle();
+        click("取消");
+        idle();
+        click("译为英文");
+        require(AiClient.save(getTargetContext(), true, UUID.randomUUID().toString(),
+                "https://second.invalid/v1"), "change fixture destination");
+        click("确认发送");
+        idle();
+        click("译为中文");
+        click("确认发送");
         Pending first = pending();
         click("译为英文");
+        idle();
+        click("确认发送");
         Pending latest = pending();
         require(first.request != latest.request && first.request.isCancelled() && first.future.isCancelled(), "language switch cancels prior request and task");
         main(() -> {
@@ -128,6 +273,8 @@ public final class AiReaderCancellationInstrumentation extends Instrumentation {
     private void mindMap() throws Exception {
         main(() -> { invoke("showChapterMindMap", new Class<?>[0]); return null; });
         click("AI 深度提炼导图");
+        idle();
+        click("确认发送");
         Pending request = pending();
         click("关闭");
         awaitCancelled(request, "mind map close");
@@ -136,6 +283,8 @@ public final class AiReaderCancellationInstrumentation extends Instrumentation {
 
     private void summary() throws Exception {
         main(() -> { invoke("summarizeCurrentChapter", new Class<?>[0]); return null; });
+        idle();
+        click("确认发送");
         Pending request = pending();
         click("取消请求");
         awaitCancelled(request, "summary cancel button");
@@ -150,10 +299,17 @@ public final class AiReaderCancellationInstrumentation extends Instrumentation {
 
     private void background() throws Exception {
         main(() -> { invoke("summarizeCurrentChapter", new Class<?>[0]); return null; });
+        idle();
+        click("确认发送");
         Pending request = pending();
         require(getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME), "background activity via Home");
         awaitCancelled(request, "background pause");
         passed++;
+    }
+
+    private void idle() throws Exception {
+        require(main(() -> field("activeAiRequest") == null && field("aiFuture") == null),
+                "no request or queued work before confirmation");
     }
 
     private Pending pending() throws Exception {

@@ -3547,7 +3547,7 @@ public final class ReaderActivity extends Activity {
         return true;
     }
 
-    /** 0.67.0 选段对照翻译：已配 AI API 时实时翻译并支持中/英切换与复制，未配置时一键引导配置。 */
+    /** 0.67.0 选段对照翻译：逐次确认发送选段后翻译并支持中/英切换与复制，未配置时一键引导配置。 */
     private void translateSelection(String selected) {
         final String source = selected == null ? "" : selected.trim();
         if (source.isEmpty()) return;
@@ -3603,27 +3603,33 @@ public final class ReaderActivity extends Activity {
                 resultView.setText("未配置 AI API（离线阅读与本地提纲不受影响）。\n点击下方「配置 AI API」或在「扩展 → AI 与离线模型」填入 OpenAI 兼容接口即可使用对照翻译。");
                 return;
             }
-            AiClient.Request request = beginAiRequest(settings, () -> resultView.setText("已取消翻译。"));
-            dialogRequest[0] = request;
-            lastResult[0] = "";
-            resultView.setText("正在翻译为" + targetLang[0] + "…");
             final String lang = targetLang[0];
-            aiFuture = aiWorker.submit(() -> {
-                String translated = AiClient.translate(request, source, lang);
-                runOnUiThread(() -> {
-                    if (!finishAiRequest(request)) return;
-                    if (translated == null || translated.trim().isEmpty()) {
-                        resultView.setText("翻译请求失败（请检查网络、接口地址或 API Key）。");
-                    } else {
-                        lastResult[0] = translated.trim();
-                        resultView.setText(lastResult[0]);
-                    }
+            String excerpt = org.openleaf.reader.core.AiAssist.clipExcerpt(source,
+                    org.openleaf.reader.core.AiAssist.TRANSLATION_UNITS);
+            AiSendConfirmation.show(this, settings, "选段翻译为" + lang, excerpt, () -> {
+                if (chapter != sourceChapter || book != sourceBook || !resultView.isAttachedToWindow()) return;
+                AiClient.Request request = beginAiRequest(settings, () -> resultView.setText("已取消翻译。"));
+                dialogRequest[0] = request;
+                lastResult[0] = "";
+                resultView.setText("正在翻译为" + targetLang[0] + "…");
+                aiFuture = aiWorker.submit(() -> {
+                    String translated = AiClient.translate(request, source, lang);
+                    runOnUiThread(() -> {
+                        if (!finishAiRequest(request)) return;
+                        if (translated == null || translated.trim().isEmpty()) {
+                            resultView.setText("翻译请求失败（请检查网络、接口地址或 API Key）。");
+                        } else {
+                            lastResult[0] = translated.trim();
+                            resultView.setText(lastResult[0]);
+                        }
+                    });
                 });
             });
         };
         zhBtn.setOnClickListener(v -> { targetLang[0] = "简体中文"; runTranslate.run(); });
         enBtn.setOnClickListener(v -> { targetLang[0] = "English"; runTranslate.run(); });
-        runTranslate.run();
+        // 打开对话框只显示原文，选定译入语言并核对接收方后才允许入队。
+        resultView.setText(AiClient.ready(this) ? "请选择译入语言，确认发送后开始翻译。" : "未配置 AI API，请先配置。");
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle("AI 对照翻译")
@@ -3690,25 +3696,29 @@ public final class ReaderActivity extends Activity {
                 ExtensionScreen.showAiApiDialog(this);
                 return;
             }
-            AiClient.Request request = beginAiRequest(settings, () -> {
-                aiBtn.setEnabled(true);
-                modeHint.setText("已取消 AI 请求，保留现有导图。");
-            });
-            dialogRequest[0] = request;
-            aiBtn.setEnabled(false);
-            modeHint.setText("正在通过 AI API 提炼章节思维导图…");
-            aiFuture = aiWorker.submit(() -> {
-                String aiMd = AiClient.mindMap(request, chapterTitle, source);
-                runOnUiThread(() -> {
-                    if (!finishAiRequest(request)) return;
+            String input = org.openleaf.reader.core.AiAssist.mindMapInput(chapterTitle, source);
+            AiSendConfirmation.show(this, settings, "章节标题与正文导图", input, () -> {
+                if (chapter != sourceChapter || book != sourceBook || !aiBtn.isAttachedToWindow()) return;
+                AiClient.Request request = beginAiRequest(settings, () -> {
                     aiBtn.setEnabled(true);
-                    if (aiMd == null || aiMd.trim().isEmpty()) {
-                        modeHint.setText("AI 请求失败，已保留本地离线导图。");
-                    } else {
-                        currentMarkdown[0] = aiMd.trim();
-                        modeHint.setText("当前：AI 深度提炼导图（Markdown）");
-                        treeView.setText(org.openleaf.reader.core.ChapterMindMap.toTreePreview(currentMarkdown[0]));
-                    }
+                    modeHint.setText("已取消 AI 请求，保留现有导图。");
+                });
+                dialogRequest[0] = request;
+                aiBtn.setEnabled(false);
+                modeHint.setText("正在通过 AI API 提炼章节思维导图…");
+                aiFuture = aiWorker.submit(() -> {
+                    String aiMd = AiClient.mindMap(request, chapterTitle, source);
+                    runOnUiThread(() -> {
+                        if (!finishAiRequest(request)) return;
+                        aiBtn.setEnabled(true);
+                        if (aiMd == null || aiMd.trim().isEmpty()) {
+                            modeHint.setText("AI 请求失败，已保留本地离线导图。");
+                        } else {
+                            currentMarkdown[0] = aiMd.trim();
+                            modeHint.setText("当前：AI 深度提炼导图（Markdown）");
+                            treeView.setText(org.openleaf.reader.core.ChapterMindMap.toTreePreview(currentMarkdown[0]));
+                        }
+                    });
                 });
             });
         });
@@ -3788,7 +3798,7 @@ public final class ReaderActivity extends Activity {
                 .setTitle("AI 单章摘要（实验性）")
                 .setView(panel)
                 .setNegativeButton("取消", null)
-                .setPositiveButton("保存并总结本章", null).show();
+                .setPositiveButton("保存并预览摘要请求", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!AiClient.save(this, on[0], keyField.getText().toString(), endpointField.getText().toString())) {
                 endpointField.setError("请输入有效的 HTTPS 接口地址");
@@ -3809,29 +3819,35 @@ public final class ReaderActivity extends Activity {
             showAiResult("未开启或未提供 API key", "已在设置中保存；开启并填入 key 后可用。");
             return;
         }
-        AlertDialog progress = new AlertDialog.Builder(this)
-                .setTitle("AI 摘要（本章）")
-                .setMessage("正在请求 AI 摘要…")
-                .setNegativeButton("取消请求", null).create();
-        AiClient.Request request = beginAiRequest(settings, progress::dismiss);
-        progress.setOnDismissListener(d -> cancelAiRequest(request));
-        progress.show();
-        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> cancelAiRequest(request));
-        aiFuture = aiWorker.submit(() -> {
-            String result = AiClient.summarize(request, head);
-            final String finalResult = result;
-            final String fallback = org.openleaf.reader.core.AiAssist.fallback(ruleLead);
-            runOnUiThread(() -> {
-                if (!progress.isShowing()) {
-                    cancelAiRequest(request);
-                    return;
-                }
-                if (!finishAiRequest(request)) return;
-                progress.dismiss();
-                if (finalResult != null && !finalResult.isEmpty())
-                    showAiResult("AI 摘要（本章）", finalResult);
-                else
-                    showAiResult("AI 不可用，已用规则式提要", fallback.isEmpty() ? "本章暂无可摘要内容。" : fallback);
+        final int sourceChapter = chapter;
+        final LazyChapterBook sourceBook = book;
+        AiSendConfirmation.show(this, settings, "本章开头摘要",
+                org.openleaf.reader.core.AiAssist.clipInput(head), () -> {
+            if (chapter != sourceChapter || book != sourceBook) return;
+            AlertDialog progress = new AlertDialog.Builder(this)
+                    .setTitle("AI 摘要（本章）")
+                    .setMessage("正在请求 AI 摘要…")
+                    .setNegativeButton("取消请求", null).create();
+            AiClient.Request request = beginAiRequest(settings, progress::dismiss);
+            progress.setOnDismissListener(d -> cancelAiRequest(request));
+            progress.show();
+            progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> cancelAiRequest(request));
+            aiFuture = aiWorker.submit(() -> {
+                String result = AiClient.summarize(request, head);
+                final String finalResult = result;
+                final String fallback = org.openleaf.reader.core.AiAssist.fallback(ruleLead);
+                runOnUiThread(() -> {
+                    if (!progress.isShowing()) {
+                        cancelAiRequest(request);
+                        return;
+                    }
+                    if (!finishAiRequest(request)) return;
+                    progress.dismiss();
+                    if (finalResult != null && !finalResult.isEmpty())
+                        showAiResult("AI 摘要（本章）", finalResult);
+                    else
+                        showAiResult("AI 不可用，已用规则式提要", fallback.isEmpty() ? "本章暂无可摘要内容。" : fallback);
+                });
             });
         });
     }
