@@ -17,7 +17,7 @@
 ## 第 3 步 · 看验证方法（30 分钟）
 - `DEVELOPMENT_WORKFLOW.md`：当前变更分类、核心规则和 Skills 路由。
 - `TESTING.md`：发布前冒烟闸门与运行方式。
-- `VALIDATION.md`：验证记录（按时间累积）。
+- `VALIDATION.md`：验证记录入口；历史记录与早期发布说明见 `docs/archive/`。
 - `core-tests/`：无 JUnit 的纯 JVM 测试（`main()` + 自写断言）。
 - **学到**：四条流程纪律——①冒烟闸门（装包→开三格式→返回再开→crash 空）；②像素级零回归（`differingPixels=0`，不靠遮罩跳过）；③多入口对称检查（改一处全仓 grep 所有入口）；④外部库能力核实（查原文不猜）。
 

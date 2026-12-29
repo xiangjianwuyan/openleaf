@@ -12,7 +12,7 @@ OpenLeaf 已经形成了较完整的证据链：
 - React Native 层由 `npm test`、`npm run typecheck` 和 `python -B validation/check_rn_bundle.py` 检查；最后一项在临时目录重打，不覆盖待验输入。
 - Android 层有 Gradle 构建、Lint、instrumentation 和 MuMu/真机验收。
 - `CONTRIBUTING.md` 和 `docs/adr/ADR-003-release-gates-and-baseline-first.md` 已经明确了 core-first、基线先行、三条体验门禁和“源码存在不等于设备通过”。
-- `报告/`、`VALIDATION.md` 和交接单保留了大量真实失败、阻塞和限制，适合继续作为证据资产。
+- `报告/`、`VALIDATION.md` 和交接单保留了大量真实失败、阻塞和限制，适合继续作为证据资产；早期验证原文与旧版发布说明归档在 `docs/archive/`。
 
 本地工作区可能是源码快照，也可能是完整的 Git 工作树。开始时确认 `git rev-parse --show-toplevel` 和 `git rev-parse --is-shallow-repository`，并以当前 `app/build.gradle`、锁文件及 Gradle Wrapper 为准。不同目录的版本号可能相同，依赖和 SDK 却不同。缺少 Git 元数据时，保留输入哈希并运行全量验证。
 

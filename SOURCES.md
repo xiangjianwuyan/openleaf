@@ -1,8 +1,8 @@
-# 音乐源与漫画源接口
+# 媒体源接口：漫画、音乐与视频
 
-本版新增「发现 → OPDS 目录 / 漫画源 / 音乐源 → 音乐源 / 漫画源接口」页面。可保存、移除、导入导出媒体源，分页搜索，播放歌曲或浏览漫画详情/章节/图片。音乐仅前台播放，支持暂停及进度拖动；退出页释放播放器。漫画按页加载，图片响应最多12 MiB并降采样，避免整章图片常驻内存。
+媒体源在「探索」的对应频道或「我的 → 来源 → 媒体来源」中管理，可保存、移除、导入导出源包，分页搜索，播放歌曲或视频，浏览漫画详情 / 章节 / 图片。媒体源内的音频与视频在当前页面播放，离开页面即停止；本地音乐库与离线视频使用独立播放器。漫画按页加载，图片响应最多 12 MiB 并降采样，避免整章图片常驻内存。
 
-文字书源入口独立位于「发现 → 在线搜书 · Legado 书源」，格式与规则见 [Legado 书源说明](LEGADO.md)；OPDS 目录则在「发现 → OPDS 目录 / 漫画源 / 音乐源」中浏览。
+文字书源入口独立位于「探索 → 图书」或「我的 → 来源 → 书源管理」，格式与规则见 [Legado 书源说明](LEGADO.md)；OPDS 目录在「探索 → OPDS」中浏览。
 
 ## 参考项目与兼容范围
 
@@ -11,9 +11,9 @@
 - [VeneraNext README](https://github.com/CyrilPeng/Venera-Next/blob/main/README.md)：JavaScript 漫画源扩展、搜索、详情、章节和图片请求。[最小源示例](https://github.com/CyrilPeng/Venera-Next/blob/main/doc/examples/minimal_source.js) 使用 `search.load(keyword, options, page)`、`comic.loadInfo(id)`、`comic.loadEp(comicId, epId)`；返回 `Comic`、`ComicDetails`、`images`，还可通过 `onImageLoad` 添加请求头。
 - [XY-Music-Mobile README](https://github.com/kaishui-server/XY-Music-Mobile/blob/master/README.md)：Flutter/Rust 分层、音乐库及流式播放。[仓库音乐插件示例](https://github.com/kaishui-server/XY-Music-Mobile/blob/master/animemusic-wy-20260915.js) 定义 `plugin.call(action, params)`，含 `search` 和 `musicUrl`；搜索条目含 id/title/artist，解析后返回 url。
 
-OpenLeaf 仍是原生 Java 应用；本版实现了**独立 JSON HTTP 适配协议**，没有嵌入两项目的 JavaScript/Rust 执行环境，不能直接导入任意 Venera 或 XY 的 JS 源。调用方可在自己的受信服务中运行或适配上游接口，再把结果转换为下述 JSON。没有内置第三方内容站。
+OpenLeaf 的媒体源是**独立 JSON HTTP 适配协议**，这里不嵌入两项目的 JavaScript/Rust 执行环境，因此不能直接导入任意 Venera 或 XY 的 JS 源。调用方可在自己的受信服务中运行或适配上游接口，再把结果转换为下述 JSON。没有内置第三方内容站。Venera 离线包与规则另走独立沙箱 / 导入链路，见 [docs/USAGE.md](docs/USAGE.md)。
 
-`examples/media_source_server.py` 提供可直接运行的 stdlib 服务：默认生成原创两页PNG与三秒WAV，不需要外部内容站；可选 `--venera-api` 与 `--xy-api` 实现两份上游示例实际使用的 HTTP 返回结构转换。它适配的是示例所展示的 **HTTP 后端形状**，不声称兼容所有扩展或任意插件。
+`examples/media_source_server.py` 提供可直接运行的 stdlib 服务：默认生成原创两页 PNG 与三秒 WAV，不需要外部内容站；可选 `--venera-api` 与 `--xy-api` 实现两份上游示例实际使用的 HTTP 返回结构转换。它适配的是示例所展示的 **HTTP 后端形状**，不声称兼容所有扩展或任意插件。
 
 ## 源包格式
 
@@ -45,9 +45,9 @@ OpenLeaf 仍是原生 Java 应用；本版实现了**独立 JSON HTTP 适配协�
 }
 ```
 
-模板允许 `{query}`、`{id}`、`{page}`，值按UTF-8 URL编码，接口与 baseUrl 必须同源。接口、图片与音频地址需使用 HTTPS，不接受含账号或片段的URL。可跨域的图片/音频CDN地址不携带登录凭据。暂不支持自定义请求头、Cookie登录、DRM、付费获取、离线下载、歌词、脚本执行和后台音乐服务；需 Referer 的图片可由适配服务代理到可直接读取的 HTTPS 图片资源。
+`kind` 允许 `comics`、`music`、`video`：`comics` 需要 `detail` 与 `pages`，`music` / `video` 需要 `stream`。模板允许 `{query}`、`{id}`、`{page}`，值按 UTF-8 URL 编码，接口与 `baseUrl` 必须同源。接口、图片与音频地址需使用 HTTPS，不接受含账号或片段的 URL。可跨域的图片 / 音频 CDN 地址不携带登录凭据。暂不支持自定义请求头、Cookie 登录、DRM、付费获取、离线下载、歌词、脚本执行和后台媒体源播放；需 Referer 的图片可由适配服务代理到可直接读取的 HTTPS 资源。
 
-### 搜索（两类源共用）
+### 搜索（各类型源共用）
 
 请求 `GET search?q=关键词&page=1`，页码从1开始，每页最多500项：
 
@@ -55,7 +55,7 @@ OpenLeaf 仍是原生 Java 应用；本版实现了**独立 JSON HTTP 适配协�
 {"items":[{"id":"book-1","title":"一本漫画","author":"作者"}],"hasMore":false}
 ```
 
-音乐将 author 改为 artist。id、title 必须为非空字符串。`hasMore` 控制下一页按钮；没有此字段时视为最后一页。
+音乐条目将 author 改为 artist；视频源使用相同的 items 结构。id、title 必须为非空字符串。`hasMore` 控制下一页按钮；没有此字段时视为最后一页。
 
 ### 漫画详情与章节
 
@@ -83,7 +83,7 @@ OpenLeaf 仍是原生 Java 应用；本版实现了**独立 JSON HTTP 适配协�
 {"url":"https://cdn.example/song-1.mp3"}
 ```
 
-每次点击歌曲重新解析地址，适用于临时签名链接。播放能力受 Media3 / 设备解码器支持的格式限制（0.14.0 T02 起，本地音频由 Media3 ExoPlayer 承载）。服务错误用非2xx状态返回，应用显示错误并允许重试。
+每次点击歌曲 / 视频重新解析地址，适用于临时签名链接。播放能力受 Media3 / 设备解码器支持的格式限制（本地音频与媒体源流由 Media3 ExoPlayer 承载）。服务错误用非 2xx 状态返回，应用显示错误并允许重试。
 
 ## 可运行示例与上游转换
 
@@ -126,30 +126,29 @@ XY示例映射：
 
 上游服务需实现对应形状。示例没有使用仓库脚本内的具体IP或第三方默认服务；部署者自行配置合法的服务。其他源必须编写相应转换，或直接实现OpenLeaf JSON协议。
 
-## Android 隔离回归
+## 隔离回归
 
-```powershell
-adb -s 127.0.0.1:16448 shell am instrument -w org.openleaf.reader/org.openleaf.reader.MediaSourceInstrumentation
+媒体源协议、示例服务与 QA 设备验收按 [TESTING.md](TESTING.md) 执行：先核对隔离 QA 包与设备，再运行当前 `app/src/androidTest` 下的相关插桩，或用示例服务自测真实 HTTP：
+
+```sh
+python examples/media_source_server.py --self-test
 ```
 
-runner覆盖配置往返、请求编码与分页、漫画完整接口链路、音乐解析链路、取消与断网、源大小/条数/协议校验，以及真实MediaPlayer本地PCM准备、播放、暂停、跳转和释放。接口链路使用注入transport模拟HTTP响应，不依赖某个内容站；示例服务的self-test另覆盖真实HTTP。实际MuMu运行结果由交付验证记录记载，文档不把待运行的测试当作已通过。
+接口链路使用注入 transport 模拟 HTTP 响应，不依赖某个内容站；示例服务 `--self-test` 覆盖真实 TCP HTTP 请求。实际设备结果以当轮验证报告为准，文档不把待运行的测试当作已通过。
 
-## 第三方本地解析器（libmobi，0.14.0 T01 地基）
+## 第三方本地解析器（libmobi）
 
-本地 MOBI / PRC / AZW / AZW3 文本解析由 **libmobi v0.12**承担，
-不涉及上述任何 HTTP 媒体源协议，也不需要联网：
+本地 MOBI / PRC / AZW / AZW3 文本解析由 **libmobi v0.12** 承担，不涉及上述 HTTP 媒体源协议，也不需要联网：
 
 - 来源与固定 commit：`https://github.com/bfabiszewski/libmobi`，`85dcfe803fc2a21020ddcf15c3eb66b93d388add`
 - 随包形态：原样 C 源码位于 `app/src/main/cpp/libmobi/`，经 NDK `ndk-build` 编为独立动态库 `libopenleafmobi.so`（ABI：arm64-v8a / armeabi-v7a）
 - 源码与重建步骤见组件分发说明。
 - libmobi 的 DRM 解密能力未启用；加密文档在解析前被拒绝，不入库、不解析。
 
-> 播放能力文案已在 T02 随 Media3 引入同步更新。
+## 第三方播放组件（AndroidX Media3）
 
-## 第三方播放组件（AndroidX Media3，0.14.0 T02）
+本地音频与媒体源音频/视频流由 **AndroidX Media3 1.11.1** 承载，不涉及上述 HTTP 媒体源协议；媒体源 JSON 协议保持不变。
 
-本地音频播放器（音频播放器 / 本地文件试听 / 音乐与漫画源音频流）自 0.14.0 T02 起由 **AndroidX Media3 1.11.1** 的 ExoPlayer 承载，
-不涉及上述任何 HTTP 媒体源协议；媒体源 JSON 协议保持不变。
-
-- 组件：`androidx.media3:media3-exoplayer` / `media3-ui` / `media3-session`（1.11.1，Q6 拍板稳定版）
-- 不引入在线 DRM、不登录付费、不新增常驻播放服务；`TtsActivity` 仍使用系统 TextToSpeech。
+- 组件：`androidx.media3:media3-exoplayer` / `media3-ui` / `media3-session`（1.11.1）
+- 后台音频播放与系统 TTS 朗读由独立前台服务 `OpenLeafMediaService` / `TtsPlaybackService` 承载；媒体源页内的流媒体播放仍在当页，离开即停止。
+- 不引入在线 DRM、不登录付费；具体边界见 [docs/USAGE.md](docs/USAGE.md#格式与能力边界)。

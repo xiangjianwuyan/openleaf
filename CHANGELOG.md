@@ -1,5 +1,7 @@
 # Changelog
 
+> 当前版本以 [`app/build.gradle`](app/build.gradle) 为准（0.72.0 / versionCode 84，内部测试版，未发布到应用商店）。0.67–0.71 等中间迭代未逐版写入本文件，相关验证与变更见 [报告/](报告/) 与 Git 历史；更早版本的独立说明已归档到 [docs/archive/releases/](docs/archive/releases/)。
+
 ## 0.72.0 (vc84)
 
 - 书库导入入口统一：顶栏导入菜单和空库 CTA 共用同一入口；移除重复的 OPDS 菜单行，单一行明确支持添加订阅源及浏览已配置目录。
@@ -67,4 +69,6 @@ UI 完整版：B 批阅读闭环 + EPUB 0.63.1 修复 + 段落体检试用 UI + 
 
 ## 更早版本
 
-参见仓库内 `RELEASE-0.8.0.md` 至 `RELEASE-0.9.6.md` 及项目文档。
+- [RELEASE-0.8.0.md](docs/archive/releases/RELEASE-0.8.0.md) 至 [RELEASE-0.9.6.md](docs/archive/releases/RELEASE-0.9.6.md)：早期版本说明
+- [RELEASE-0.62.0.md](docs/archive/releases/RELEASE-0.62.0.md)、[RELEASE-0.63.0.md](docs/archive/releases/RELEASE-0.63.0.md)：0.62 / 0.63 详细说明
+- 项目文档与历史验证记录见 [docs/](docs/) 与 [VALIDATION.md](VALIDATION.md)
