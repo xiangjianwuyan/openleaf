@@ -1,0 +1,565 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + 本地改动；build/reader-continue26/orig 与 work 对照"
+  },
+  "change": {
+    "goal": "核实精确跳转、跨章、朗读和排版；修复轻点整数进度导致丢失当前页",
+    "expected": "点击圆点原位或拖回起点不离开第二页；显式指定 0% 仍回书首且能后退。",
+    "actual": "长书第二页显示 0%，改前一按圆点就退回首页。",
+    "rootCauseEvidence": "ReadestPillSlider 原先在 ACTION_UP 和无坐标激活时重放已取整读数；qaBefore-progress.log 与 verified-progress.log 同一测试场景。",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/ReadestReaderChrome.java",
+      "app/src/main/java/org/openleaf/reader/ReadestPillSlider.java",
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "gradle": "gradle-9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "MuMu 22041211A, 1920×1080, arm64-v8a",
+    "androidApi": "35",
+    "adbSerial": "127.0.0.1:16576",
+    "npm": "11.20.0",
+    "typescript": "Version 6.0.3",
+    "sdk": "C:/dev/android-sdk",
+    "python": "3.13.0",
+    "adb": "Version 37.0.3-16887417"
+  },
+  "commands": [
+    "命令原件：build/reader-continue26/commands.txt",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\start-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\start-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r -e suite smoke org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoSessionInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r -e only progress org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am start -W -n org.openleaf.reader.localreaderqa/org.openleaf.reader.EpubQaBootstrapActivity",
+    "adb -s 127.0.0.1:16576 shell logcat -b crash -d -T '12-26 11:16:08.000'",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\qaBefore-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\qaBefore-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\qa-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\qa-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\verified-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\verified-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r -e only readerSettings org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r -e backOnly true org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\qaBack-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\reader-continue26\\qaBack-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderChromeInteractionInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderViewportInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.EpubOriginalStyleInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.PlaybackInstrumentation",
+    "python build/reader-continue26/gate.py debug qa",
+    "python build/rnav26/compare.py qaBefore prior",
+    "CHECK_RESULTS=<build/reader-continue26/needs.json> python validation/require_checks.py",
+    "npm run visualize",
+    "python build/rnav26/device.py install prior",
+    "python build/rnav26/suites.py prior smoke",
+    "adb -s 127.0.0.1:16576 shell input keyevent 4",
+    "python build/rnav26/flow.py prior",
+    "python build/rnav26/device.py crash prior"
+  ],
+  "checks": [
+    {
+      "id": "G1",
+      "name": "变更分类及门禁自检",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/classify.json",
+        "build/reader-continue26/gate.log",
+        "build/reader-continue26/qa-required.log"
+      ]
+    },
+    {
+      "id": "G2",
+      "name": "JVM 自动发现的未排除测试",
+      "status": "PASS",
+      "passed": 161,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/core/results.json",
+        "build/reader-continue26/core.log"
+      ]
+    },
+    {
+      "id": "G3",
+      "name": "RN 测试、类型和打包；bundle 与工作区相同",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/rn.log",
+        "build/reader-continue26/tsrn.log",
+        "build/reader-continue26/bundlern.log"
+      ]
+    },
+    {
+      "id": "G4",
+      "name": "Android 单测；Debug、Lint、QA 和测试 APK 构建及四 ABI 校验通过",
+      "status": "PASS",
+      "passed": 55,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/debug.log",
+        "build/reader-continue26/debug-apk.log",
+        "build/reader-continue26/debug-lint.xml",
+        "build/reader-continue26/qa.log",
+        "build/reader-continue26/qa-apk.log",
+        "build/reader-continue26/qa-required.log"
+      ]
+    },
+    {
+      "id": "S1",
+      "name": "接手续验：含章首 0px 与键盘步进的六个场景",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/start-install.log",
+        "build/reader-continue26/start-progress.log",
+        "build/reader-continue26/start-smoke.log",
+        "build/reader-continue26/comparison-start.json"
+      ]
+    },
+    {
+      "id": "D1",
+      "name": "TXT、MOBI、EPUB、重开 EPUB",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/verified-install.log",
+        "build/reader-continue26/verified-smoke.log",
+        "build/reader-continue26/fixtures.json"
+      ]
+    },
+    {
+      "id": "D2",
+      "name": "进度与长书原位保持，显式回书首、横排、竖排、滚动与重开",
+      "status": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/verified-progress.log",
+        "build/reader-continue26/verified-run-progress.log"
+      ]
+    },
+    {
+      "id": "D3",
+      "name": "EPUB 原书样式、位置与本书隔离；TXT 字号拖动和取消；EPUB 间距",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/verified-readerSettings.log",
+        "build/reader-continue26/verified-run-readerSettings.log"
+      ]
+    },
+    {
+      "id": "D4",
+      "name": "系统返回退出顺序，TXT 和 EPUB",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/qaBack-back.log",
+        "build/reader-continue26/final-back-events.log"
+      ]
+    },
+    {
+      "id": "D5",
+      "name": "上轮最终测试包进度、设置、视口、面板、原书样式、朗读六个专项",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-continue26/qaBack-progress.log",
+        "build/reader-continue26/qaBack-readerSettings.log",
+        "build/reader-continue26/qaBack-ReaderViewport.log",
+        "build/reader-continue26/qaBack-ReaderChromeInteraction.log",
+        "build/reader-continue26/qaBack-EpubOriginalStyle.log",
+        "build/reader-continue26/qaBack-Playback.log"
+      ]
+    },
+    {
+      "id": "D6",
+      "name": "续验：同包、同样书、12 帧正文区域与导航状态对照",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/prior-install.log",
+        "build/rnav26/prior-smoke.log",
+        "build/rnav26/prior-flow-resumed.log",
+        "build/rnav26/comparison-prior.json",
+        "build/rnav26/prior-crash.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": ""
+    },
+    {
+      "path": "build/reader-continue26/start-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "636dfe7e26106c40fe32ec4dd5aa15d804e92f2354a83613bff918ed54d46156",
+      "bytes": 244130
+    },
+    {
+      "path": "build/reader-continue26/start-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "bf206f8176e35cff2ed04db75fe662cebbaaae44ec393c82760c04f56e4b74b5",
+      "bytes": 133063891
+    },
+    {
+      "path": "build/reader-continue26/qaBefore-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "de70f261587743843ba6223e13e6664ac5521d2934af8ef2c8193a836a8132c6",
+      "bytes": 245986
+    },
+    {
+      "path": "build/reader-continue26/qaBefore-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "bc4aac6cd43aba5f45935fee3082c71fb244b2e02823b890734e3a4bebe3f8fe",
+      "bytes": 133063891
+    },
+    {
+      "path": "build/reader-continue26/debug-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "de70f261587743843ba6223e13e6664ac5521d2934af8ef2c8193a836a8132c6",
+      "bytes": 245986
+    },
+    {
+      "path": "build/reader-continue26/debug-apks/debug/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "c8ca3b3115fcdf54186ae6aee46970f08a266abe45da0a02f7ee3391933d378b",
+      "bytes": 34125709
+    },
+    {
+      "path": "build/reader-continue26/debug-apks/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "9f8d97e96a92319437aff7b7037f6f005bf63fbdde1b9673733ef35584ac8112",
+      "bytes": 46853033
+    },
+    {
+      "path": "build/reader-continue26/debug-apks/debug/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "57c6a78d9aa3a4bb98b274efe822071b80c729b836c0994a15a6d3cd7dfa402a",
+      "bytes": 46989177
+    },
+    {
+      "path": "build/reader-continue26/debug-apks/debug/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "67bb632299873fbe68e2657223879dd89a9ecc1c51a325179e828973a8006a2d",
+      "bytes": 46226034
+    },
+    {
+      "path": "build/reader-continue26/qa-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "fc3f2895b8fa237cf3b7718c3838f68bb21420c2a964fdfa3df5d35ad467ec4d",
+      "bytes": 454936
+    },
+    {
+      "path": "build/reader-continue26/qa-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "1c2c6dd862830cc0dbb6fd0dcb9c8b86e4006618260ff7653723498af630758e",
+      "bytes": 133063891
+    },
+    {
+      "path": "build/reader-continue26/qaBack-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "56661be2f3add43b0945174f080cbbc453cc2a7c89a14304f3a2cba3489cec84",
+      "bytes": 247586
+    },
+    {
+      "path": "build/reader-continue26/qaBack-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "ce186e0ce1c1a34dd962a8ae735729176c35740cbae592d1c4ea56d77c0e1507",
+      "bytes": 133063891
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "name": "smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "name": "smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "name": "qa-two-chapters.epub",
+      "sha256": "5cab8208876640d6ed5379f6f65a4de9e83ddfe0bdc3c5bab2d3b4655e2b7935"
+    }
+  ],
+  "limitations": [
+    "原工作底稿截至 qaBack 阶段；除 D6 为本轮补跑外，本记录由同日上轮原件复核整理，不代表此后长书改动的构建。",
+    "原采样和补跑首次均遇 QA 包通知请求（qaBack-flow.log、build/rnav26/prior-flow.log），系统返回后重测。MuMu 的 uiautomator 在导出后出现退出崩溃，图像及 XML 可完整解析，未见 QA 应用崩溃。",
+    "不涵盖真机、读屏实听或全部字体和分屏尺寸。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "inputs": {
+    "app/src/main/java/org/openleaf/reader/ReadestReaderChrome.java": {
+      "before": "5a26015136e2d7c41915c77535d55bc3bc348480afb9542c989ce8550952b4b7",
+      "work": "5ad95c6b8cf6182173cc4448539a6e3bbbcc9a7e60702f281ce5326b7286073f",
+      "current": "5ad95c6b8cf6182173cc4448539a6e3bbbcc9a7e60702f281ce5326b7286073f"
+    },
+    "app/src/main/java/org/openleaf/reader/ReadestPillSlider.java": {
+      "before": "4e9f41cc1baac6b3de76227bcab504d876ab6158f2c44f233228f1686ae07246",
+      "work": "8c25a62fb60c5c3f5ee4366e4fd9d6e038824856fad4b2cd4d1240b54f39de53",
+      "current": "8c25a62fb60c5c3f5ee4366e4fd9d6e038824856fad4b2cd4d1240b54f39de53"
+    },
+    "app/src/main/java/org/openleaf/reader/ReaderActivity.java": {
+      "before": "621f8ea502eb4f35107514775194fcd638a507f99f218fa651a99589931a6e73",
+      "work": "621f8ea502eb4f35107514775194fcd638a507f99f218fa651a99589931a6e73",
+      "current": "621f8ea502eb4f35107514775194fcd638a507f99f218fa651a99589931a6e73"
+    },
+    "app/src/main/java/org/openleaf/reader/EpubActivity.java": {
+      "before": "080bfd3433bba2e3add27e0c9233d962e8cee98ee3a1c5ad097d66c54cfd3488",
+      "work": "080bfd3433bba2e3add27e0c9233d962e8cee98ee3a1c5ad097d66c54cfd3488",
+      "current": "080bfd3433bba2e3add27e0c9233d962e8cee98ee3a1c5ad097d66c54cfd3488"
+    },
+    "app/src/main/java/org/openleaf/reader/core/ProgressModel.java": {
+      "before": "fcccedb9090f28c5d74cfbc909e58a23dcecd3bfe7b8eb3236fc1dea2af58280",
+      "work": "fcccedb9090f28c5d74cfbc909e58a23dcecd3bfe7b8eb3236fc1dea2af58280",
+      "current": "fcccedb9090f28c5d74cfbc909e58a23dcecd3bfe7b8eb3236fc1dea2af58280"
+    },
+    "app/src/main/java/org/openleaf/reader/core/ReaderNavigationState.java": {
+      "before": "8dbbbd2a92a7620d2ebd93f60631153c69bf3907873d5601b6a93f39737ceda3",
+      "work": "8dbbbd2a92a7620d2ebd93f60631153c69bf3907873d5601b6a93f39737ceda3",
+      "current": "8dbbbd2a92a7620d2ebd93f60631153c69bf3907873d5601b6a93f39737ceda3"
+    },
+    "app/src/main/java/org/openleaf/reader/core/ReaderJumpTarget.java": {
+      "before": "c938249e740e2056a29091c2820b1cbca779cfba0bc6d8e099a89a905e2f4fed",
+      "work": "c938249e740e2056a29091c2820b1cbca779cfba0bc6d8e099a89a905e2f4fed",
+      "current": "c938249e740e2056a29091c2820b1cbca779cfba0bc6d8e099a89a905e2f4fed"
+    },
+    "app/src/main/res/values/reader_ids.xml": {
+      "before": "e1b01b8a297cf3497c06b67eca69a00de000eca734e60acc7caa6853316c639c",
+      "work": "e1b01b8a297cf3497c06b67eca69a00de000eca734e60acc7caa6853316c639c",
+      "current": "e1b01b8a297cf3497c06b67eca69a00de000eca734e60acc7caa6853316c639c"
+    },
+    "app/src/main/res/values/reader_progress_strings.xml": {
+      "before": "efc75d8d05d1f24496d703b3d15add84084f3280dec7ff5a67c40d7088b8f3cb",
+      "work": "efc75d8d05d1f24496d703b3d15add84084f3280dec7ff5a67c40d7088b8f3cb",
+      "current": "efc75d8d05d1f24496d703b3d15add84084f3280dec7ff5a67c40d7088b8f3cb"
+    },
+    "core-tests/ReaderNavigationStateTest.java": {
+      "before": "7b7a4405483f0731f097982b4ad378bf3b6f902acb9321c6814e31b21e109d03",
+      "work": "7b7a4405483f0731f097982b4ad378bf3b6f902acb9321c6814e31b21e109d03",
+      "current": "7b7a4405483f0731f097982b4ad378bf3b6f902acb9321c6814e31b21e109d03"
+    },
+    "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java": {
+      "before": "9f41f39bb8d6e3c9a6694bfe5e1602814ce78ac3286cf1644d7d1a0d36b310ac",
+      "work": "aa3d6714e6d29bcbf722b6fa761765cf6b8ebad203d6ccbbbad90d11e3a3bb73",
+      "current": "aa3d6714e6d29bcbf722b6fa761765cf6b8ebad203d6ccbbbad90d11e3a3bb73"
+    },
+    "app/src/main/java/org/openleaf/reader/ReaderSettingsUi.java": {
+      "before": "5709193338febfa7b321cc35d17d2775aad30b2d800a8fff7c136e29cbe5b3c1",
+      "work": "5709193338febfa7b321cc35d17d2775aad30b2d800a8fff7c136e29cbe5b3c1",
+      "current": "5709193338febfa7b321cc35d17d2775aad30b2d800a8fff7c136e29cbe5b3c1"
+    },
+    "app/src/debug/java/org/openleaf/reader/EpubOriginalStyleInstrumentation.java": {
+      "before": "b83cb30841f83423e57e3edddd86d201e7bd1aa7647ccded3b51dce51bc64d9e",
+      "work": "b83cb30841f83423e57e3edddd86d201e7bd1aa7647ccded3b51dce51bc64d9e",
+      "current": "b83cb30841f83423e57e3edddd86d201e7bd1aa7647ccded3b51dce51bc64d9e"
+    },
+    "app/src/debug/java/org/openleaf/reader/EpubReaderInstrumentation.java": {
+      "before": "ef8517ee62d1556a44c52dd3c43cdb3b0ad46c45ec5e8202142607d9d2599ffd",
+      "work": "ef8517ee62d1556a44c52dd3c43cdb3b0ad46c45ec5e8202142607d9d2599ffd",
+      "current": "ef8517ee62d1556a44c52dd3c43cdb3b0ad46c45ec5e8202142607d9d2599ffd"
+    },
+    "app/src/main/java/org/openleaf/reader/TtsPlaybackService.java": {
+      "before": "f72861d64fc005b0531ec340c3fcbf36b4712c32f944db4e85554556cb2f6c0c",
+      "work": "f72861d64fc005b0531ec340c3fcbf36b4712c32f944db4e85554556cb2f6c0c",
+      "current": "f72861d64fc005b0531ec340c3fcbf36b4712c32f944db4e85554556cb2f6c0c"
+    },
+    "app/src/debug/java/org/openleaf/reader/PlaybackInstrumentation.java": {
+      "before": "866cdc190dda851ba447ad5bbc8bdd6e127b9833950aef0e71f5344e7ca80585",
+      "work": "866cdc190dda851ba447ad5bbc8bdd6e127b9833950aef0e71f5344e7ca80585",
+      "current": "866cdc190dda851ba447ad5bbc8bdd6e127b9833950aef0e71f5344e7ca80585"
+    }
+  },
+  "otherConcurrentChanges": [
+    "app/src/main/java/org/openleaf/reader/MediaSourceActivity.java",
+    "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java"
+  ],
+  "excluded": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  },
+  "bundleSha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+  "lint": {
+    "beforeReference": "build/rd26/debug-lint.xml",
+    "priorIssues": 296,
+    "warnings": 296,
+    "newByRuleFileMessage": 0,
+    "errors": 0
+  },
+  "baseline": {
+    "status": "FAIL",
+    "passed": 6,
+    "failed": 1,
+    "observed": "0% 轻点，第二页退至第一页",
+    "log": "build/reader-continue26/qaBefore-progress.log"
+  },
+  "interrupted": {
+    "status": "BLOCKED",
+    "reason": "11:27:48.217 系统因覆盖安装终止 PID 47322，前后哈希不同。本次不计入最终检查，保留原始证据。",
+    "evidence": [
+      "build/reader-continue26/install-interrupt.log",
+      "build/reader-continue26/qa-run-progress.log",
+      "build/reader-continue26/qa-progress.log"
+    ]
+  },
+  "backBaseline": {
+    "status": "FAIL",
+    "passed": 0,
+    "failed": 2,
+    "reason": "原测试反射调用 onBackPressed 后同一主线程回调内立即断言 isFinishing。设备事件表明随后有退出与销毁。",
+    "evidence": [
+      "build/reader-continue26/verified-back.log",
+      "build/reader-continue26/initial-back-events.log"
+    ]
+  },
+  "preBackInputs": {
+    "app/src/main/java/org/openleaf/reader/ReadestReaderChrome.java": {
+      "before": "5a26015136e2d7c41915c77535d55bc3bc348480afb9542c989ce8550952b4b7",
+      "work": "5ad95c6b8cf6182173cc4448539a6e3bbbcc9a7e60702f281ce5326b7286073f",
+      "current": "5ad95c6b8cf6182173cc4448539a6e3bbbcc9a7e60702f281ce5326b7286073f"
+    },
+    "app/src/main/java/org/openleaf/reader/ReadestPillSlider.java": {
+      "before": "4e9f41cc1baac6b3de76227bcab504d876ab6158f2c44f233228f1686ae07246",
+      "work": "8c25a62fb60c5c3f5ee4366e4fd9d6e038824856fad4b2cd4d1240b54f39de53",
+      "current": "8c25a62fb60c5c3f5ee4366e4fd9d6e038824856fad4b2cd4d1240b54f39de53"
+    },
+    "app/src/main/java/org/openleaf/reader/ReaderActivity.java": {
+      "before": "621f8ea502eb4f35107514775194fcd638a507f99f218fa651a99589931a6e73",
+      "work": "621f8ea502eb4f35107514775194fcd638a507f99f218fa651a99589931a6e73",
+      "current": "621f8ea502eb4f35107514775194fcd638a507f99f218fa651a99589931a6e73"
+    },
+    "app/src/main/java/org/openleaf/reader/EpubActivity.java": {
+      "before": "080bfd3433bba2e3add27e0c9233d962e8cee98ee3a1c5ad097d66c54cfd3488",
+      "work": "080bfd3433bba2e3add27e0c9233d962e8cee98ee3a1c5ad097d66c54cfd3488",
+      "current": "080bfd3433bba2e3add27e0c9233d962e8cee98ee3a1c5ad097d66c54cfd3488"
+    },
+    "app/src/main/java/org/openleaf/reader/core/ProgressModel.java": {
+      "before": "fcccedb9090f28c5d74cfbc909e58a23dcecd3bfe7b8eb3236fc1dea2af58280",
+      "work": "fcccedb9090f28c5d74cfbc909e58a23dcecd3bfe7b8eb3236fc1dea2af58280",
+      "current": "fcccedb9090f28c5d74cfbc909e58a23dcecd3bfe7b8eb3236fc1dea2af58280"
+    },
+    "app/src/main/java/org/openleaf/reader/core/ReaderNavigationState.java": {
+      "before": "8dbbbd2a92a7620d2ebd93f60631153c69bf3907873d5601b6a93f39737ceda3",
+      "work": "8dbbbd2a92a7620d2ebd93f60631153c69bf3907873d5601b6a93f39737ceda3",
+      "current": "8dbbbd2a92a7620d2ebd93f60631153c69bf3907873d5601b6a93f39737ceda3"
+    },
+    "app/src/main/java/org/openleaf/reader/core/ReaderJumpTarget.java": {
+      "before": "c938249e740e2056a29091c2820b1cbca779cfba0bc6d8e099a89a905e2f4fed",
+      "work": "c938249e740e2056a29091c2820b1cbca779cfba0bc6d8e099a89a905e2f4fed",
+      "current": "c938249e740e2056a29091c2820b1cbca779cfba0bc6d8e099a89a905e2f4fed"
+    },
+    "app/src/main/res/values/reader_ids.xml": {
+      "before": "e1b01b8a297cf3497c06b67eca69a00de000eca734e60acc7caa6853316c639c",
+      "work": "e1b01b8a297cf3497c06b67eca69a00de000eca734e60acc7caa6853316c639c",
+      "current": "e1b01b8a297cf3497c06b67eca69a00de000eca734e60acc7caa6853316c639c"
+    },
+    "app/src/main/res/values/reader_progress_strings.xml": {
+      "before": "efc75d8d05d1f24496d703b3d15add84084f3280dec7ff5a67c40d7088b8f3cb",
+      "work": "efc75d8d05d1f24496d703b3d15add84084f3280dec7ff5a67c40d7088b8f3cb",
+      "current": "efc75d8d05d1f24496d703b3d15add84084f3280dec7ff5a67c40d7088b8f3cb"
+    },
+    "core-tests/ReaderNavigationStateTest.java": {
+      "before": "7b7a4405483f0731f097982b4ad378bf3b6f902acb9321c6814e31b21e109d03",
+      "work": "7b7a4405483f0731f097982b4ad378bf3b6f902acb9321c6814e31b21e109d03",
+      "current": "7b7a4405483f0731f097982b4ad378bf3b6f902acb9321c6814e31b21e109d03"
+    },
+    "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java": {
+      "before": "9f41f39bb8d6e3c9a6694bfe5e1602814ce78ac3286cf1644d7d1a0d36b310ac",
+      "work": "7a66ca56c8521043e05d6a6e7b776e2ddfde8d84329226705c5b07b84220b1fb",
+      "current": "7a66ca56c8521043e05d6a6e7b776e2ddfde8d84329226705c5b07b84220b1fb"
+    },
+    "app/src/main/java/org/openleaf/reader/ReaderSettingsUi.java": {
+      "before": "5709193338febfa7b321cc35d17d2775aad30b2d800a8fff7c136e29cbe5b3c1",
+      "work": "5709193338febfa7b321cc35d17d2775aad30b2d800a8fff7c136e29cbe5b3c1",
+      "current": "5709193338febfa7b321cc35d17d2775aad30b2d800a8fff7c136e29cbe5b3c1"
+    },
+    "app/src/debug/java/org/openleaf/reader/EpubOriginalStyleInstrumentation.java": {
+      "before": "b83cb30841f83423e57e3edddd86d201e7bd1aa7647ccded3b51dce51bc64d9e",
+      "work": "b83cb30841f83423e57e3edddd86d201e7bd1aa7647ccded3b51dce51bc64d9e",
+      "current": "b83cb30841f83423e57e3edddd86d201e7bd1aa7647ccded3b51dce51bc64d9e"
+    },
+    "app/src/debug/java/org/openleaf/reader/EpubReaderInstrumentation.java": {
+      "before": "ef8517ee62d1556a44c52dd3c43cdb3b0ad46c45ec5e8202142607d9d2599ffd",
+      "work": "ef8517ee62d1556a44c52dd3c43cdb3b0ad46c45ec5e8202142607d9d2599ffd",
+      "current": "ef8517ee62d1556a44c52dd3c43cdb3b0ad46c45ec5e8202142607d9d2599ffd"
+    },
+    "app/src/main/java/org/openleaf/reader/TtsPlaybackService.java": {
+      "before": "f72861d64fc005b0531ec340c3fcbf36b4712c32f944db4e85554556cb2f6c0c",
+      "work": "f72861d64fc005b0531ec340c3fcbf36b4712c32f944db4e85554556cb2f6c0c",
+      "current": "f72861d64fc005b0531ec340c3fcbf36b4712c32f944db4e85554556cb2f6c0c"
+    },
+    "app/src/debug/java/org/openleaf/reader/PlaybackInstrumentation.java": {
+      "before": "866cdc190dda851ba447ad5bbc8bdd6e127b9833950aef0e71f5344e7ca80585",
+      "work": "866cdc190dda851ba447ad5bbc8bdd6e127b9833950aef0e71f5344e7ca80585",
+      "current": "866cdc190dda851ba447ad5bbc8bdd6e127b9833950aef0e71f5344e7ca80585"
+    }
+  }
+}

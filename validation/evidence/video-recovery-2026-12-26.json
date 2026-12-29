@@ -1,0 +1,1017 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + dirty tree",
+    "sources": {
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java": {
+        "before": "575a0fa60ed56263f61aee14fa61c8a1a66ce6e59d468d2052719ead4d0f5ed8",
+        "source": "e5773c4bdd234d37b616b135d6ee02054e66691f550a015abad8cd125cb234d7",
+        "build": "e5773c4bdd234d37b616b135d6ee02054e66691f550a015abad8cd125cb234d7"
+      },
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java": {
+        "before": "ffcb85637b13962fa9567598ecd663af054f87686c7cd513bb56876eac4368c6",
+        "source": "0f7927fc4b6d2e987c1ae30906523c9e1129fff52eee3b5622e8e4a9e4087c71",
+        "build": "0f7927fc4b6d2e987c1ae30906523c9e1129fff52eee3b5622e8e4a9e4087c71"
+      },
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java": {
+        "before": "ea582c57abfe5cd07f2c64320e05a2c235e6964cc7b484ea46e84048d96314a5",
+        "source": "a07e13e62944dcda3ef8974b3e09f09ac2c3ee04acc07745cf4187a995cfe743",
+        "build": "a07e13e62944dcda3ef8974b3e09f09ac2c3ee04acc07745cf4187a995cfe743"
+      },
+      "app/src/main/java/org/openleaf/reader/core/VideoViewportPolicy.java": {
+        "before": "3a6b7882f23bc109dc5ee216684f7417b87737042fc8668fbe21598ab1e3bd71",
+        "source": "b8539a783bb6d43c017cba6b2ce840013be7fe03604c4dbfd2e404512d9c2112",
+        "build": "b8539a783bb6d43c017cba6b2ce840013be7fe03604c4dbfd2e404512d9c2112"
+      },
+      "core-tests/VideoViewportPolicyTest.java": {
+        "before": "271f24eb4942f8aa0d347e1ef82d96799d17ed56341ee126bffaeb42800fd921",
+        "source": "f8a72eeddda0c18d02723043e21faabc74a0db4cb51963f042ae758f1e10e1bd",
+        "build": "f8a72eeddda0c18d02723043e21faabc74a0db4cb51963f042ae758f1e10e1bd"
+      }
+    }
+  },
+  "change": {
+    "goal": "视频 B 版：故障恢复及极矮窗口操作",
+    "expected": "重试恢复定位和播放意图；主控与时间轴不重叠",
+    "actual": "真机和模拟器均通过本轮故障、窗口及字幕不可读和锁定回归",
+    "rootCauseEvidence": "普通故障没有更新会话位置且重试强制播放，真机 3600000ms 暂停变为 41ms 播放；全屏未判断剩余高度，200dp 窗口重叠 82px。",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/VideoPlayback.java",
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java",
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java",
+      "app/src/main/java/org/openleaf/reader/core/VideoViewportPolicy.java",
+      "core-tests/VideoViewportPolicyTest.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "26.13.1",
+    "npm": "11.20.0",
+    "typescript": "6.0.3",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "targetSdk": 35,
+    "minSdk": 26,
+    "media3": "1.11.1",
+    "deviceModel": "24117RK2CC / MuMu 22041211A",
+    "androidApi": "37 / 35",
+    "adbSerial": "39e2e16f / 127.0.0.1:16576"
+  },
+  "commands": [
+    "classification C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/classify_change_types.py --paths-file build\\video-recovery26\\paths.json --evidence build\\video-recovery26\\classification.json",
+    "self-tests C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "rn npm.cmd test",
+    "typecheck npm.cmd run typecheck",
+    "bundle npm.cmd run bundle:android -- --bundle-output build\\video-recovery26\\index.android.bundle --assets-dest build\\video-recovery26\\res",
+    "before-phone gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "before-phone-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\video-recovery26\\work\\app\\build\\outputs\\apk\\debug",
+    "core C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/run-core-tests.py --output-dir build\\video-recovery26\\core",
+    "normal-1 gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "normal-mapped gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "normal-mapped-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\video-recovery26\\work\\app\\build\\outputs\\apk\\debug",
+    "qa-phone gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "qa-phone-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\video-recovery26\\work\\app\\build\\outputs\\apk\\debug",
+    "qa-mumu gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "qa-mumu-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\video-recovery26\\work\\app\\build\\outputs\\apk\\debug",
+    "python validation/classify_change_types.py --paths-file build/video-recovery26/changed.json --evidence build/video-recovery26/classified.json",
+    "python validation/require_checks.py (CHECK_RESULTS: build/video-recovery26/gate-input.json)",
+    "npm run visualize"
+  ],
+  "checks": [
+    {
+      "id": "GATE",
+      "name": "本地全量选择及汇总",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/classified.json",
+        "build/video-recovery26/self-tests.log",
+        "build/video-recovery26/required.log"
+      ]
+    },
+    {
+      "id": "CORE",
+      "name": "JVM 核心自动发现",
+      "status": "PASS",
+      "passed": 161,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/core/results.json",
+        "build/video-recovery26/core.log"
+      ]
+    },
+    {
+      "id": "RN",
+      "name": "RN 测试、类型检查及 bundle 字节一致",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/rn.log",
+        "build/video-recovery26/typecheck.log",
+        "build/video-recovery26/bundle.log"
+      ]
+    },
+    {
+      "id": "BUILD-0",
+      "name": "首次构建：Gradle 测试子进程未加载到已编译的测试类",
+      "status": "FAIL",
+      "passed": null,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/normal-1.log",
+        "build/video-recovery26/test-classpath-first.html"
+      ]
+    },
+    {
+      "id": "BUILD",
+      "name": "映射工作目录后 Android 单测、构建、Lint 和 APK 校验",
+      "status": "PASS",
+      "passed": 45,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/normal-mapped.log",
+        "build/video-recovery26/normal-mapped-apk.log",
+        "build/video-recovery26/work/app/build/reports/lint-results-debug.txt",
+        "build/video-recovery26/qa-phone.log",
+        "build/video-recovery26/qa-phone-apk.log",
+        "build/video-recovery26/qa-mumu.log",
+        "build/video-recovery26/qa-mumu-apk.log"
+      ]
+    },
+    {
+      "id": "V05-before",
+      "name": "原始失败：暂停定位时读取失败，重试从头播放",
+      "status": "FAIL",
+      "passed": null,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/baseline/retry.log"
+      ]
+    },
+    {
+      "id": "V06-before",
+      "name": "原始失败：短窗主控与时间轴重叠",
+      "status": "FAIL",
+      "passed": null,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/baseline/compact.log",
+        "build/video-recovery26/baseline/short.png"
+      ]
+    },
+    {
+      "id": "SMOKE-fixed",
+      "name": "隔离包身份、TXT、MOBI、EPUB 及再开、崩溃缓冲区",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/fixed/identity.json",
+        "build/video-recovery26/fixed/smoke.log",
+        "build/video-recovery26/fixed/crash.json",
+        "build/video-recovery26/fixed/fixtures.json",
+        "build/video-recovery26/fixed/commands.txt"
+      ]
+    },
+    {
+      "id": "V05-fixed",
+      "name": "缓冲暂停、暂停重试及播放中连续失败",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/fixed/retry.log"
+      ]
+    },
+    {
+      "id": "V06-fixed",
+      "name": "200dp 窗口、恢复与一次快进",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/fixed/compact.log"
+      ]
+    },
+    {
+      "id": "V07-fixed",
+      "name": "字幕失效回退、锁定返回与解锁",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/fixed/interruptions.log"
+      ]
+    },
+    {
+      "id": "SMOKE-mumu-fixed",
+      "name": "隔离包身份、TXT、MOBI、EPUB 及再开、崩溃缓冲区",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/mumu-fixed/identity.json",
+        "build/video-recovery26/mumu-fixed/smoke.log",
+        "build/video-recovery26/mumu-fixed/crash.json",
+        "build/video-recovery26/mumu-fixed/fixtures.json",
+        "build/video-recovery26/mumu-fixed/commands.txt"
+      ]
+    },
+    {
+      "id": "V05-mumu-fixed",
+      "name": "缓冲暂停、暂停重试及播放中连续失败",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/mumu-fixed/retry.log"
+      ]
+    },
+    {
+      "id": "V06-mumu-fixed",
+      "name": "200dp 窗口、恢复与一次快进",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/mumu-fixed/compact.log"
+      ]
+    },
+    {
+      "id": "V07-mumu-fixed",
+      "name": "字幕失效回退、锁定返回与解锁",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/mumu-fixed/interruptions.log"
+      ]
+    },
+    {
+      "id": "V01-02",
+      "name": "八种片源，两页采样",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/regression/compare.log",
+        "build/video-recovery26/regression/metrics.json"
+      ]
+    },
+    {
+      "id": "V03-08",
+      "name": "手势、拖条、热区、临时倍速取消",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/regression/gesture.log"
+      ]
+    },
+    {
+      "id": "V04",
+      "name": "跨页及父页重建",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/regression/continuity.log",
+        "build/video-recovery26/regression/recreate.log"
+      ]
+    },
+    {
+      "id": "V07-track",
+      "name": "实际选择另一音轨并跨页恢复",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/regression/continuity.log"
+      ]
+    },
+    {
+      "id": "V07-caption",
+      "name": "SRT 与 VTT 显示、移除、模拟取消",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/video-recovery26/regression/continuity.log",
+        "build/video-recovery26/regression/media.log"
+      ]
+    },
+    {
+      "id": "V07-other",
+      "name": "系统 SAF 授权撤销、画中画、实际在线源与下载列表入口",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "V06-other",
+      "name": "系统分屏、字号放大与刘海旋转组合",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": ""
+    },
+    {
+      "path": "build/video-recovery26/before-phone/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "c6379351b80cd301067a2aca884c2cb475e1f842e825b6805343711672d861db",
+      "bytes": 133021455
+    },
+    {
+      "path": "build/video-recovery26/normal-mapped/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "861dcd0c621ece61150c38b9c61a81a474a70a11587cb5a31a0f5027aa2eb366",
+      "bytes": 34083273
+    },
+    {
+      "path": "build/video-recovery26/normal-mapped/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "8ef8adcacf212b39468ae26bd9193e6ff7e19e731e4dc1b7b7bcf9ef5ad532c6",
+      "bytes": 46183598
+    },
+    {
+      "path": "build/video-recovery26/normal-mapped/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "4cc77fc9bd20b8a8bf0087e1d0bc19cc75e8d83bcf21f2380e552f31258f023d",
+      "bytes": 46946741
+    },
+    {
+      "path": "build/video-recovery26/normal-mapped/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "a7831293ac8be8017989be5d522c993e5c417fbf5fbbd06c62979b69ed74d611",
+      "bytes": 46810597
+    },
+    {
+      "path": "build/video-recovery26/qa-phone/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "49a5c3b0739f0a10e548669030aeb1136ea7f5e8d81762d9423be579590db899",
+      "bytes": 133021455
+    },
+    {
+      "path": "build/video-recovery26/qa-mumu/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "7eb5a8e76faf762c1f7cc11ed2fc3adfa95cf715dbb9d1693e73c16990b82c87",
+      "bytes": 133021455
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "build/video-b-1226/fixtures/b.srt",
+      "sha256": "5912360f1c560ce53f8850b2eab89d027c11258ca90d076f696477bbba3496d0"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/b.vtt",
+      "sha256": "58fbc9730128a256ce2eccae3ac16bced9caa15ee5573e1cd837eb70e57eb89c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/bars.mp4",
+      "sha256": "0a6cac2a756fbd9e82a7c11a458bfbc181379f973c5a728b108ed8e0b95571e9"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/dark.mp4",
+      "sha256": "81ef243a8140e8079486e779c4ac9d5b4183383a259360fc15f9bfc3161ed349"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/long.mp4",
+      "sha256": "5ed094d8d0959eb123afefa2c80eed9c689581cbbad52a8d25f0f4505896ea07"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/portrait.mp4",
+      "sha256": "372ef172120bc39304c87b688482c47e3c4cfb9899009575f147be55679041f8"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/scope.mp4",
+      "sha256": "ae7f39a9e2db7d923157c5f91e6bea65793347247e46b0583ee2cafb54e456da"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/std.mp4",
+      "sha256": "f9afc4000ff4f1d3ae8e038e31b26603cb6310c5d1c2a717dddc82ac770dc2f1"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/white.mp4",
+      "sha256": "f1fc4ccc4d86390bd81d4820372b22d8278c5f9d9052403003de648dc799565c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/wide.mp4",
+      "sha256": "62312cfa8a6260deea6a97310cb03c1c4cd14cad7c7390b5ce9e277418c27d34"
+    }
+  ],
+  "limitations": [
+    "本轮设备使用应用专属目录合成样片。短窗为真机及模拟器上的内容区约束，不是系统分屏。",
+    "未运行实际公网流媒体、下载列表入口、画中画、真实 SAF 撤权和全字号矩阵。",
+    "CatalogProtocolTest.java 使用 Android runtime 与 org.json，按项目默认排除。Lint 0 errors、307 warnings。",
+    "首次构建失败与两项改前失败保留原始证据；复测分别见 BUILD、V05 和 V06。未发布。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "observations": {
+    "geometry": [
+      {
+        "play": [
+          455,
+          290,
+          169,
+          169
+        ],
+        "bar": [
+          68,
+          237,
+          944,
+          135
+        ],
+        "screen": [
+          0,
+          0,
+          1080,
+          563
+        ],
+        "gap": -82
+      },
+      {
+        "play": [
+          355,
+          155,
+          169,
+          169
+        ],
+        "bar": [
+          380,
+          372,
+          632,
+          135
+        ],
+        "screen": [
+          0,
+          0,
+          1080,
+          563
+        ],
+        "gap": 48
+      }
+    ],
+    "samples": {
+      "bars-full": {
+        "surface": [
+          0,
+          896,
+          1080,
+          607
+        ],
+        "source": [
+          640,
+          360
+        ],
+        "ratioError": 0.0008,
+        "bar": [
+          45,
+          2074,
+          990,
+          135
+        ],
+        "track": [
+          150,
+          159,
+          157
+        ],
+        "background": [
+          25,
+          25,
+          27
+        ],
+        "contrast": 6.47
+      },
+      "bars-inline": {
+        "surface": [
+          34,
+          330,
+          1012,
+          569
+        ],
+        "source": [
+          640,
+          360
+        ],
+        "ratioError": 0.0004,
+        "bar": [
+          57,
+          899,
+          966,
+          135
+        ],
+        "track": [
+          129,
+          138,
+          134
+        ],
+        "background": [
+          50,
+          52,
+          55
+        ],
+        "contrast": 3.52
+      },
+      "dark-full": {
+        "surface": [
+          0,
+          896,
+          1080,
+          607
+        ],
+        "source": [
+          640,
+          360
+        ],
+        "ratioError": 0.0008,
+        "bar": [
+          45,
+          2074,
+          990,
+          135
+        ],
+        "track": [
+          150,
+          159,
+          157
+        ],
+        "background": [
+          25,
+          25,
+          27
+        ],
+        "contrast": 6.47
+      },
+      "dark-inline": {
+        "surface": [
+          34,
+          330,
+          1012,
+          569
+        ],
+        "source": [
+          640,
+          360
+        ],
+        "ratioError": 0.0004,
+        "bar": [
+          57,
+          899,
+          966,
+          135
+        ],
+        "track": [
+          129,
+          138,
+          134
+        ],
+        "background": [
+          50,
+          52,
+          55
+        ],
+        "contrast": 3.52
+      },
+      "long-full": {
+        "surface": [
+          0,
+          896,
+          1080,
+          607
+        ],
+        "source": [
+          320,
+          180
+        ],
+        "ratioError": 0.0008,
+        "bar": [
+          45,
+          2074,
+          990,
+          135
+        ],
+        "track": [
+          150,
+          159,
+          157
+        ],
+        "background": [
+          25,
+          25,
+          27
+        ],
+        "contrast": 6.47
+      },
+      "long-inline": {
+        "surface": [
+          34,
+          330,
+          1012,
+          569
+        ],
+        "source": [
+          320,
+          180
+        ],
+        "ratioError": 0.0004,
+        "bar": [
+          57,
+          899,
+          966,
+          135
+        ],
+        "track": [
+          129,
+          138,
+          134
+        ],
+        "background": [
+          50,
+          52,
+          55
+        ],
+        "contrast": 3.52
+      },
+      "portrait-full": {
+        "surface": [
+          0,
+          240,
+          1080,
+          1920
+        ],
+        "source": [
+          360,
+          640
+        ],
+        "ratioError": 0.0,
+        "bar": [
+          45,
+          2074,
+          990,
+          135
+        ],
+        "track": [
+          150,
+          159,
+          157
+        ],
+        "background": [
+          28,
+          36,
+          41
+        ],
+        "contrast": 5.81
+      },
+      "portrait-inline": {
+        "surface": [
+          59,
+          330,
+          962,
+          1710
+        ],
+        "source": [
+          360,
+          640
+        ],
+        "ratioError": 0.0001,
+        "bar": [
+          57,
+          2040,
+          966,
+          135
+        ],
+        "track": [
+          123,
+          132,
+          127
+        ],
+        "background": [
+          22,
+          24,
+          24
+        ],
+        "contrast": 4.63
+      },
+      "scope-full": {
+        "surface": [
+          0,
+          974,
+          1080,
+          451
+        ],
+        "source": [
+          956,
+          400
+        ],
+        "ratioError": 0.002,
+        "bar": [
+          45,
+          2074,
+          990,
+          135
+        ],
+        "track": [
+          150,
+          159,
+          157
+        ],
+        "background": [
+          25,
+          25,
+          27
+        ],
+        "contrast": 6.47
+      },
+      "scope-inline": {
+        "surface": [
+          34,
+          330,
+          1012,
+          423
+        ],
+        "source": [
+          956,
+          400
+        ],
+        "ratioError": 0.001,
+        "bar": [
+          57,
+          753,
+          966,
+          135
+        ],
+        "track": [
+          124,
+          133,
+          129
+        ],
+        "background": [
+          32,
+          34,
+          35
+        ],
+        "contrast": 4.21
+      },
+      "std-full": {
+        "surface": [
+          0,
+          795,
+          1080,
+          810
+        ],
+        "source": [
+          480,
+          360
+        ],
+        "ratioError": 0.0,
+        "bar": [
+          45,
+          2074,
+          990,
+          135
+        ],
+        "track": [
+          150,
+          159,
+          157
+        ],
+        "background": [
+          25,
+          25,
+          27
+        ],
+        "contrast": 6.47
+      },
+      "std-inline": {
+        "surface": [
+          34,
+          330,
+          1012,
+          759
+        ],
+        "source": [
+          480,
+          360
+        ],
+        "ratioError": 0.0,
+        "bar": [
+          57,
+          1089,
+          966,
+          135
+        ],
+        "track": [
+          133,
+          142,
+          138
+        ],
+        "background": [
+          39,
+          41,
+          43
+        ],
+        "contrast": 4.33
+      },
+      "white-full": {
+        "surface": [
+          0,
+          896,
+          1080,
+          607
+        ],
+        "source": [
+          640,
+          360
+        ],
+        "ratioError": 0.0008,
+        "bar": [
+          45,
+          2074,
+          990,
+          135
+        ],
+        "track": [
+          150,
+          159,
+          157
+        ],
+        "background": [
+          25,
+          25,
+          27
+        ],
+        "contrast": 6.47
+      },
+      "white-inline": {
+        "surface": [
+          34,
+          330,
+          1012,
+          569
+        ],
+        "source": [
+          640,
+          360
+        ],
+        "ratioError": 0.0004,
+        "bar": [
+          57,
+          899,
+          966,
+          135
+        ],
+        "track": [
+          129,
+          138,
+          134
+        ],
+        "background": [
+          50,
+          52,
+          55
+        ],
+        "contrast": 3.52
+      },
+      "wide-full": {
+        "surface": [
+          0,
+          896,
+          1080,
+          607
+        ],
+        "source": [
+          640,
+          360
+        ],
+        "ratioError": 0.0008,
+        "bar": [
+          45,
+          2074,
+          990,
+          135
+        ],
+        "track": [
+          150,
+          159,
+          157
+        ],
+        "background": [
+          25,
+          25,
+          27
+        ],
+        "contrast": 6.47
+      },
+      "wide-inline": {
+        "surface": [
+          34,
+          330,
+          1012,
+          569
+        ],
+        "source": [
+          640,
+          360
+        ],
+        "ratioError": 0.0004,
+        "bar": [
+          57,
+          899,
+          966,
+          135
+        ],
+        "track": [
+          129,
+          138,
+          134
+        ],
+        "background": [
+          50,
+          52,
+          55
+        ],
+        "contrast": 3.52
+      }
+    },
+    "excluded": {
+      "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+    },
+    "deviceCommands": [
+      "build\\video-recovery26\\baseline\\commands.txt",
+      "build\\video-recovery26\\fixed\\commands.txt",
+      "build\\video-recovery26\\mumu-fixed\\commands.txt",
+      "build\\video-recovery26\\regression\\commands.txt"
+    ]
+  }
+}

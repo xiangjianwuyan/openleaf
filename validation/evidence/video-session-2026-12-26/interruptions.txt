@@ -1,0 +1,7 @@
+INSTRUMENTATION_RESULT: stream=
+missing caption fallback pos=7000 play=false speed=1.25
+unlocked pos=7000 play=false speed=1.25
+fallback return pos=7000 play=false speed=1.25
+PASS interruptions
+
+INSTRUMENTATION_CODE: -1

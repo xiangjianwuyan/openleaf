@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-23",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "96ec5c3 + existing local changes"
+  },
+  "change": {
+    "goal": "按小步治理方案建立可复用 RN 样式令牌，先降低公共样式的重复维护成本",
+    "expected": "主题文件提供间距、字号、圆角单一真源；公共 Chrome 和底部导航引用令牌，渲染数值保持不变",
+    "actual": "已新增 SPACE、TYPE、RADIUS 令牌并迁移公共组件样式；未改页面字号、导航结构或列表渲染策略",
+    "rootCauseEvidence": "源码检查发现公共 Chrome 与底部导航重复使用原始数字样式值；本轮只处理可直接复用的样式入口，不将尚未设备复现的状态重置或列表性能推测当作缺陷",
+    "files": [
+      {
+        "path": "rn-shell/src/theme.tsx",
+        "role": "新增共享间距、字号和圆角令牌，值对应原有样式数值"
+      },
+      {
+        "path": "rn-shell/src/App.tsx",
+        "role": "底部导航样式改为引用共享令牌"
+      },
+      {
+        "path": "rn-shell/src/components/Chrome.tsx",
+        "role": "公共导航、页头、按钮、面板等样式改为引用共享令牌"
+      },
+      {
+        "path": "app/src/main/assets/index.android.bundle",
+        "role": "从当前 RN 源码重新生成 Android bundle，包含工作区已有的 ExploreScreen 修改和本轮令牌引用"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "17.0.21.1",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "gradle": "",
+    "androidCompileSdk": "37 (source configuration)",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "npm test",
+      "exitCode": 0,
+      "result": "56 passed, 0 failed",
+      "log": "build/rn-ui-tokens-1223/npm-test.log"
+    },
+    {
+      "command": "npm run typecheck",
+      "exitCode": 0,
+      "result": "TypeScript check passed",
+      "log": "build/rn-ui-tokens-1223/typecheck.log"
+    },
+    {
+      "command": "npm run bundle:android",
+      "exitCode": 0,
+      "result": "Android RN bundle generated",
+      "log": "build/rn-ui-tokens-1223/bundle.log"
+    },
+    {
+      "command": ".\\gradlew.bat --no-daemon :app:assembleDebug --console=plain",
+      "exitCode": 1,
+      "result": "Prefab failed with CXX1429 from the non-ASCII Windows profile path"
+    },
+    {
+      "command": "python validation/build-android-windows.py",
+      "exitCode": 0,
+      "result": "assembleDebug and lintDebug passed; testDebugUnitTest was UP-TO-DATE",
+      "log": "build/rn-ui-tokens-1223/android-build.log"
+    },
+    {
+      "command": "python validation/check-rn-apk.py",
+      "exitCode": 0,
+      "result": "All four ABI APKs contain the expected RN runtime libraries and bundle"
+    },
+    {
+      "command": "adb devices -l; adb -s 39e2e16f shell dumpsys activity activities; adb -s 39e2e16f shell dumpsys package org.openleaf.reader.localreaderqa",
+      "exitCode": 0,
+      "result": "Authorized API 37 device found; QA package 0.72.0 / versionCode 84 is installed; foreground was MIUI Launcher"
+    },
+    {
+      "command": "adb -s 39e2e16f install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "exitCode": 1,
+      "result": "INSTALL_FAILED_USER_RESTRICTED: Install canceled by user; no app was launched"
+    },
+    {
+      "command": "git -c core.whitespace=cr-at-eol diff --check -- rn-shell/src/theme.tsx rn-shell/src/App.tsx rn-shell/src/components/Chrome.tsx app/src/main/assets/index.android.bundle",
+      "exitCode": 0,
+      "result": "Focused whitespace check passed"
+    }
+  ],
+  "checks": [
+    {
+      "id": "RN-TEST",
+      "name": "React Native tests",
+      "status": "PASS",
+      "passed": 56,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": ["build/rn-ui-tokens-1223/npm-test.log"]
+    },
+    {
+      "id": "RN-TYPECHECK",
+      "name": "TypeScript type check",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": ["build/rn-ui-tokens-1223/typecheck.log"]
+    },
+    {
+      "id": "RN-BUNDLE",
+      "name": "Android React Native bundle",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": ["build/rn-ui-tokens-1223/bundle.log"]
+    },
+    {
+      "id": "ANDROID-BUILD",
+      "name": "Android debug build and lint",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "testDebugUnitTest was UP-TO-DATE; compile and lint tasks completed in this run",
+      "evidence": ["build/rn-ui-tokens-1223/android-build.log"]
+    },
+    {
+      "id": "APK-CHECK",
+      "name": "RN APK content check",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": []
+    },
+    {
+      "id": "UI-BASELINE",
+      "name": "Same-device RN page baseline",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "The existing localreaderqa package was not launched because its persisted folder permissions and library state are unknown. A separate debug package was built, but device installation was canceled by Android with INSTALL_FAILED_USER_RESTRICTED.",
+      "evidence": []
+    },
+    {
+      "id": "UI-DEVICE",
+      "name": "Rendered UI and interaction verification",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "No safe isolated UI fixture or device data boundary was confirmed.",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/src/main/assets/index.android.bundle",
+      "packageName": "",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "000CFC5F91DC0D822949F5B30C4DD486EF6C0AA3AF70BAACA8C8840E72C60268"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "24CEB70783967BA18DC39C6D3289A3D69A3636E8645C41A01CD655CCF7740E05"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "Workspace had extensive pre-existing local changes, including rn-shell/src/screens/ExploreScreen.tsx and app/src/main/assets/index.android.bundle. Those were preserved; bundle generation used the current working source tree.",
+    "Token changes preserve existing numeric values, but no device screenshot or rendering comparison was captured.",
+    "Tab state persistence and ScrollView scalability remain unmodified because expected behavior and performance failure were not established on a safe isolated fixture.",
+    "The separately built debug APK could not be installed because Android returned INSTALL_FAILED_USER_RESTRICTED; no device launch or rendered UI comparison was performed."
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

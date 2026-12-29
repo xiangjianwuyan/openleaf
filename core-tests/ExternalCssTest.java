@@ -138,7 +138,7 @@ public final class ExternalCssTest {
         entries.put("META-INF/container.xml", "<?xml version='1.0'?><container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='OPS/book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>");
         entries.put("OPS/book.opf", "<?xml version='1.0'?><package xmlns='http://www.idpf.org/2007/opf' version='3.0' unique-identifier='id'><metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>CSS Gate</dc:title></metadata><manifest><item id='c1' href='c1.xhtml' media-type='application/xhtml+xml'/><item id='st' href='style.css' media-type='text/css'/></manifest><spine><itemref idref='c1'/></spine></package>");
         entries.put("OPS/style.css", "p {text-indent:2em} h1 {text-align:center;color:red}");
-        entries.put("OPS/c1.xhtml", "<?xml version='1.0'?><html xmlns='http://www.w3.org/1999/xhtml'><head><title>x</title></head><body>"
+        entries.put("OPS/c1.xhtml", "<?xml version='1.0'?><html xmlns='http://www.w3.org/1999/xhtml'><head><title>x</title><link rel='stylesheet' href='style.css'/></head><body>"
                 + "<h1>标题</h1><p>段落一</p><p id='m' align='center' style='color: blue;'>段落二</p></body></html>");
         java.io.File file = java.io.File.createTempFile("openleaf-css-gate-", ".epub");
         try {

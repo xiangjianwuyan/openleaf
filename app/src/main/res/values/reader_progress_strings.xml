@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 文件名：reader_progress_strings.xml；模块：Android 阅读器；职责：共用阅读面板及其关联设置文案。 -->
+<resources>
+    <string name="reader_jump_preview">第 %1$d 章 · %2$s　%3$s</string>
+    <string name="reader_jump_history">后退 %1$d 条 · 前进 %2$d 条（普通翻页不会写入历史）</string>
+    <string name="reader_jump_percent">全书 %1$d%% · 第 %2$d 章</string>
+    <string name="reader_jump_title">精确跳转</string>
+    <string name="reader_jump_action">跳转</string>
+    <string name="reader_jump_hint">%1$s，点按打开精确跳转</string>
+    <string name="reader_progress_chapter">第 %1$d/%2$d 章</string>
+    <string name="reader_progress_single">全书仅 1 章</string>
+    <string name="reader_progress_pages">%1$s · 本章 %2$d/%3$d 页</string>
+    <string name="reader_progress_estimate">全书约 %1$d/%2$d 页</string>
+    <string name="reader_speech">朗读</string>
+    <string name="reader_speech_start">从本章开头朗读</string>
+    <string name="reader_speech_timer_idle">开始朗读后可设置</string>
+    <string name="reader_speech_timer_source">正在控制：%1$s · %2$s</string>
+    <string name="reader_speech_rate">语速　%1$s</string>
+    <string name="reader_cycle_label">%1$s · %2$s（点按切换）</string>
+    <string name="reader_layout_value">%1$s：%2$s</string>
+    <string name="reader_original_style">保留原书配色与字体</string>
+    <string name="reader_original_layout">使用原书排版</string>
+    <string name="reader_serif_fallback">缺少中文字体时使用衬线字体</string>
+    <string name="reader_original_layout_note">行距、段距、页边距、对齐和缩进由原书决定。开启会同时保留原书样式、启用衬线字体回退，并将本书行距和段距重置为「原样」。关闭后不会恢复之前的设置。</string>
+    <string name="reader_original_spacing_hint">如需调整间距，请在更多设置中关闭「使用原书排版」。</string>
+</resources>

@@ -25,7 +25,7 @@ final class SpectrumView extends View {
         low.setColor(0xFFC0603C);   // 低频：暖橙
         mid.setColor(0xFF5B8C7B);   // 中频：墨绿
         high.setColor(0xFF3E6E9E);  // 高频：冷蓝
-        bg.setColor(0xFFE7E5E4);
+        bg.setColor(Ui.LINE); // 底轨走素笺 paper-border；三段频谱为数据色保留
     }
 
     /** UI 线程调用：换入新的频谱快照（副本）。 */

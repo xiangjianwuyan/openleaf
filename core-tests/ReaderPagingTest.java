@@ -14,6 +14,11 @@ public final class ReaderPagingTest {
         expect(pages.firstLine(2) == 4 && pages.endLine(2) == 5);
         expect(pages.firstLine(3) == 5 && pages.endLine(3) == 7);
         expect(pages.pageForLine(-1) == 0 && pages.pageForLine(7) == 3 && pages.pageForLine(4) == 2);
+        ReaderPaging overlap = ReaderPaging.fromLineBottoms(new int[]{10, 20, 30, 40, 50}, 20, true);
+        expect(overlap.count() == 4 && overlap.endLine(0) == 2 && overlap.firstLine(1) == 1);
+        expect(overlap.pageForLine(1) == 1 && overlap.endLine(3) == 5);
+        ReaderPaging oneLine = ReaderPaging.fromLineBottoms(new int[]{30, 60, 90}, 10, true);
+        expect(oneLine.count() == 3 && oneLine.firstLine(1) == 1);
         Random random = new Random(71);
         for (int fixture = 0; fixture < 200; fixture++) {
             int n = 1 + random.nextInt(100);

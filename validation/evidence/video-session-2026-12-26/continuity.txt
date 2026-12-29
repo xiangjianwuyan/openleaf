@@ -1,0 +1,16 @@
+INSTRUMENTATION_RESULT: stream=
+enter pos=30000 play=false speed=1.25
+return pos=42000 play=false speed=1.25
+explicit zero pos=0 play=false speed=1.25
+selected track=zh
+srt pos=7000 play=false speed=1.25
+vtt pos=7000 play=false speed=1.25
+return with track and cue pos=7000 play=false speed=1.25
+removed subtitle pos=7000 play=false speed=1.25
+playing enter pos=7271 play=true speed=1.25
+playing return pos=7422 play=true speed=1.25
+replay 1 pos=0 play=true speed=1.25
+replay 2 pos=0 play=true speed=1.25
+PASS continuity
+
+INSTRUMENTATION_CODE: -1

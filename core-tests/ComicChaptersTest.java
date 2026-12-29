@@ -11,9 +11,30 @@ public final class ComicChaptersTest {
         subdirsAsChapters();
         rootImagesFallback();
         stableIds();
+        cacheRoundTrip();
         globalKeysMatchFlatFlow();
         malformedInput();
         System.out.println("ComicChaptersTest: " + passed + " checks passed");
+    }
+
+    /** 直接覆盖中文章名、根目录同名、标点归一化和长名字截断导致的冲突。 */
+    private static void cacheRoundTrip() {
+        String prefix = "a".repeat(80);
+        List<String> pages = List.of("1.png", "root/2.png", "第10章/1.png", "第2章/1.png",
+                "a b/1.png", "a_b/1.png", prefix + "1/1.png", prefix + "2/1.png");
+        List<ComicFlow.Segment> chapters = ComicChapters.fromEntryNames(pages);
+        Set<String> ids = new HashSet<>();
+        for (ComicFlow.Segment chapter : chapters) {
+            eq(true, ComicChapters.validCacheId(chapter.eid));
+            eq(true, ids.add(chapter.eid));
+        }
+        eq(pages.size(), ids.size());
+        for (String unsafe : List.of("", ".", "..", "../a", "a|b", "a\\b", "a\nb", prefix + "a"))
+            eq(false, ComicChapters.validCacheId(unsafe));
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i <= ComicChapters.MAX_CHAPTERS; i++) many.add(i + "/1.png");
+        eq(true, ComicChapters.fromEntryNames(many).isEmpty());
+        passed++;
     }
 
     private static void filesAsChapters() {
@@ -41,6 +62,14 @@ public final class ComicChaptersTest {
         eq("ch01/001.png", segs.get(0).images.get(0));
         eq("ch02", segs.get(1).eid);
         eq("ch10", segs.get(2).eid);
+        // 章内遇到数值相同的页名时，应与文件夹打包、按归档页码分章使用相同的次序。
+        eq(List.of("A/01.jpg", "A/1.jpg"),
+                ComicChapters.fromEntryNames(List.of("A/1.jpg", "A/01.jpg")).get(0).images);
+        // 缓存安全化会使两个章名相同，展示时仍要保留原名和大小写。
+        var wrapped = ComicChapters.fromEntryNames(List.of("卷/Part A/1.jpg", "卷/Part_A/1.jpg"));
+        eq("Part A", ComicChapters.directoryTitle(wrapped.get(0), "卷/"));
+        eq("Part_A", ComicChapters.directoryTitle(wrapped.get(1), "卷/"));
+        eq(false, wrapped.get(0).eid.equals(wrapped.get(1).eid));
         passed++;
     }
 

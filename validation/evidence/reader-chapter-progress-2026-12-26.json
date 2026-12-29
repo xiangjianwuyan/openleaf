@@ -1,0 +1,713 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + existing local changes"
+  },
+  "change": {
+    "goal": "诊断进度面板并设计最小改造",
+    "expected": "跨章、翻页、历史各按目标是否存在独立启用，百分比可定位到章内",
+    "actual": "单章无跨章目标仍 enabled；TXT 灰色下一页可滚动，滑块半程和末端返回开头",
+    "rootCauseEvidence": "ReadestReaderChrome.java:469; EpubActivity.java:247,324; ReaderActivity.java:860,896,1668,2348; 见同轮 steps",
+    "files": [
+      "报告/阅读器章节进度诊断与改造方案-2026-12-26.md",
+      "报告/阅读器章节进度对照-2026-12-26.png",
+      "validation/evidence/reader-chapter-progress-2026-12-26.json"
+    ]
+  },
+  "environment": {
+    "os": "Windows 10.0.26300; adb 37.0.3",
+    "jdk": "",
+    "node": "",
+    "gradle": "",
+    "androidCompileSdk": "",
+    "deviceModel": "MuMu 22041211A 1920×1080 280dpi",
+    "androidApi": "35",
+    "adbSerial": "127.0.0.1:16576"
+  },
+  "commands": [
+    "adb devices -l",
+    "adb -s 127.0.0.1:16576 shell dumpsys package org.openleaf.reader.localreaderqa",
+    "adb -s 127.0.0.1:16576 shell dumpsys activity activities",
+    "adb -s 127.0.0.1:16576 shell sha256sum <QA base.apk 或样书实际路径>",
+    "adb -s 127.0.0.1:16576 shell am start -W -n org.openleaf.reader.localreaderqa/org.openleaf.reader.RnShellActivity",
+    "adb -s 127.0.0.1:16576 shell input tap 120 612",
+    "python build/reader-nav-20261226/check.py 00 阅读进度与跳转:01",
+    "python build/reader-nav-20261226/check.py @01 下一章:02-first-nextchapter 下一页:03-nextpage 下一章:04-mid-nextchapter 上一章:05-mid-prevchapter",
+    "adb -s 127.0.0.1:16576 shell input tap 1878 821",
+    "python multi.py / text.py / txtscroll.py (scripts in build/reader-nav-20261226, run sequentially with shelf positioning; see steps, not a replay command)",
+    "adb -s 127.0.0.1:16576 exec-out uiautomator dump /dev/tty",
+    "adb -s 127.0.0.1:16576 exec-out screencap -p"
+  ],
+  "checks": [
+    {
+      "id": "D1",
+      "name": "单章中间页和末页的章键可用态",
+      "status": "FAIL",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-nav-20261226/01.png",
+        "build/reader-nav-20261226/02-first-nextchapter.png",
+        "build/reader-nav-20261226/03-nextpage.png",
+        "build/reader-nav-20261226/04-mid-nextchapter.png",
+        "build/reader-nav-20261226/05-mid-prevchapter.png",
+        "build/reader-nav-20261226/06-end.png",
+        "build/reader-nav-20261226/07-end-prevchapter.png",
+        "build/reader-nav-20261226/08-end-nextchapter.png"
+      ]
+    },
+    {
+      "id": "D2",
+      "name": "单章实际翻页、定位末页",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-nav-20261226/03-nextpage.png",
+        "build/reader-nav-20261226/06-end.png",
+        "build/reader-nav-20261226/09-end-prevpage.png"
+      ]
+    },
+    {
+      "id": "D3",
+      "name": "双章切章、后退、前进、上一章",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-nav-20261226/13-multi-start.png",
+        "build/reader-nav-20261226/14-multi-nextchapter.png",
+        "build/reader-nav-20261226/15-multi-back.png",
+        "build/reader-nav-20261226/16-multi-forward.png",
+        "build/reader-nav-20261226/17-multi-prevchapter.png"
+      ]
+    },
+    {
+      "id": "D4",
+      "name": "TXT 滚动页键的可用态",
+      "status": "FAIL",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-nav-20261226/22-txt-end.png",
+        "build/reader-nav-20261226/23-txt-next.png"
+      ]
+    },
+    {
+      "id": "D5",
+      "name": "TXT 单章滑块 50%、100% 和拖动",
+      "status": "FAIL",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-nav-20261226/20-txt-panel.png",
+        "build/reader-nav-20261226/21-txt-half.png",
+        "build/reader-nav-20261226/22-txt-end.png",
+        "build/reader-nav-20261226/23-txt-next.png",
+        "build/reader-nav-20261226/26-txt-drag.png"
+      ]
+    },
+    {
+      "id": "D6",
+      "name": "TXT 页头和面板数字首开一致",
+      "status": "FAIL",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-nav-20261226/20-txt-panel.png"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "0d37c7f8e856bdfc0778af5095a9c60252b57dd286937b1aa2d59aabed5f5562"
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "name": "smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "name": "qa-two-chapters.epub",
+      "sha256": "5cab8208876640d6ed5379f6f65a4de9e83ddfe0bdc3c5bab2d3b4655e2b7935"
+    }
+  ],
+  "limitations": [
+    "本轮仅做既有 QA 包定向复现，未构建、未执行回归全套，未操作真机。截图 APK 身份未知。",
+    "图 2、3 仅核对截图与源码；取消手势、快速连点、竖排、读屏、故障注入、MOBI 及线上书源未实测。",
+    "步骤 00–10 和 12–17、19–26 对应隔离样书。图像原件及控件快照保存在 build/reader-nav-20261226/。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "key_order": [
+    "上一章",
+    "上一页",
+    "返回上次位置",
+    "前进到下次位置",
+    "下一页",
+    "下一章"
+  ],
+  "notes": "enabled 为 UI Automator 观测；ink 为键中心 46×50px 最暗像素，仅用于区分深浅；正文采样范围 [0,193,1920,650)，重复文本的哈希不能单独作为定位依据。",
+  "steps": [
+    {
+      "step": "00",
+      "action": "打开单章 EPUB",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": []
+    },
+    {
+      "step": "01",
+      "action": "展开进度",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 1/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "cfb6c8c63a58fb37b4c2a639097f37c693f16bf86eb56dd1b54f1e881dacb377"
+    },
+    {
+      "step": "02-first-nextchapter",
+      "action": "下一章",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 1/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "cfb6c8c63a58fb37b4c2a639097f37c693f16bf86eb56dd1b54f1e881dacb377"
+    },
+    {
+      "step": "03-nextpage",
+      "action": "下一页",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 2/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "2ae779f22fc0d675ac09c39c456bab1b8a9b360d89768d63b49cdd7cdd6552c9"
+    },
+    {
+      "step": "04-mid-nextchapter",
+      "action": "下一章",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 2/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "2ae779f22fc0d675ac09c39c456bab1b8a9b360d89768d63b49cdd7cdd6552c9"
+    },
+    {
+      "step": "05-mid-prevchapter",
+      "action": "上一章",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 2/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "2ae779f22fc0d675ac09c39c456bab1b8a9b360d89768d63b49cdd7cdd6552c9"
+    },
+    {
+      "step": "06-end",
+      "action": "点按 100%",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 10/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#1D201D",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6"
+      ],
+      "body_crop_sha256": "b27a29ef68357f09ffd118642e52807a00c473e0fbdfbf1af4bf8c966a332707"
+    },
+    {
+      "step": "07-end-prevchapter",
+      "action": "上一章",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 10/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#1D201D",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6"
+      ],
+      "body_crop_sha256": "b27a29ef68357f09ffd118642e52807a00c473e0fbdfbf1af4bf8c966a332707"
+    },
+    {
+      "step": "08-end-nextchapter",
+      "action": "下一章",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 10/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#1D201D",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6"
+      ],
+      "body_crop_sha256": "b27a29ef68357f09ffd118642e52807a00c473e0fbdfbf1af4bf8c966a332707"
+    },
+    {
+      "step": "09-end-prevpage",
+      "action": "上一页",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 9/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#1D201D",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "85d9840c26a8bed4933a8f93723803cabac92a96013bca781920fa3ab27b0003"
+    },
+    {
+      "step": "10-reset",
+      "action": "点按 0% 复原",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "第 1 / 1 章  ·  本章 1/10 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1D201D",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "cfb6c8c63a58fb37b4c2a639097f37c693f16bf86eb56dd1b54f1e881dacb377"
+    },
+    {
+      "step": "12-multi",
+      "action": "启动双章回归夹具",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "QA 第1章"
+      ]
+    },
+    {
+      "step": "13-multi-start",
+      "action": "展开进度",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "QA 第1章",
+        "第 1 / 2 章  ·  本章 1/36 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "784cc57de67dffd994100e5769cde3facc8262d7f8adf0c13e663dc9bb938ddd"
+    },
+    {
+      "step": "14-multi-nextchapter",
+      "action": "下一章",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "QA 第2章",
+        "第 2 / 2 章  ·  本章 1/36 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#1D201D",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "3ab07faf1d05d859e3633a78df86713592285175cd31680852051503a79543e3"
+    },
+    {
+      "step": "15-multi-back",
+      "action": "返回上次位置",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "QA 第1章",
+        "第 1 / 2 章  ·  本章 1/36 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1D201D",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "784cc57de67dffd994100e5769cde3facc8262d7f8adf0c13e663dc9bb938ddd"
+    },
+    {
+      "step": "16-multi-forward",
+      "action": "前进到下次位置",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "QA 第2章",
+        "第 2 / 2 章  ·  本章 1/36 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#1E201D",
+        "#1E201D",
+        "#1D201D",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "3ab07faf1d05d859e3633a78df86713592285175cd31680852051503a79543e3"
+    },
+    {
+      "step": "17-multi-prevchapter",
+      "action": "上一章",
+      "screen": "org.openleaf.reader.EpubActivity",
+      "labels": [
+        "QA 第1章",
+        "第 1 / 2 章  ·  本章 1/36 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1D201D",
+        "#ABAAA6",
+        "#1E201D",
+        "#1E201D"
+      ],
+      "body_crop_sha256": "784cc57de67dffd994100e5769cde3facc8262d7f8adf0c13e663dc9bb938ddd"
+    },
+    {
+      "step": "19-txt",
+      "action": "打开单章 TXT",
+      "screen": "org.openleaf.reader.ReaderActivity",
+      "labels": [
+        "smoke  ·  第 1 / 1 章  ·  第 1 / 1 页"
+      ]
+    },
+    {
+      "step": "20-txt-panel",
+      "action": "展开进度",
+      "screen": "org.openleaf.reader.ReaderActivity",
+      "labels": [
+        "smoke  ·  第 1 / 1 章  ·  第 1 / 1 页",
+        "第 1 / 24 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6"
+      ],
+      "thumb_center_x_px": 61.0,
+      "body_crop_sha256": "504b23a741f1705d1f48d9867f043abbe4de5c5c08ea87ecffb617bce0ca1a22"
+    },
+    {
+      "step": "21-txt-half",
+      "action": "点按 50%",
+      "screen": "org.openleaf.reader.ReaderActivity",
+      "labels": [
+        "smoke  ·  第 1 / 1 章  ·  第 1 / 24 页",
+        "第 1 / 24 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6"
+      ],
+      "thumb_center_x_px": 61.0,
+      "body_crop_sha256": "504b23a741f1705d1f48d9867f043abbe4de5c5c08ea87ecffb617bce0ca1a22"
+    },
+    {
+      "step": "22-txt-end",
+      "action": "点按 100%",
+      "screen": "org.openleaf.reader.ReaderActivity",
+      "labels": [
+        "smoke  ·  第 1 / 1 章  ·  第 1 / 24 页",
+        "第 1 / 24 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6"
+      ],
+      "thumb_center_x_px": 61.0,
+      "body_crop_sha256": "504b23a741f1705d1f48d9867f043abbe4de5c5c08ea87ecffb617bce0ca1a22"
+    },
+    {
+      "step": "23-txt-next",
+      "action": "下一页",
+      "screen": "org.openleaf.reader.ReaderActivity",
+      "labels": [
+        "smoke  ·  第 1 / 1 章  ·  第 1 / 24 页",
+        "第 1 / 24 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6"
+      ],
+      "thumb_center_x_px": 133.0,
+      "body_crop_sha256": "7fc32a852c46ce4486f3c7fbfcb1eb66de0b5fc559c77edc74533eb363988e60"
+    },
+    {
+      "step": "26-txt-drag",
+      "action": "实际拖至 50%",
+      "screen": "org.openleaf.reader.ReaderActivity",
+      "labels": [
+        "smoke  ·  第 1 / 1 章  ·  第 1 / 24 页",
+        "第 1 / 24 页"
+      ],
+      "enabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "ink": [
+        "#ABAAA6",
+        "#ABAAA6",
+        "#1D201D",
+        "#ABAAA6",
+        "#ABAAA6",
+        "#ABAAA6"
+      ],
+      "thumb_center_x_px": 61.0,
+      "body_crop_sha256": "504b23a741f1705d1f48d9867f043abbe4de5c5c08ea87ecffb617bce0ca1a22"
+    }
+  ]
+}

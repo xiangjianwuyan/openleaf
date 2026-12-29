@@ -8,6 +8,7 @@ public final class PdfViewOptionsTest {
         zoomLevels();
         gestureSnapping();
         renderWidthBounds();
+        fitPageBounds();
         invertMatrix();
         System.out.println("PASS: " + passed + " pdf view option checks");
     }
@@ -37,6 +38,19 @@ public final class PdfViewOptionsTest {
         eq(300, PdfViewOptions.renderWidth(100, 3, 2048), "3× 放大");
         eq(2048, PdfViewOptions.renderWidth(1000, 3, 2048), "不得超过硬上限");
         eq(1, PdfViewOptions.renderWidth(0, 0, 2048), "非法屏宽返回 1");
+        passed++;
+    }
+
+    private static void fitPageBounds() {
+        int[] tall = PdfViewOptions.fitPage(600, 1200, 400, 600);
+        eq(300, tall[0], "按高适配时等比缩宽");
+        eq(600, tall[1], "按高适配");
+        int[] wide = PdfViewOptions.fitPage(1200, 600, 400, 600);
+        eq(400, wide[0], "按宽适配");
+        eq(200, wide[1], "按宽适配时等比缩高");
+        int[] extreme = PdfViewOptions.fitPage(1, Integer.MAX_VALUE, 400, 600);
+        eq(1, extreme[0], "至少一像素且乘积不溢出");
+        eq(600, extreme[1], "极长页仍限制高度");
         passed++;
     }
 

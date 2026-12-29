@@ -9,7 +9,7 @@ $tmp = Join-Path $repo 'build\epub-test-temp'
 $logs = Join-Path $workspace 'deliverables\evidence-epub-0631\core'
 New-Item -ItemType Directory -Force -Path $out,$tmp,$logs | Out-Null
 $core = @(Get-ChildItem -LiteralPath (Join-Path $repo 'app\src\main\java\org\openleaf\reader\core') -Filter '*.java' -File | ForEach-Object FullName)
-$helpers = @('LocalTextDocument.java','PluginTextReport.java','ReaderPaging.java') | ForEach-Object { Join-Path $repo ('app\src\main\java\org\openleaf\reader\' + $_) }
+$helpers = @('LocalTextDocument.java','ExtensionPackTextReport.java','ReaderPaging.java') | ForEach-Object { Join-Path $repo ('app\src\main\java\org\openleaf\reader\' + $_) }
 $tests = @(Get-ChildItem -LiteralPath (Join-Path $repo 'core-tests') -Filter '*Test.java' -File | Where-Object Name -ne 'CatalogProtocolTest.java')
 $probes = @(Get-ChildItem -LiteralPath (Join-Path $repo 'core-tests') -Filter '*Probe.java' -File | Where-Object Name -ne 'StyleDraftProbe.java' | ForEach-Object FullName)
 & (Join-Path $env:JAVA_HOME 'bin\javac.exe') -encoding UTF-8 --release 17 -d $out @core @helpers @probes @($tests.FullName)

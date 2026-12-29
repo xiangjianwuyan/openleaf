@@ -63,7 +63,7 @@ final class JobRetryRunner {
             if (jobId.equals(candidate.id)) { job = candidate; break; }
         }
         if (job == null) return NOTHING_TO_RETRY;
-        boolean folderKind = "folder".equals(job.kind);
+        boolean folderKind = SqliteJobRepository.isFolder(job.kind);
         if (!folderKind && !"import".equals(job.kind)) return UNSUPPORTED;
         if (isRunning(jobId)) return ALREADY_RUNNING;
         Uri tree = folderKind && job.sourceTree != null && !job.sourceTree.isEmpty()
@@ -79,7 +79,7 @@ final class JobRetryRunner {
         ACTIVE.put(jobId, signal);
         // No Activity or UI object crosses onto the worker; the run never calls back into the UI.
         Executors.defaultThreadFactory()
-                .newThread(new Retry(app, jobs, jobId, folderKind, tree, all, targets, signal)).start();
+                .newThread(new Retry(app, jobs, jobId, job.kind, tree, all, targets, signal)).start();
         return targets.size();
     }
 
@@ -108,18 +108,20 @@ final class JobRetryRunner {
         private final SqliteJobRepository jobs;
         private final String jobId;
         private final boolean folderKind;
+        private final boolean grouped;
         private final Uri tree;
         private final List<ContentContracts.JobItem> all;
         private final List<ContentContracts.JobItem> targets;
         private final CancellationSignal signal;
 
-        Retry(Context app, SqliteJobRepository jobs, String jobId, boolean folderKind, Uri tree,
+        Retry(Context app, SqliteJobRepository jobs, String jobId, String kind, Uri tree,
               List<ContentContracts.JobItem> all, List<ContentContracts.JobItem> targets,
               CancellationSignal signal) {
             this.app = app;
             this.jobs = jobs;
             this.jobId = jobId;
-            this.folderKind = folderKind;
+            this.folderKind = SqliteJobRepository.isFolder(kind);
+            this.grouped = SqliteJobRepository.FOLDER.equals(kind);
             this.tree = tree;
             this.all = all;
             this.targets = targets;
@@ -156,19 +158,24 @@ final class JobRetryRunner {
                     try {
                         String folderId = null;
                         if (folderKind && tree != null) {
-                            String parent = parentOf(item.relativePath);
+                            // 保留原始相对路径供错误定位，但平铺重试不能为已完成的子书新增分组。
+                            String parent = grouped ? parentOf(item.relativePath) : "";
                             folderId = folders.get(parent);
                             if (folderId == null) {
                                 folderId = store.ensureImportFolder(tree, rootName, parent);
                                 folders.put(parent, folderId);
                             }
                         }
-                        BookStore.ImportResult result = store.importUri(Uri.parse(item.uri), signal, folderId,
-                                (name, phase, bytes, total) -> { /* 无 UI：进度不推送 */ },
-                                baseName(item.relativePath), item.format);
-                        bookId = result.book == null ? null : result.book.id;
-                        next = result.duplicate
-                                ? ContentContracts.ItemState.DUPLICATE : ContentContracts.ItemState.DONE;
+                        // 一个失败来源可包含已成功的漫画。完整重试时复用相同的内容去重和目录逻辑。
+                        BookStore.ImportBatch batch = store.importSelection(Uri.parse(item.uri), tree,
+                                signal, folderId, null, baseName(item.relativePath), item.format);
+                        if (batch.stopped) {
+                            canceled = true;
+                            break;
+                        }
+                        bookId = batch.firstBookId;
+                        next = batch.state();
+                        reason = String.join("；", batch.failures);
                     } catch (OperationCanceledException stopped) {
                         canceled = true;
                         break;

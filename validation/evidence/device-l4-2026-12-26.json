@@ -1,0 +1,3440 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "936781ea2683d3beef81a92d4a76f8227a3f24b6b86318adcdd1b6b05a90ca7e",
+    "sourceHead": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "sourceManifestSha256": "e869b05c2865d3e001133ee2e1082fca41829fea4555e3b3e9ea72bf3061de22",
+    "checkedAt": "2026-12-26T13:15:27.234+08:00",
+    "snapshotAt": "2026-12-26T11:02:12.724699+08:00"
+  },
+  "change": {
+    "goal": "同一候选双设备门禁与 D1/D4/D5/D6、V07-other/V06-other 复测",
+    "expected": "高频点按不增加；显隐保位；已支持入口可达，无应用崩溃。",
+    "actual": "真机安装受限；MuMu 阅读四项通过。SAF 主视频交接全屏发生两次应用崩溃；不具备发布条件。",
+    "rootCauseEvidence": "两次指向同一主片 URI。冻结源码 VideoPlayerActivity.createIntent/handoff 将该 URI 及读授权标记传入 Intent；MediaSourceActivity.enterFullscreen:833 仅捕获 ActivityNotFoundException，未处理系统抛出的 SecurityException。未证实 URI 授权消失原因，也未证明主动撤权。",
+    "files": [
+      "validation/evidence/device-l4-2026-12-26.json",
+      "报告/双设备门禁复测报告-2026-12-26.md",
+      "build/device-l4-20261226/raw-index6.json",
+      "build/device-l4-20261226/final-audit6.json",
+      "build/device-l4-20261226/resume.py",
+      "build/device-l4-20261226/window6.py",
+      "build/device-l4-20261226/close6.py"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.0",
+    "jdk": "17.0.21.1",
+    "gradle": "9.4.1",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "6.0.3 (workspace)",
+    "androidCompileSdk": 37,
+    "buildTools": "37.0.0",
+    "ndk": "27.0.12077973",
+    "cmake": "3.22.1",
+    "substUsed": true,
+    "fallbackUsed": false,
+    "buildEnvironmentSource": "build/lane-apk-20261226/candidate-apk.json",
+    "deviceModel": [
+      "24117RK2CC",
+      "22041211A (MuMu)"
+    ],
+    "androidApi": [
+      37,
+      35
+    ],
+    "adbSerial": [
+      "39e2e16f",
+      "127.0.0.1:16576"
+    ]
+  },
+  "commands": [
+    "build/device-l4-20261226/m/base-cold/commands.jsonl",
+    "build/device-l4-20261226/m/base-media/commands.jsonl",
+    "build/device-l4-20261226/m/base-resume/commands.jsonl",
+    "build/device-l4-20261226/m/base-ui/commands.jsonl",
+    "build/device-l4-20261226/m/capabilities4/commands.jsonl",
+    "build/device-l4-20261226/m/install/commands.jsonl",
+    "build/device-l4-20261226/m/pre/commands.jsonl",
+    "build/device-l4-20261226/m/pre2/commands.jsonl",
+    "build/device-l4-20261226/m/pre3/commands.jsonl",
+    "build/device-l4-20261226/m/pre4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-back/commands.jsonl",
+    "build/device-l4-20261226/m/rc-back-isolated/commands.jsonl",
+    "build/device-l4-20261226/m/rc-caption4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-cold/commands.jsonl",
+    "build/device-l4-20261226/m/rc-confirm6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-control4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-control5/commands.jsonl",
+    "build/device-l4-20261226/m/rc-controls/commands.jsonl",
+    "build/device-l4-20261226/m/rc-download4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-epub4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-final6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-full4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-grant-check6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-install4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-local-ended/commands.jsonl",
+    "build/device-l4-20261226/m/rc-local4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-local5/commands.jsonl",
+    "build/device-l4-20261226/m/rc-local6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-matrix6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-restore6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-saf-prepare/commands.jsonl",
+    "build/device-l4-20261226/m/rc-split6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-test/commands.jsonl",
+    "build/device-l4-20261226/m/rc-txt/commands.jsonl",
+    "build/device-l4-20261226/m/rc-txt-start4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-txt2/commands.jsonl",
+    "build/device-l4-20261226/m/rc-txt4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-v06-open/commands.jsonl",
+    "build/device-l4-20261226/m/rc-video-actions6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-video4/commands.jsonl",
+    "build/device-l4-20261226/m/rc-visibility6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-window-info/commands.jsonl",
+    "build/device-l4-20261226/m/rc-window6/commands.jsonl",
+    "build/device-l4-20261226/m/rc-windowcue6/commands.jsonl",
+    "build/device-l4-20261226/m/reinstall/commands.jsonl",
+    "build/device-l4-20261226/p/pre/commands.jsonl",
+    "build/device-l4-20261226/p/pre-resume/commands.jsonl",
+    "build/device-l4-20261226/p/rc-confirm6/commands.jsonl"
+  ],
+  "checks": [
+    {
+      "id": "P-INSTALL",
+      "name": "真机安装与对照",
+      "status": "BLOCKED",
+      "serial": "39e2e16f",
+      "observation": "前次记录为异签名旧包；续验前已查不到 QA 包，版本和 SHA 为空。普通安装被系统拒绝 INSTALL_FAILED_USER_RESTRICTED: Install canceled by user；安装后仍无包。没有卸载、清数据或操作其他前台应用。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "前次记录为异签名旧包；续验前已查不到 QA 包，版本和 SHA 为空。普通安装被系统拒绝 INSTALL_FAILED_USER_RESTRICTED: Install canceled by user；安装后仍无包。没有卸载、清数据或操作其他前台应用。",
+      "evidence": [
+        "build/device-l4-20261226/p/rc-confirm6/devices.txt",
+        "build/device-l4-20261226/p/rc-confirm6/preflight.json",
+        "build/device-l4-20261226/p/rc-confirm6/commands.jsonl",
+        "build/device-l4-20261226/p/rc-confirm6/install.log",
+        "build/device-l4-20261226/p/rc-confirm6/after.json",
+        "build/device-l4-20261226/p/rc-confirm6/cert.txt",
+        "build/device-l4-20261226/p/pre/before.json",
+        "build/device-l4-20261226/p/pre/signing.json",
+        "build/device-l4-20261226/p/pre-resume/env.json"
+      ],
+      "note": "前次记录为异签名旧包；续验前已查不到 QA 包，版本和 SHA 为空。普通安装被系统拒绝 INSTALL_FAILED_USER_RESTRICTED: Install canceled by user；安装后仍无包。没有卸载、清数据或操作其他前台应用。"
+    },
+    {
+      "id": "M-INSTALL",
+      "name": "MuMu 候选安装和身份",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "沿用本轮 12:31 安装的 QA 与 AndroidTest；两者与 L3 台账字节一致，续验前后路径、版本和 SHA 核对无变化。13 份设备夹具逐一同哈希。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-install4/install-qa.log",
+        "build/device-l4-20261226/m/rc-install4/install-test.log",
+        "build/device-l4-20261226/m/rc-install4/installed.json",
+        "build/device-l4-20261226/m/rc-install4/installed-test.json",
+        "build/device-l4-20261226/m/rc-confirm6/devices.txt",
+        "build/device-l4-20261226/m/rc-confirm6/preflight.json",
+        "build/device-l4-20261226/m/rc-confirm6/before.json",
+        "build/device-l4-20261226/m/rc-confirm6/fixtures.json",
+        "build/device-l4-20261226/m/rc-final6/verifiedTest.json",
+        "build/device-l4-20261226/m/rc-install4/begin.json",
+        "build/device-l4-20261226/m/rc-install4/end.json",
+        "build/device-l4-20261226/m/rc-install4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-install4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-install4/qa-events.log",
+        "build/device-l4-20261226/m/rc-install4/crash.log",
+        "build/device-l4-20261226/m/rc-install4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-confirm6/end.json",
+        "build/device-l4-20261226/m/rc-confirm6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-confirm6/fixtures.txt",
+        "build/device-l4-20261226/m/rc-final6/begin.json",
+        "build/device-l4-20261226/m/rc-final6/end.json",
+        "build/device-l4-20261226/m/rc-final6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-final6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-final6/qa-events.log",
+        "build/device-l4-20261226/m/rc-final6/crash.log",
+        "build/device-l4-20261226/m/rc-final6/fixtures.txt"
+      ],
+      "note": "沿用本轮 12:31 安装的 QA 与 AndroidTest；两者与 L3 台账字节一致，续验前后路径、版本和 SHA 核对无变化。13 份设备夹具逐一同哈希。"
+    },
+    {
+      "id": "R-TAPS",
+      "name": "阅读高频点按",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "同机双章 EPUB、同样书、冷启动在第 1 章第 1/36 页；面板已展、工具可见、工具隐藏至第 2 章均为 1、2、3 次，返回原位、目录、排版、标注空态各 1 次。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/base-cold/01-open.xml",
+        "build/device-l4-20261226/m/base-cold/01-open.png",
+        "build/device-l4-20261226/m/base-cold/04-hidden.xml",
+        "build/device-l4-20261226/m/base-cold/04-hidden.png",
+        "build/device-l4-20261226/m/base-cold/05-revealed.xml",
+        "build/device-l4-20261226/m/base-cold/05-revealed.png",
+        "build/device-l4-20261226/m/base-cold/06-panel.xml",
+        "build/device-l4-20261226/m/base-cold/06-panel.png",
+        "build/device-l4-20261226/m/base-cold/07-next.xml",
+        "build/device-l4-20261226/m/base-cold/07-next.png",
+        "build/device-l4-20261226/m/base-cold/08-undo.xml",
+        "build/device-l4-20261226/m/base-cold/08-undo.png",
+        "build/device-l4-20261226/m/base-cold/10-toc.xml",
+        "build/device-l4-20261226/m/base-cold/10-toc.png",
+        "build/device-l4-20261226/m/base-cold/12-layout.xml",
+        "build/device-l4-20261226/m/base-cold/12-layout.png",
+        "build/device-l4-20261226/m/base-cold/14-notes.xml",
+        "build/device-l4-20261226/m/base-cold/14-notes.png",
+        "build/device-l4-20261226/m/rc-cold/01-open.xml",
+        "build/device-l4-20261226/m/rc-cold/01-open.png",
+        "build/device-l4-20261226/m/rc-cold/04-hidden.xml",
+        "build/device-l4-20261226/m/rc-cold/04-hidden.png",
+        "build/device-l4-20261226/m/rc-cold/05-revealed.xml",
+        "build/device-l4-20261226/m/rc-cold/05-revealed.png",
+        "build/device-l4-20261226/m/rc-cold/06-panel.xml",
+        "build/device-l4-20261226/m/rc-cold/06-panel.png",
+        "build/device-l4-20261226/m/rc-cold/07-next.xml",
+        "build/device-l4-20261226/m/rc-cold/07-next.png",
+        "build/device-l4-20261226/m/rc-cold/08-undo.xml",
+        "build/device-l4-20261226/m/rc-cold/08-undo.png",
+        "build/device-l4-20261226/m/rc-cold/10-toc.xml",
+        "build/device-l4-20261226/m/rc-cold/10-toc.png",
+        "build/device-l4-20261226/m/rc-cold/12-layout.xml",
+        "build/device-l4-20261226/m/rc-cold/12-layout.png",
+        "build/device-l4-20261226/m/rc-cold/14-notes.xml",
+        "build/device-l4-20261226/m/rc-cold/14-notes.png",
+        "build/device-l4-20261226/m/base-cold/book.txt",
+        "build/device-l4-20261226/m/rc-cold/book.txt",
+        "build/device-l4-20261226/m/base-cold/begin.json",
+        "build/device-l4-20261226/m/base-cold/end.json",
+        "build/device-l4-20261226/m/base-cold/commands.jsonl",
+        "build/device-l4-20261226/m/base-cold/qa-logcat.log",
+        "build/device-l4-20261226/m/base-cold/qa-events.log",
+        "build/device-l4-20261226/m/base-cold/crash.log",
+        "build/device-l4-20261226/m/base-cold/fixtures.txt",
+        "build/device-l4-20261226/m/rc-cold/begin.json",
+        "build/device-l4-20261226/m/rc-cold/end.json",
+        "build/device-l4-20261226/m/rc-cold/commands.jsonl",
+        "build/device-l4-20261226/m/rc-cold/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-cold/qa-events.log",
+        "build/device-l4-20261226/m/rc-cold/crash.log",
+        "build/device-l4-20261226/m/rc-cold/fixtures.txt"
+      ],
+      "measurements": [
+        {
+          "action": "面板展开→下一章",
+          "fromFrame": "06-panel",
+          "toFrame": "07-next",
+          "baseline": 1,
+          "candidate": 1,
+          "inputs": [
+            [
+              "tap",
+              "1736",
+              "921"
+            ]
+          ]
+        },
+        {
+          "action": "工具可见→下一章",
+          "fromFrame": "05-revealed",
+          "toFrame": "07-next",
+          "baseline": 2,
+          "candidate": 2,
+          "inputs": [
+            [
+              "tap",
+              "959",
+              "1027"
+            ],
+            [
+              "tap",
+              "1736",
+              "921"
+            ]
+          ]
+        },
+        {
+          "action": "工具隐藏→下一章",
+          "fromFrame": "04-hidden",
+          "toFrame": "07-next",
+          "baseline": 3,
+          "candidate": 3,
+          "inputs": [
+            [
+              "tap",
+              "960",
+              "475"
+            ],
+            [
+              "tap",
+              "959",
+              "1027"
+            ],
+            [
+              "tap",
+              "1736",
+              "921"
+            ]
+          ]
+        },
+        {
+          "action": "跳转后返回",
+          "fromFrame": "07-next",
+          "toFrame": "08-undo",
+          "baseline": 1,
+          "candidate": 1,
+          "inputs": [
+            [
+              "tap",
+              "803",
+              "921"
+            ]
+          ]
+        },
+        {
+          "action": "目录",
+          "fromFrame": "09-ready",
+          "toFrame": "10-toc",
+          "baseline": 1,
+          "candidate": 1,
+          "inputs": [
+            [
+              "tap",
+              "200",
+              "1027"
+            ]
+          ]
+        },
+        {
+          "action": "排版",
+          "fromFrame": "11-back",
+          "toFrame": "12-layout",
+          "baseline": 1,
+          "candidate": 1,
+          "inputs": [
+            [
+              "tap",
+              "1339",
+              "1027"
+            ]
+          ]
+        },
+        {
+          "action": "标注空态",
+          "fromFrame": "13-close",
+          "toFrame": "14-early",
+          "baseline": 1,
+          "candidate": 1,
+          "inputs": [
+            [
+              "tap",
+              "224",
+              "91"
+            ]
+          ]
+        }
+      ],
+      "note": "同机双章 EPUB、同样书、冷启动在第 1 章第 1/36 页；面板已展、工具可见、工具隐藏至第 2 章均为 1、2、3 次，返回原位、目录、排版、标注空态各 1 次。"
+    },
+    {
+      "id": "R-STABLE",
+      "name": "阅读显隐保位",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "进度、工具栏开合和跨章后退回原位置，前后两包正文 RGB 完全一致。单章 EPUB 末页和 TXT 末屏显隐也未移动。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/base-cold/02-panel.xml",
+        "build/device-l4-20261226/m/base-cold/02-panel.png",
+        "build/device-l4-20261226/m/base-cold/03-close.xml",
+        "build/device-l4-20261226/m/base-cold/03-close.png",
+        "build/device-l4-20261226/m/base-cold/04-hidden.xml",
+        "build/device-l4-20261226/m/base-cold/04-hidden.png",
+        "build/device-l4-20261226/m/base-cold/05-revealed.xml",
+        "build/device-l4-20261226/m/base-cold/05-revealed.png",
+        "build/device-l4-20261226/m/base-cold/06-panel.xml",
+        "build/device-l4-20261226/m/base-cold/06-panel.png",
+        "build/device-l4-20261226/m/base-cold/08-undo.xml",
+        "build/device-l4-20261226/m/base-cold/08-undo.png",
+        "build/device-l4-20261226/m/rc-cold/02-panel.xml",
+        "build/device-l4-20261226/m/rc-cold/02-panel.png",
+        "build/device-l4-20261226/m/rc-cold/03-close.xml",
+        "build/device-l4-20261226/m/rc-cold/03-close.png",
+        "build/device-l4-20261226/m/rc-cold/04-hidden.xml",
+        "build/device-l4-20261226/m/rc-cold/04-hidden.png",
+        "build/device-l4-20261226/m/rc-cold/05-revealed.xml",
+        "build/device-l4-20261226/m/rc-cold/05-revealed.png",
+        "build/device-l4-20261226/m/rc-cold/06-panel.xml",
+        "build/device-l4-20261226/m/rc-cold/06-panel.png",
+        "build/device-l4-20261226/m/rc-cold/08-undo.xml",
+        "build/device-l4-20261226/m/rc-cold/08-undo.png",
+        "build/device-l4-20261226/m/rc-epub4/08-closed.xml",
+        "build/device-l4-20261226/m/rc-epub4/08-closed.png",
+        "build/device-l4-20261226/m/rc-epub4/09-hidden.xml",
+        "build/device-l4-20261226/m/rc-epub4/09-hidden.png",
+        "build/device-l4-20261226/m/rc-epub4/10-revealed.xml",
+        "build/device-l4-20261226/m/rc-epub4/10-revealed.png",
+        "build/device-l4-20261226/m/rc-txt4/09-closed.xml",
+        "build/device-l4-20261226/m/rc-txt4/09-closed.png",
+        "build/device-l4-20261226/m/rc-txt4/10-hidden.xml",
+        "build/device-l4-20261226/m/rc-txt4/10-hidden.png",
+        "build/device-l4-20261226/m/rc-txt4/11-revealed.xml",
+        "build/device-l4-20261226/m/rc-txt4/11-revealed.png",
+        "build/device-l4-20261226/m/base-cold/begin.json",
+        "build/device-l4-20261226/m/base-cold/end.json",
+        "build/device-l4-20261226/m/base-cold/commands.jsonl",
+        "build/device-l4-20261226/m/base-cold/qa-logcat.log",
+        "build/device-l4-20261226/m/base-cold/qa-events.log",
+        "build/device-l4-20261226/m/base-cold/crash.log",
+        "build/device-l4-20261226/m/base-cold/fixtures.txt",
+        "build/device-l4-20261226/m/rc-cold/begin.json",
+        "build/device-l4-20261226/m/rc-cold/end.json",
+        "build/device-l4-20261226/m/rc-cold/commands.jsonl",
+        "build/device-l4-20261226/m/rc-cold/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-cold/qa-events.log",
+        "build/device-l4-20261226/m/rc-cold/crash.log",
+        "build/device-l4-20261226/m/rc-cold/fixtures.txt",
+        "build/device-l4-20261226/m/rc-epub4/begin.json",
+        "build/device-l4-20261226/m/rc-epub4/end.json",
+        "build/device-l4-20261226/m/rc-epub4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-epub4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-epub4/qa-events.log",
+        "build/device-l4-20261226/m/rc-epub4/crash.log",
+        "build/device-l4-20261226/m/rc-epub4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-txt4/begin.json",
+        "build/device-l4-20261226/m/rc-txt4/end.json",
+        "build/device-l4-20261226/m/rc-txt4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-txt4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-txt4/qa-events.log",
+        "build/device-l4-20261226/m/rc-txt4/crash.log",
+        "build/device-l4-20261226/m/rc-txt4/fixtures.txt"
+      ],
+      "rgbCrop": [
+        32,
+        180,
+        1880,
+        640
+      ],
+      "groups": {
+        "base-cold": {
+          "frames": [
+            "01-open",
+            "02-panel",
+            "03-close",
+            "04-hidden",
+            "05-revealed",
+            "06-panel",
+            "08-undo",
+            "09-ready",
+            "11-back",
+            "12-layout",
+            "13-close"
+          ],
+          "sha256": "3a457deddec100be414235572f8eaf77306aa84425810a67e2f4b441c125fae7"
+        },
+        "rc-cold": {
+          "frames": [
+            "01-open",
+            "02-panel",
+            "03-close",
+            "04-hidden",
+            "05-revealed",
+            "06-panel",
+            "08-undo",
+            "09-ready",
+            "11-back",
+            "12-layout",
+            "13-close"
+          ],
+          "sha256": "3a457deddec100be414235572f8eaf77306aa84425810a67e2f4b441c125fae7"
+        },
+        "rc-epub4": {
+          "frames": [
+            "05-last",
+            "06-left",
+            "07-right",
+            "08-closed",
+            "09-hidden",
+            "10-revealed"
+          ],
+          "sha256": "a6c1b687a84bc63c41957090b599ee37ae7e8d0a1ab7a2920937f83e7f3ef960"
+        },
+        "rc-txt4": {
+          "frames": [
+            "05-end",
+            "07-end",
+            "08-disabled",
+            "09-closed",
+            "10-hidden",
+            "11-revealed",
+            "12-reopen",
+            "12-reopen-panel"
+          ],
+          "sha256": "5eaa2aa411fb8c84badba80c37aa932ecc9fa785a4ed218fe3f757efce789591"
+        }
+      },
+      "note": "进度、工具栏开合和跨章后退回原位置，前后两包正文 RGB 完全一致。单章 EPUB 末页和 TXT 末屏显隐也未移动。"
+    },
+    {
+      "id": "R-REACH",
+      "name": "阅读路径可达",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "目录显示两章、字号滑块可见、跨章与后退到达目标。标注入口仅验证无标注样书点击后两包弹出同一像素区域，未验证已有标注的编辑。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/base-cold/07-next.xml",
+        "build/device-l4-20261226/m/base-cold/07-next.png",
+        "build/device-l4-20261226/m/base-cold/08-undo.xml",
+        "build/device-l4-20261226/m/base-cold/08-undo.png",
+        "build/device-l4-20261226/m/base-cold/10-toc.xml",
+        "build/device-l4-20261226/m/base-cold/10-toc.png",
+        "build/device-l4-20261226/m/base-cold/12-layout.xml",
+        "build/device-l4-20261226/m/base-cold/12-layout.png",
+        "build/device-l4-20261226/m/base-cold/13-close.xml",
+        "build/device-l4-20261226/m/base-cold/13-close.png",
+        "build/device-l4-20261226/m/base-cold/14-notes.xml",
+        "build/device-l4-20261226/m/base-cold/14-notes.png",
+        "build/device-l4-20261226/m/rc-cold/07-next.xml",
+        "build/device-l4-20261226/m/rc-cold/07-next.png",
+        "build/device-l4-20261226/m/rc-cold/08-undo.xml",
+        "build/device-l4-20261226/m/rc-cold/08-undo.png",
+        "build/device-l4-20261226/m/rc-cold/10-toc.xml",
+        "build/device-l4-20261226/m/rc-cold/10-toc.png",
+        "build/device-l4-20261226/m/rc-cold/12-layout.xml",
+        "build/device-l4-20261226/m/rc-cold/12-layout.png",
+        "build/device-l4-20261226/m/rc-cold/13-close.xml",
+        "build/device-l4-20261226/m/rc-cold/13-close.png",
+        "build/device-l4-20261226/m/rc-cold/14-notes.xml",
+        "build/device-l4-20261226/m/rc-cold/14-notes.png",
+        "build/device-l4-20261226/m/base-cold/14-early.png",
+        "build/device-l4-20261226/m/rc-cold/14-early.png",
+        "build/device-l4-20261226/m/base-cold/begin.json",
+        "build/device-l4-20261226/m/base-cold/end.json",
+        "build/device-l4-20261226/m/base-cold/commands.jsonl",
+        "build/device-l4-20261226/m/base-cold/qa-logcat.log",
+        "build/device-l4-20261226/m/base-cold/qa-events.log",
+        "build/device-l4-20261226/m/base-cold/crash.log",
+        "build/device-l4-20261226/m/base-cold/fixtures.txt",
+        "build/device-l4-20261226/m/rc-cold/begin.json",
+        "build/device-l4-20261226/m/rc-cold/end.json",
+        "build/device-l4-20261226/m/rc-cold/commands.jsonl",
+        "build/device-l4-20261226/m/rc-cold/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-cold/qa-events.log",
+        "build/device-l4-20261226/m/rc-cold/crash.log",
+        "build/device-l4-20261226/m/rc-cold/fixtures.txt"
+      ],
+      "note": "目录显示两章、字号滑块可见、跨章与后退到达目标。标注入口仅验证无标注样书点击后两包弹出同一像素区域，未验证已有标注的编辑。"
+    },
+    {
+      "id": "R-SMOKE",
+      "name": "开书冒烟及进度专项",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "TXT、MOBI、EPUB、重开 EPUB 到达内容；进度专项 6/6，工具栏中心点收起复测 10/10。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-reader4/smoke.log",
+        "build/device-l4-20261226/m/rc-reader4/progress.log",
+        "build/device-l4-20261226/m/rc-reader4/ReaderChromeInteraction.log",
+        "build/device-l4-20261226/m/rc-reader4/progress-test.json",
+        "build/device-l4-20261226/m/rc-reader4/begin.json",
+        "build/device-l4-20261226/m/rc-reader4/end.json",
+        "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-reader4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-reader4/qa-events.log",
+        "build/device-l4-20261226/m/rc-reader4/crash.log",
+        "build/device-l4-20261226/m/rc-reader4/fixtures.txt"
+      ],
+      "note": "TXT、MOBI、EPUB、重开 EPUB 到达内容；进度专项 6/6，工具栏中心点收起复测 10/10。"
+    },
+    {
+      "id": "D1",
+      "name": "单章 EPUB 章键可用态",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "第 2、6、10/10 页两枚章键 enabled=false、clickable=false；末页实际触碰左右章键，正文和页码均未动。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-epub4/02-start.xml",
+        "build/device-l4-20261226/m/rc-epub4/02-start.png",
+        "build/device-l4-20261226/m/rc-epub4/03-next.xml",
+        "build/device-l4-20261226/m/rc-epub4/03-next.png",
+        "build/device-l4-20261226/m/rc-epub4/04-middle.xml",
+        "build/device-l4-20261226/m/rc-epub4/04-middle.png",
+        "build/device-l4-20261226/m/rc-epub4/05-last.xml",
+        "build/device-l4-20261226/m/rc-epub4/05-last.png",
+        "build/device-l4-20261226/m/rc-epub4/06-left.xml",
+        "build/device-l4-20261226/m/rc-epub4/06-left.png",
+        "build/device-l4-20261226/m/rc-epub4/07-right.xml",
+        "build/device-l4-20261226/m/rc-epub4/07-right.png",
+        "build/device-l4-20261226/m/rc-epub4/provider.txt",
+        "build/device-l4-20261226/m/rc-reader4/progress.log",
+        "build/device-l4-20261226/m/rc-epub4/begin.json",
+        "build/device-l4-20261226/m/rc-epub4/end.json",
+        "build/device-l4-20261226/m/rc-epub4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-epub4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-epub4/qa-events.log",
+        "build/device-l4-20261226/m/rc-epub4/crash.log",
+        "build/device-l4-20261226/m/rc-epub4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-reader4/begin.json",
+        "build/device-l4-20261226/m/rc-reader4/end.json",
+        "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-reader4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-reader4/qa-events.log",
+        "build/device-l4-20261226/m/rc-reader4/crash.log",
+        "build/device-l4-20261226/m/rc-reader4/fixtures.txt"
+      ],
+      "originalFailure": {
+        "status": "FAIL",
+        "ledger": "validation/evidence/reader-chapter-progress-2026-12-26.json",
+        "apkSha256": "0d37c7f8e856bdfc0778af5095a9c60252b57dd286937b1aa2d59aabed5f5562",
+        "evidence": [
+          "build/reader-nav-20261226/01.json",
+          "build/reader-nav-20261226/01.png",
+          "build/reader-nav-20261226/02-first-nextchapter.json",
+          "build/reader-nav-20261226/02-first-nextchapter.png",
+          "build/reader-nav-20261226/03-nextpage.json",
+          "build/reader-nav-20261226/03-nextpage.png",
+          "build/reader-nav-20261226/04-mid-nextchapter.json",
+          "build/reader-nav-20261226/04-mid-nextchapter.png",
+          "build/reader-nav-20261226/05-mid-prevchapter.json",
+          "build/reader-nav-20261226/05-mid-prevchapter.png",
+          "build/reader-nav-20261226/06-end.json",
+          "build/reader-nav-20261226/06-end.png",
+          "build/reader-nav-20261226/07-end-prevchapter.json",
+          "build/reader-nav-20261226/07-end-prevchapter.png",
+          "build/reader-nav-20261226/08-end-nextchapter.json",
+          "build/reader-nav-20261226/08-end-nextchapter.png"
+        ]
+      },
+      "note": "第 2、6、10/10 页两枚章键 enabled=false、clickable=false；末页实际触碰左右章键，正文和页码均未动。"
+    },
+    {
+      "id": "D4",
+      "name": "TXT 滚动模式页键",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "首屏仅下一屏可按，点后正文改变，滑块中心 107.5→175.5 px，上一屏随即启用。末屏下一屏禁用，触碰后不动。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-txt4/02-start.xml",
+        "build/device-l4-20261226/m/rc-txt4/02-start.png",
+        "build/device-l4-20261226/m/rc-txt4/03-next.xml",
+        "build/device-l4-20261226/m/rc-txt4/03-next.png",
+        "build/device-l4-20261226/m/rc-txt4/05-end.xml",
+        "build/device-l4-20261226/m/rc-txt4/05-end.png",
+        "build/device-l4-20261226/m/rc-txt4/07-end.xml",
+        "build/device-l4-20261226/m/rc-txt4/07-end.png",
+        "build/device-l4-20261226/m/rc-txt4/08-disabled.xml",
+        "build/device-l4-20261226/m/rc-txt4/08-disabled.png",
+        "build/device-l4-20261226/m/rc-txt4/provider.txt",
+        "build/device-l4-20261226/m/rc-reader4/progress.log",
+        "build/device-l4-20261226/m/rc-txt4/begin.json",
+        "build/device-l4-20261226/m/rc-txt4/end.json",
+        "build/device-l4-20261226/m/rc-txt4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-txt4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-txt4/qa-events.log",
+        "build/device-l4-20261226/m/rc-txt4/crash.log",
+        "build/device-l4-20261226/m/rc-txt4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-reader4/begin.json",
+        "build/device-l4-20261226/m/rc-reader4/end.json",
+        "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-reader4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-reader4/qa-events.log",
+        "build/device-l4-20261226/m/rc-reader4/crash.log",
+        "build/device-l4-20261226/m/rc-reader4/fixtures.txt"
+      ],
+      "originalFailure": {
+        "status": "FAIL",
+        "ledger": "validation/evidence/reader-chapter-progress-2026-12-26.json",
+        "apkSha256": "0d37c7f8e856bdfc0778af5095a9c60252b57dd286937b1aa2d59aabed5f5562",
+        "evidence": [
+          "build/reader-nav-20261226/22-txt-end.json",
+          "build/reader-nav-20261226/22-txt-end.png",
+          "build/reader-nav-20261226/23-txt-next.json",
+          "build/reader-nav-20261226/23-txt-next.png"
+        ]
+      },
+      "note": "首屏仅下一屏可按，点后正文改变，滑块中心 107.5→175.5 px，上一屏随即启用。末屏下一屏禁用，触碰后不动。"
+    },
+    {
+      "id": "D5",
+      "name": "TXT 章内定位",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "点 50%→12/24；点 100%→24/24；510 ms 拖回中点→12/24。滑块白色中心 959.5→1811.5→959.5 px，末屏重开仍为 24/24。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-txt4/02-start.xml",
+        "build/device-l4-20261226/m/rc-txt4/02-start.png",
+        "build/device-l4-20261226/m/rc-txt4/04-half.xml",
+        "build/device-l4-20261226/m/rc-txt4/04-half.png",
+        "build/device-l4-20261226/m/rc-txt4/05-end.xml",
+        "build/device-l4-20261226/m/rc-txt4/05-end.png",
+        "build/device-l4-20261226/m/rc-txt4/06-drag.xml",
+        "build/device-l4-20261226/m/rc-txt4/06-drag.png",
+        "build/device-l4-20261226/m/rc-txt4/07-end.xml",
+        "build/device-l4-20261226/m/rc-txt4/07-end.png",
+        "build/device-l4-20261226/m/rc-txt4/12-reopen-panel.xml",
+        "build/device-l4-20261226/m/rc-txt4/12-reopen-panel.png",
+        "build/device-l4-20261226/m/rc-txt4/provider.txt",
+        "build/device-l4-20261226/m/rc-reader4/progress.log",
+        "build/device-l4-20261226/m/rc-txt4/begin.json",
+        "build/device-l4-20261226/m/rc-txt4/end.json",
+        "build/device-l4-20261226/m/rc-txt4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-txt4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-txt4/qa-events.log",
+        "build/device-l4-20261226/m/rc-txt4/crash.log",
+        "build/device-l4-20261226/m/rc-txt4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-reader4/begin.json",
+        "build/device-l4-20261226/m/rc-reader4/end.json",
+        "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-reader4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-reader4/qa-events.log",
+        "build/device-l4-20261226/m/rc-reader4/crash.log",
+        "build/device-l4-20261226/m/rc-reader4/fixtures.txt"
+      ],
+      "originalFailure": {
+        "status": "FAIL",
+        "ledger": "validation/evidence/reader-chapter-progress-2026-12-26.json",
+        "apkSha256": "0d37c7f8e856bdfc0778af5095a9c60252b57dd286937b1aa2d59aabed5f5562",
+        "evidence": [
+          "build/reader-nav-20261226/20-txt-panel.json",
+          "build/reader-nav-20261226/20-txt-panel.png",
+          "build/reader-nav-20261226/21-txt-half.json",
+          "build/reader-nav-20261226/21-txt-half.png",
+          "build/reader-nav-20261226/22-txt-end.json",
+          "build/reader-nav-20261226/22-txt-end.png",
+          "build/reader-nav-20261226/23-txt-next.json",
+          "build/reader-nav-20261226/23-txt-next.png",
+          "build/reader-nav-20261226/26-txt-drag.json",
+          "build/reader-nav-20261226/26-txt-drag.png"
+        ]
+      },
+      "note": "点 50%→12/24；点 100%→24/24；510 ms 拖回中点→12/24。滑块白色中心 959.5→1811.5→959.5 px，末屏重开仍为 24/24。"
+    },
+    {
+      "id": "D6",
+      "name": "TXT 页头与面板首开一致",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "回书首后冷启动，首次展开前未再次定位。首帧页头及展开后同帧页头、进度面板一致为全书约 1/24 页。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-txt-start4/02-home.xml",
+        "build/device-l4-20261226/m/rc-txt-start4/02-home.png",
+        "build/device-l4-20261226/m/rc-txt-start4/03-cold.xml",
+        "build/device-l4-20261226/m/rc-txt-start4/03-cold.png",
+        "build/device-l4-20261226/m/rc-txt-start4/03-cold-panel.xml",
+        "build/device-l4-20261226/m/rc-txt-start4/03-cold-panel.png",
+        "build/device-l4-20261226/m/rc-txt-start4/provider.txt",
+        "build/device-l4-20261226/m/rc-reader4/progress.log",
+        "build/device-l4-20261226/m/rc-txt-start4/begin.json",
+        "build/device-l4-20261226/m/rc-txt-start4/end.json",
+        "build/device-l4-20261226/m/rc-txt-start4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-txt-start4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-txt-start4/qa-events.log",
+        "build/device-l4-20261226/m/rc-txt-start4/crash.log",
+        "build/device-l4-20261226/m/rc-txt-start4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-reader4/begin.json",
+        "build/device-l4-20261226/m/rc-reader4/end.json",
+        "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-reader4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-reader4/qa-events.log",
+        "build/device-l4-20261226/m/rc-reader4/crash.log",
+        "build/device-l4-20261226/m/rc-reader4/fixtures.txt"
+      ],
+      "originalFailure": {
+        "status": "FAIL",
+        "ledger": "validation/evidence/reader-chapter-progress-2026-12-26.json",
+        "apkSha256": "0d37c7f8e856bdfc0778af5095a9c60252b57dd286937b1aa2d59aabed5f5562",
+        "evidence": [
+          "build/reader-nav-20261226/20-txt-panel.json",
+          "build/reader-nav-20261226/20-txt-panel.png"
+        ]
+      },
+      "note": "回书首后冷启动，首次展开前未再次定位。首帧页头及展开后同帧页头、进度面板一致为全书约 1/24 页。"
+    },
+    {
+      "id": "R-BACK-KEY",
+      "name": "系统返回键",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "KEYCODE_BACK 先收面板；隐藏工具后返回恢复工具，再返回时两个 Activity 均有 wm_destroy_activity 并回到 QA MainActivity。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-epub4/back.json",
+        "build/device-l4-20261226/m/rc-txt4/back.json",
+        "build/device-l4-20261226/m/rc-epub4/09-hidden.xml",
+        "build/device-l4-20261226/m/rc-epub4/09-hidden.png",
+        "build/device-l4-20261226/m/rc-epub4/10-revealed.xml",
+        "build/device-l4-20261226/m/rc-epub4/10-revealed.png",
+        "build/device-l4-20261226/m/rc-txt4/10-hidden.xml",
+        "build/device-l4-20261226/m/rc-txt4/10-hidden.png",
+        "build/device-l4-20261226/m/rc-txt4/11-revealed.xml",
+        "build/device-l4-20261226/m/rc-txt4/11-revealed.png",
+        "build/device-l4-20261226/m/rc-epub4/begin.json",
+        "build/device-l4-20261226/m/rc-epub4/end.json",
+        "build/device-l4-20261226/m/rc-epub4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-epub4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-epub4/qa-events.log",
+        "build/device-l4-20261226/m/rc-epub4/crash.log",
+        "build/device-l4-20261226/m/rc-epub4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-txt4/begin.json",
+        "build/device-l4-20261226/m/rc-txt4/end.json",
+        "build/device-l4-20261226/m/rc-txt4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-txt4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-txt4/qa-events.log",
+        "build/device-l4-20261226/m/rc-txt4/crash.log",
+        "build/device-l4-20261226/m/rc-txt4/fixtures.txt"
+      ],
+      "note": "KEYCODE_BACK 先收面板；隐藏工具后返回恢复工具，再返回时两个 Activity 均有 wm_destroy_activity 并回到 QA MainActivity。"
+    },
+    {
+      "id": "R-BACK-TEST",
+      "name": "返回键插桩",
+      "status": "FAIL",
+      "serial": "127.0.0.1:16576",
+      "observation": "隔离复测与稳定装包后均为 0/2。直接调用 onBackPressed 后同步断言 isFinishing 失败，涉及 EPUB 和 TXT；与系统返回键路径结果不同，未判定为用户无法退出。",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-back-isolated/back.log",
+        "build/device-l4-20261226/m/rc-back-isolated/back-before.json",
+        "build/device-l4-20261226/m/rc-back-isolated/back-after.json",
+        "build/device-l4-20261226/m/rc-back-isolated/back-test.json",
+        "build/device-l4-20261226/m/rc-reader4/back.log",
+        "build/device-l4-20261226/m/rc-reader4/back-before.json",
+        "build/device-l4-20261226/m/rc-reader4/back-after.json",
+        "build/device-l4-20261226/m/rc-reader4/back-test.json",
+        "build/device-l4-20261226/m/rc-back-isolated/begin.json",
+        "build/device-l4-20261226/m/rc-back-isolated/end.json",
+        "build/device-l4-20261226/m/rc-back-isolated/commands.jsonl",
+        "build/device-l4-20261226/m/rc-back-isolated/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-back-isolated/qa-events.log",
+        "build/device-l4-20261226/m/rc-back-isolated/crash.log",
+        "build/device-l4-20261226/m/rc-back-isolated/fixtures.txt",
+        "build/device-l4-20261226/m/rc-reader4/begin.json",
+        "build/device-l4-20261226/m/rc-reader4/end.json",
+        "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-reader4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-reader4/qa-events.log",
+        "build/device-l4-20261226/m/rc-reader4/crash.log",
+        "build/device-l4-20261226/m/rc-reader4/fixtures.txt"
+      ],
+      "classification": "插桩断言与系统路径不一致，归因待定",
+      "note": "隔离复测与稳定装包后均为 0/2。直接调用 onBackPressed 后同步断言 isFinishing 失败，涉及 EPUB 和 TXT；与系统返回键路径结果不同，未判定为用户无法退出。"
+    },
+    {
+      "id": "V-TAPS",
+      "name": "视频点按次数对照",
+      "status": "BLOCKED",
+      "serial": "127.0.0.1:16576",
+      "observation": "候选暂停、控件可见时，快进、快退、倍速、裁切、音轨面板均为 1 次；未找到相同起点的旧包全套实点，双击手势插桩不能代替。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "候选暂停、控件可见时，快进、快退、倍速、裁切、音轨面板均为 1 次；未找到相同起点的旧包全套实点，双击手势插桩不能代替。",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-video-actions6/01-visible.xml",
+        "build/device-l4-20261226/m/rc-video-actions6/01-visible.png",
+        "build/device-l4-20261226/m/rc-video-actions6/02-forward.xml",
+        "build/device-l4-20261226/m/rc-video-actions6/02-forward.png",
+        "build/device-l4-20261226/m/rc-video-actions6/03-rewind.xml",
+        "build/device-l4-20261226/m/rc-video-actions6/03-rewind.png",
+        "build/device-l4-20261226/m/rc-video-actions6/04-speed.xml",
+        "build/device-l4-20261226/m/rc-video-actions6/04-speed.png",
+        "build/device-l4-20261226/m/rc-video-actions6/05-fit.xml",
+        "build/device-l4-20261226/m/rc-video-actions6/05-fit.png",
+        "build/device-l4-20261226/m/rc-video-actions6/06-tracks.xml",
+        "build/device-l4-20261226/m/rc-video-actions6/06-tracks.png",
+        "build/device-l4-20261226/m/base-media/VideoGesture.log",
+        "build/device-l4-20261226/m/rc-video4/VideoGesture.log",
+        "build/device-l4-20261226/m/rc-video-actions6/begin.json",
+        "build/device-l4-20261226/m/rc-video-actions6/end.json",
+        "build/device-l4-20261226/m/rc-video-actions6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-video-actions6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-video-actions6/qa-events.log",
+        "build/device-l4-20261226/m/rc-video-actions6/crash.log",
+        "build/device-l4-20261226/m/rc-video-actions6/fixtures.txt",
+        "build/device-l4-20261226/m/base-media/begin.json",
+        "build/device-l4-20261226/m/base-media/end.json",
+        "build/device-l4-20261226/m/base-media/commands.jsonl",
+        "build/device-l4-20261226/m/base-media/qa-logcat.log",
+        "build/device-l4-20261226/m/base-media/crash.log",
+        "build/device-l4-20261226/m/base-media/fixtures.txt",
+        "build/device-l4-20261226/m/rc-video4/begin.json",
+        "build/device-l4-20261226/m/rc-video4/end.json",
+        "build/device-l4-20261226/m/rc-video4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-video4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-video4/qa-events.log",
+        "build/device-l4-20261226/m/rc-video4/crash.log",
+        "build/device-l4-20261226/m/rc-video4/fixtures.txt"
+      ],
+      "measurements": [
+        {
+          "action": "快进 10 秒",
+          "fromFrame": "01-visible",
+          "toFrame": "02-forward",
+          "baseline": null,
+          "candidate": 1,
+          "result": "00:17"
+        },
+        {
+          "action": "快退 10 秒",
+          "fromFrame": "02-forward",
+          "toFrame": "03-rewind",
+          "baseline": null,
+          "candidate": 1,
+          "result": "00:07"
+        },
+        {
+          "action": "播放倍速 1.0×",
+          "fromFrame": "03-rewind",
+          "toFrame": "04-speed",
+          "baseline": null,
+          "candidate": 1,
+          "result": "1.25×"
+        },
+        {
+          "action": "画面：完整，切换裁切",
+          "fromFrame": "04-speed",
+          "toFrame": "05-fit",
+          "baseline": null,
+          "candidate": 1,
+          "result": "裁切"
+        },
+        {
+          "action": "音轨与字幕",
+          "fromFrame": "05-fit",
+          "toFrame": "06-tracks",
+          "baseline": null,
+          "candidate": 1,
+          "result": "当前字幕：msf:1000000722"
+        }
+      ],
+      "note": "候选暂停、控件可见时，快进、快退、倍速、裁切、音轨面板均为 1 次；未找到相同起点的旧包全套实点，双击手势插桩不能代替。"
+    },
+    {
+      "id": "V-STABLE",
+      "name": "视频显隐实测",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "候选：暂停在进度条 00:42，显隐后同值；三组分屏显隐均为 00:07。显示前后整个视频区 RGB 相同，隐藏帧只改变中央控件区。未将读数换算为精确毫秒。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-visibility6/01-start.xml",
+        "build/device-l4-20261226/m/rc-visibility6/01-start.png",
+        "build/device-l4-20261226/m/rc-visibility6/02-hide.xml",
+        "build/device-l4-20261226/m/rc-visibility6/02-hide.png",
+        "build/device-l4-20261226/m/rc-visibility6/03-show.xml",
+        "build/device-l4-20261226/m/rc-visibility6/03-show.png",
+        "build/device-l4-20261226/m/rc-matrix6/03-split.xml",
+        "build/device-l4-20261226/m/rc-matrix6/03-split.png",
+        "build/device-l4-20261226/m/rc-matrix6/03-hidden.xml",
+        "build/device-l4-20261226/m/rc-matrix6/03-hidden.png",
+        "build/device-l4-20261226/m/rc-matrix6/03-shown.xml",
+        "build/device-l4-20261226/m/rc-matrix6/03-shown.png",
+        "build/device-l4-20261226/m/rc-matrix6/04b-portrait200.xml",
+        "build/device-l4-20261226/m/rc-matrix6/04b-portrait200.png",
+        "build/device-l4-20261226/m/rc-matrix6/04b-hidden.xml",
+        "build/device-l4-20261226/m/rc-matrix6/04b-hidden.png",
+        "build/device-l4-20261226/m/rc-matrix6/04b-shown.xml",
+        "build/device-l4-20261226/m/rc-matrix6/04b-shown.png",
+        "build/device-l4-20261226/m/rc-matrix6/05-landscape.xml",
+        "build/device-l4-20261226/m/rc-matrix6/05-landscape.png",
+        "build/device-l4-20261226/m/rc-matrix6/05-hidden.xml",
+        "build/device-l4-20261226/m/rc-matrix6/05-hidden.png",
+        "build/device-l4-20261226/m/rc-matrix6/05-shown.xml",
+        "build/device-l4-20261226/m/rc-matrix6/05-shown.png",
+        "build/device-l4-20261226/m/rc-visibility6/begin.json",
+        "build/device-l4-20261226/m/rc-visibility6/end.json",
+        "build/device-l4-20261226/m/rc-visibility6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-visibility6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-visibility6/qa-events.log",
+        "build/device-l4-20261226/m/rc-visibility6/crash.log",
+        "build/device-l4-20261226/m/rc-visibility6/fixtures.txt",
+        "build/device-l4-20261226/m/rc-matrix6/begin.json",
+        "build/device-l4-20261226/m/rc-matrix6/end.json",
+        "build/device-l4-20261226/m/rc-matrix6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-matrix6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-matrix6/qa-events.log",
+        "build/device-l4-20261226/m/rc-matrix6/crash.log",
+        "build/device-l4-20261226/m/rc-matrix6/fixtures.txt"
+      ],
+      "groups": [
+        {
+          "stage": "rc-visibility6",
+          "frames": [
+            "01-start",
+            "02-hide",
+            "03-show"
+          ],
+          "position": "00:42",
+          "videoBounds": [
+            21,
+            172,
+            1899,
+            891
+          ],
+          "visibleBeforeAfterRGB": "255d4337090d83cad81e0bf110cfb365f007372c33f08f7954c0e6d84c1ad49e",
+          "hiddenDiffRelativeBox": [
+            774,
+            307,
+            1103,
+            412
+          ]
+        },
+        {
+          "stage": "rc-matrix6",
+          "frames": [
+            "03-split",
+            "03-hidden",
+            "03-shown"
+          ],
+          "position": "00:07",
+          "videoBounds": [
+            105,
+            172,
+            930,
+            636
+          ],
+          "visibleBeforeAfterRGB": "b93b6f49a656a2242854a37a0ba0c603d6cf73cb9e3ae1053d15cc79974b2e83",
+          "hiddenDiffRelativeBox": [
+            248,
+            179,
+            577,
+            284
+          ]
+        },
+        {
+          "stage": "rc-matrix6",
+          "frames": [
+            "04b-portrait200",
+            "04b-hidden",
+            "04b-shown"
+          ],
+          "position": "00:07",
+          "videoBounds": [
+            21,
+            215,
+            1059,
+            762
+          ],
+          "visibleBeforeAfterRGB": "9b4dfbe68438f64faf34f465019ed0e32c1eaeb3ae3aacff8aaae2ea45ac7a3c",
+          "hiddenDiffRelativeBox": [
+            354,
+            221,
+            683,
+            326
+          ]
+        },
+        {
+          "stage": "rc-matrix6",
+          "frames": [
+            "05-landscape",
+            "05-hidden",
+            "05-shown"
+          ],
+          "position": "00:07",
+          "videoBounds": [
+            105,
+            173,
+            972,
+            661
+          ],
+          "visibleBeforeAfterRGB": "ca38e8cd8af8f206f151eb1cca41e225ad89feb9e83fa50884e8bc9f55f172fa",
+          "hiddenDiffRelativeBox": [
+            269,
+            191,
+            598,
+            296
+          ]
+        }
+      ],
+      "note": "候选：暂停在进度条 00:42，显隐后同值；三组分屏显隐均为 00:07。显示前后整个视频区 RGB 相同，隐藏帧只改变中央控件区。未将读数换算为精确毫秒。"
+    },
+    {
+      "id": "V-BASE",
+      "name": "视频显隐基线",
+      "status": "BLOCKED",
+      "serial": "127.0.0.1:16576",
+      "observation": "旧包有自动显隐与字幕插桩，无本次相同 SAF 片源、暂停位置和工具起点的前测。候选显隐可观察通过，无法签署跨包对照。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "旧包有自动显隐与字幕插桩，无本次相同 SAF 片源、暂停位置和工具起点的前测。候选显隐可观察通过，无法签署跨包对照。",
+      "evidence": [
+        "build/device-l4-20261226/m/base-media/VideoGesture.log",
+        "build/device-l4-20261226/m/base-media/captionControls.log",
+        "build/device-l4-20261226/m/base-media/begin.json",
+        "build/device-l4-20261226/m/base-media/end.json",
+        "build/device-l4-20261226/m/base-media/commands.jsonl",
+        "build/device-l4-20261226/m/base-media/qa-logcat.log",
+        "build/device-l4-20261226/m/base-media/crash.log",
+        "build/device-l4-20261226/m/base-media/fixtures.txt",
+        "build/device-l4-20261226/m/rc-visibility6/begin.json",
+        "build/device-l4-20261226/m/rc-visibility6/end.json",
+        "build/device-l4-20261226/m/rc-visibility6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-visibility6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-visibility6/qa-events.log",
+        "build/device-l4-20261226/m/rc-visibility6/crash.log",
+        "build/device-l4-20261226/m/rc-visibility6/fixtures.txt"
+      ],
+      "note": "旧包有自动显隐与字幕插桩，无本次相同 SAF 片源、暂停位置和工具起点的前测。候选显隐可观察通过，无法签署跨包对照。"
+    },
+    {
+      "id": "V-CLOCK",
+      "name": "字幕播放后暂停时间",
+      "status": "FAIL",
+      "serial": "127.0.0.1:16576",
+      "observation": "全屏暂停位置 12002 ms，进度文案仍为 00:11 / 01:35，触发 stale clock after pause。旧对照也发生过，不能据此称为新增回退。",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-video4/captionControls.log",
+        "build/device-l4-20261226/m/rc-video4/captionControls-before.json",
+        "build/device-l4-20261226/m/rc-video4/captionControls-after.json",
+        "build/device-l4-20261226/m/base-media/captionControls.log",
+        "build/device-l4-20261226/m/rc-video4/begin.json",
+        "build/device-l4-20261226/m/rc-video4/end.json",
+        "build/device-l4-20261226/m/rc-video4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-video4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-video4/qa-events.log",
+        "build/device-l4-20261226/m/rc-video4/crash.log",
+        "build/device-l4-20261226/m/rc-video4/fixtures.txt",
+        "build/device-l4-20261226/m/base-media/begin.json",
+        "build/device-l4-20261226/m/base-media/end.json",
+        "build/device-l4-20261226/m/base-media/commands.jsonl",
+        "build/device-l4-20261226/m/base-media/qa-logcat.log",
+        "build/device-l4-20261226/m/base-media/crash.log",
+        "build/device-l4-20261226/m/base-media/fixtures.txt"
+      ],
+      "classification": "时间显示与播放器位置不一致",
+      "note": "全屏暂停位置 12002 ms，进度文案仍为 00:11 / 01:35，触发 stale clock after pause。旧对照也发生过，不能据此称为新增回退。"
+    },
+    {
+      "id": "V06-other",
+      "name": "系统分屏、加大字号与刘海旋转",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "MuMu 系统分屏，视频在模拟刘海侧，130% 和 200% 各采横竖屏，84 px 刘海边距；8 个目标可用、最小边 84 px、互不重叠。带 VTT 横→竖→横暂停位不跳；另测 150% 对侧。恢复原显示设置。仅覆盖此模拟器内嵌视频。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-matrix6/03-split.xml",
+        "build/device-l4-20261226/m/rc-matrix6/03-split.png",
+        "build/device-l4-20261226/m/rc-matrix6/03-split.json",
+        "build/device-l4-20261226/m/rc-matrix6/04-portrait.xml",
+        "build/device-l4-20261226/m/rc-matrix6/04-portrait.png",
+        "build/device-l4-20261226/m/rc-matrix6/04-portrait.json",
+        "build/device-l4-20261226/m/rc-matrix6/04b-portrait200.xml",
+        "build/device-l4-20261226/m/rc-matrix6/04b-portrait200.png",
+        "build/device-l4-20261226/m/rc-matrix6/04b-portrait200.json",
+        "build/device-l4-20261226/m/rc-matrix6/05-landscape.xml",
+        "build/device-l4-20261226/m/rc-matrix6/05-landscape.png",
+        "build/device-l4-20261226/m/rc-matrix6/05-landscape.json",
+        "build/device-l4-20261226/m/rc-split6/03-split.xml",
+        "build/device-l4-20261226/m/rc-split6/03-split.png",
+        "build/device-l4-20261226/m/rc-split6/03-split.json",
+        "build/device-l4-20261226/m/rc-split6/04-portrait.xml",
+        "build/device-l4-20261226/m/rc-split6/04-portrait.png",
+        "build/device-l4-20261226/m/rc-split6/04-portrait.json",
+        "build/device-l4-20261226/m/rc-split6/05-landscape.xml",
+        "build/device-l4-20261226/m/rc-split6/05-landscape.png",
+        "build/device-l4-20261226/m/rc-split6/05-landscape.json",
+        "build/device-l4-20261226/m/rc-matrix6/restore.json",
+        "build/device-l4-20261226/m/rc-matrix6/06-restore.json",
+        "build/device-l4-20261226/m/rc-matrix6/move.log",
+        "build/device-l4-20261226/m/rc-matrix6/exit.log",
+        "build/device-l4-20261226/m/rc-restore6/restored.json",
+        "build/device-l4-20261226/m/rc-windowcue6/04-vtt.json",
+        "build/device-l4-20261226/m/rc-windowcue6/02-seek.xml",
+        "build/device-l4-20261226/m/rc-windowcue6/02-seek.png",
+        "build/device-l4-20261226/m/rc-windowcue6/05-cue.xml",
+        "build/device-l4-20261226/m/rc-windowcue6/05-cue.png",
+        "build/device-l4-20261226/m/rc-video-actions6/06-tracks.xml",
+        "build/device-l4-20261226/m/rc-video-actions6/06-tracks.png",
+        "build/device-l4-20261226/m/rc-windowcue6/begin.json",
+        "build/device-l4-20261226/m/rc-windowcue6/end.json",
+        "build/device-l4-20261226/m/rc-windowcue6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-windowcue6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-windowcue6/qa-events.log",
+        "build/device-l4-20261226/m/rc-windowcue6/crash.log",
+        "build/device-l4-20261226/m/rc-windowcue6/fixtures.txt",
+        "build/device-l4-20261226/m/rc-matrix6/begin.json",
+        "build/device-l4-20261226/m/rc-matrix6/end.json",
+        "build/device-l4-20261226/m/rc-matrix6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-matrix6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-matrix6/qa-events.log",
+        "build/device-l4-20261226/m/rc-matrix6/crash.log",
+        "build/device-l4-20261226/m/rc-matrix6/fixtures.txt",
+        "build/device-l4-20261226/m/rc-split6/begin.json",
+        "build/device-l4-20261226/m/rc-split6/end.json",
+        "build/device-l4-20261226/m/rc-split6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-split6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-split6/qa-events.log",
+        "build/device-l4-20261226/m/rc-split6/crash.log",
+        "build/device-l4-20261226/m/rc-split6/fixtures.txt",
+        "build/device-l4-20261226/m/rc-restore6/begin.json",
+        "build/device-l4-20261226/m/rc-restore6/end.json",
+        "build/device-l4-20261226/m/rc-restore6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-restore6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-restore6/qa-events.log",
+        "build/device-l4-20261226/m/rc-restore6/crash.log",
+        "build/device-l4-20261226/m/rc-restore6/fixtures.txt"
+      ],
+      "measurements": [
+        {
+          "stage": "rc-matrix6",
+          "frame": "03-split",
+          "fontScale": "1.3",
+          "rotation": "90",
+          "window": "multi-window",
+          "cutoutInsets": "84, 0 - 0, 0",
+          "targets": {
+            "快退 10 秒": [
+              353,
+              361,
+              437,
+              445
+            ],
+            "播放": [
+              465,
+              351,
+              570,
+              456
+            ],
+            "快进 10 秒": [
+              598,
+              361,
+              682,
+              445
+            ],
+            "00:07": [
+              119,
+              636,
+              916,
+              720
+            ],
+            "播放倍速 1.0×": [
+              580,
+              720,
+              664,
+              804
+            ],
+            "画面：完整，切换裁切": [
+              664,
+              720,
+              748,
+              804
+            ],
+            "音轨与字幕": [
+              748,
+              720,
+              832,
+              804
+            ],
+            "进入独立全屏视频播放器": [
+              832,
+              720,
+              916,
+              804
+            ]
+          }
+        },
+        {
+          "stage": "rc-matrix6",
+          "frame": "04-portrait",
+          "fontScale": "1.3",
+          "rotation": "0",
+          "window": "multi-window",
+          "cutoutInsets": "0, 84 - 0, 0",
+          "targets": {
+            "快退 10 秒": [
+              375,
+              445,
+              459,
+              529
+            ],
+            "播放": [
+              487,
+              435,
+              592,
+              540
+            ],
+            "快进 10 秒": [
+              620,
+              445,
+              704,
+              529
+            ],
+            "00:07": [
+              35,
+              762,
+              1045,
+              846
+            ],
+            "播放倍速 1.0×": [
+              709,
+              846,
+              793,
+              930
+            ],
+            "画面：完整，切换裁切": [
+              793,
+              846,
+              877,
+              930
+            ],
+            "音轨与字幕": [
+              877,
+              846,
+              961,
+              930
+            ],
+            "进入独立全屏视频播放器": [
+              961,
+              846,
+              1045,
+              930
+            ]
+          }
+        },
+        {
+          "stage": "rc-matrix6",
+          "frame": "04b-portrait200",
+          "fontScale": "2.0",
+          "rotation": "0",
+          "window": "multi-window",
+          "cutoutInsets": "0, 84 - 0, 0",
+          "targets": {
+            "快退 10 秒": [
+              375,
+              446,
+              459,
+              530
+            ],
+            "播放": [
+              487,
+              436,
+              592,
+              541
+            ],
+            "快进 10 秒": [
+              620,
+              446,
+              704,
+              530
+            ],
+            "00:07": [
+              35,
+              762,
+              1045,
+              846
+            ],
+            "播放倍速 1.0×": [
+              681,
+              846,
+              777,
+              930
+            ],
+            "画面：完整，切换裁切": [
+              777,
+              846,
+              877,
+              930
+            ],
+            "音轨与字幕": [
+              877,
+              846,
+              961,
+              930
+            ],
+            "进入独立全屏视频播放器": [
+              961,
+              846,
+              1045,
+              930
+            ]
+          }
+        },
+        {
+          "stage": "rc-matrix6",
+          "frame": "05-landscape",
+          "fontScale": "2.0",
+          "rotation": "90",
+          "window": "multi-window",
+          "cutoutInsets": "84, 0 - 0, 0",
+          "targets": {
+            "快退 10 秒": [
+              374,
+              374,
+              458,
+              458
+            ],
+            "播放": [
+              486,
+              364,
+              591,
+              469
+            ],
+            "快进 10 秒": [
+              619,
+              374,
+              703,
+              458
+            ],
+            "00:07": [
+              119,
+              661,
+              958,
+              745
+            ],
+            "播放倍速 1.0×": [
+              594,
+              745,
+              690,
+              829
+            ],
+            "画面：完整，切换裁切": [
+              690,
+              745,
+              790,
+              829
+            ],
+            "音轨与字幕": [
+              790,
+              745,
+              874,
+              829
+            ],
+            "进入独立全屏视频播放器": [
+              874,
+              745,
+              958,
+              829
+            ]
+          }
+        },
+        {
+          "stage": "rc-split6",
+          "frame": "03-split",
+          "fontScale": "1.5",
+          "rotation": "90",
+          "window": "multi-window",
+          "cutoutInsets": "84, 0 - 0, 0",
+          "targets": {
+            "快退 10 秒": [
+              1280,
+              385,
+              1364,
+              469
+            ],
+            "播放": [
+              1392,
+              375,
+              1497,
+              480
+            ],
+            "快进 10 秒": [
+              1525,
+              385,
+              1609,
+              469
+            ],
+            "00:42": [
+              1004,
+              683,
+              1885,
+              767
+            ],
+            "播放倍速 1.0×": [
+              1547,
+              767,
+              1631,
+              851
+            ],
+            "画面：完整，切换裁切": [
+              1631,
+              767,
+              1717,
+              851
+            ],
+            "音轨与字幕": [
+              1717,
+              767,
+              1801,
+              851
+            ],
+            "进入独立全屏视频播放器": [
+              1801,
+              767,
+              1885,
+              851
+            ]
+          }
+        },
+        {
+          "stage": "rc-split6",
+          "frame": "04-portrait",
+          "fontScale": "1.5",
+          "rotation": "0",
+          "window": "multi-window",
+          "cutoutInsets": "0, 84 - 0, 0",
+          "targets": {
+            "快退 10 秒": [
+              375,
+              1348,
+              459,
+              1432
+            ],
+            "播放": [
+              487,
+              1338,
+              592,
+              1443
+            ],
+            "快进 10 秒": [
+              620,
+              1348,
+              704,
+              1432
+            ],
+            "00:42": [
+              35,
+              1683,
+              1045,
+              1767
+            ],
+            "播放倍速 1.0×": [
+              707,
+              1767,
+              791,
+              1851
+            ],
+            "画面：完整，切换裁切": [
+              791,
+              1767,
+              877,
+              1851
+            ],
+            "音轨与字幕": [
+              877,
+              1767,
+              961,
+              1851
+            ],
+            "进入独立全屏视频播放器": [
+              961,
+              1767,
+              1045,
+              1851
+            ]
+          }
+        },
+        {
+          "stage": "rc-split6",
+          "frame": "05-landscape",
+          "fontScale": "1.5",
+          "rotation": "90",
+          "window": "multi-window",
+          "cutoutInsets": "84, 0 - 0, 0",
+          "targets": {
+            "快退 10 秒": [
+              1301,
+              373,
+              1385,
+              457
+            ],
+            "播放": [
+              1413,
+              363,
+              1518,
+              468
+            ],
+            "快进 10 秒": [
+              1546,
+              373,
+              1630,
+              457
+            ],
+            "00:42": [
+              1046,
+              660,
+              1885,
+              744
+            ],
+            "播放倍速 1.0×": [
+              1547,
+              744,
+              1631,
+              828
+            ],
+            "画面：完整，切换裁切": [
+              1631,
+              744,
+              1717,
+              828
+            ],
+            "音轨与字幕": [
+              1717,
+              744,
+              1801,
+              828
+            ],
+            "进入独立全屏视频播放器": [
+              1801,
+              744,
+              1885,
+              828
+            ]
+          }
+        }
+      ],
+      "note": "MuMu 系统分屏，视频在模拟刘海侧，130% 和 200% 各采横竖屏，84 px 刘海边距；8 个目标可用、最小边 84 px、互不重叠。带 VTT 横→竖→横暂停位不跳；另测 150% 对侧。恢复原显示设置。仅覆盖此模拟器内嵌视频。"
+    },
+    {
+      "id": "V07-track",
+      "name": "切换音轨",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "系统选择本地 QA 视频后，面板原为 ✓ zh，选择 en 并重开显示 ✓ en；切回后再次确认 ✓ zh。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-grant-check6/02-audio.xml",
+        "build/device-l4-20261226/m/rc-grant-check6/02-audio.png",
+        "build/device-l4-20261226/m/rc-grant-check6/04-verify.xml",
+        "build/device-l4-20261226/m/rc-grant-check6/04-verify.png",
+        "build/device-l4-20261226/m/rc-windowcue6/03-check.xml",
+        "build/device-l4-20261226/m/rc-windowcue6/03-check.png",
+        "build/device-l4-20261226/m/rc-grant-check6/begin.json",
+        "build/device-l4-20261226/m/rc-grant-check6/end.json",
+        "build/device-l4-20261226/m/rc-grant-check6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-grant-check6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-grant-check6/qa-events.log",
+        "build/device-l4-20261226/m/rc-grant-check6/crash.log",
+        "build/device-l4-20261226/m/rc-grant-check6/fixtures.txt",
+        "build/device-l4-20261226/m/rc-windowcue6/begin.json",
+        "build/device-l4-20261226/m/rc-windowcue6/end.json",
+        "build/device-l4-20261226/m/rc-windowcue6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-windowcue6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-windowcue6/qa-events.log",
+        "build/device-l4-20261226/m/rc-windowcue6/crash.log",
+        "build/device-l4-20261226/m/rc-windowcue6/fixtures.txt"
+      ],
+      "note": "系统选择本地 QA 视频后，面板原为 ✓ zh，选择 en 并重开显示 ✓ en；切回后再次确认 ✓ zh。"
+    },
+    {
+      "id": "V07-VTT",
+      "name": "系统选择与移除外挂字幕",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "DocumentsUI 选择哈希已核实的 OLqa600e760e.vtt；主视频 msf:1000000721 与字幕 msf:1000000722 分开核对。面板在旋转后仍显示该字幕，移除后显示未加载；进度条仍为 00:07。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-windowcue6/04-vtt.json",
+        "build/device-l4-20261226/m/rc-grant-check6/mp4.json",
+        "build/device-l4-20261226/m/rc-grant-check6/vtt.json",
+        "build/device-l4-20261226/m/rc-windowcue6/02-seek.xml",
+        "build/device-l4-20261226/m/rc-windowcue6/02-seek.png",
+        "build/device-l4-20261226/m/rc-windowcue6/05-cue.xml",
+        "build/device-l4-20261226/m/rc-windowcue6/05-cue.png",
+        "build/device-l4-20261226/m/rc-final6/02-verified.xml",
+        "build/device-l4-20261226/m/rc-final6/02-verified.png",
+        "build/device-l4-20261226/m/rc-final6/03-removed.xml",
+        "build/device-l4-20261226/m/rc-final6/03-removed.png",
+        "build/device-l4-20261226/m/rc-final6/04-check.xml",
+        "build/device-l4-20261226/m/rc-final6/04-check.png",
+        "build/device-l4-20261226/m/rc-saf-prepare/begin.json",
+        "build/device-l4-20261226/m/rc-saf-prepare/end.json",
+        "build/device-l4-20261226/m/rc-saf-prepare/commands.jsonl",
+        "build/device-l4-20261226/m/rc-saf-prepare/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-saf-prepare/qa-events.log",
+        "build/device-l4-20261226/m/rc-saf-prepare/crash.log",
+        "build/device-l4-20261226/m/rc-saf-prepare/fixtures.txt",
+        "build/device-l4-20261226/m/rc-windowcue6/begin.json",
+        "build/device-l4-20261226/m/rc-windowcue6/end.json",
+        "build/device-l4-20261226/m/rc-windowcue6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-windowcue6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-windowcue6/qa-events.log",
+        "build/device-l4-20261226/m/rc-windowcue6/crash.log",
+        "build/device-l4-20261226/m/rc-windowcue6/fixtures.txt",
+        "build/device-l4-20261226/m/rc-final6/begin.json",
+        "build/device-l4-20261226/m/rc-final6/end.json",
+        "build/device-l4-20261226/m/rc-final6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-final6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-final6/qa-events.log",
+        "build/device-l4-20261226/m/rc-final6/crash.log",
+        "build/device-l4-20261226/m/rc-final6/fixtures.txt"
+      ],
+      "note": "DocumentsUI 选择哈希已核实的 OLqa600e760e.vtt；主视频 msf:1000000721 与字幕 msf:1000000722 分开核对。面板在旋转后仍显示该字幕，移除后显示未加载；进度条仍为 00:07。"
+    },
+    {
+      "id": "V07-PiP",
+      "name": "系统画中画",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "系统记录 wm_enter_pip；进入后播放继续，无第二个父播放器、无控制层遮挡，暂停和返回同为 42000 ms、1.25×。应用专用文件路径。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-video4/pip.log",
+        "build/device-l4-20261226/m/rc-video4/pip-before.json",
+        "build/device-l4-20261226/m/rc-video4/pip-after.json",
+        "build/device-l4-20261226/m/rc-video4/begin.json",
+        "build/device-l4-20261226/m/rc-video4/end.json",
+        "build/device-l4-20261226/m/rc-video4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-video4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-video4/qa-events.log",
+        "build/device-l4-20261226/m/rc-video4/crash.log",
+        "build/device-l4-20261226/m/rc-video4/fixtures.txt"
+      ],
+      "note": "系统记录 wm_enter_pip；进入后播放继续，无第二个父播放器、无控制层遮挡，暂停和返回同为 42000 ms、1.25×。应用专用文件路径。"
+    },
+    {
+      "id": "V07-local",
+      "name": "应用私有样片对照",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "文件路径的内嵌/全屏交接、音轨、SRT/VTT、字幕失效回退、解锁通过。失效回退使用不可读文件，不是系统撤权。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-video4/continuity.log",
+        "build/device-l4-20261226/m/rc-video4/interruptions.log",
+        "build/device-l4-20261226/m/rc-video4/begin.json",
+        "build/device-l4-20261226/m/rc-video4/end.json",
+        "build/device-l4-20261226/m/rc-video4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-video4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-video4/qa-events.log",
+        "build/device-l4-20261226/m/rc-video4/crash.log",
+        "build/device-l4-20261226/m/rc-video4/fixtures.txt"
+      ],
+      "note": "文件路径的内嵌/全屏交接、音轨、SRT/VTT、字幕失效回退、解锁通过。失效回退使用不可读文件，不是系统撤权。"
+    },
+    {
+      "id": "V07-SAF-VTT",
+      "name": "系统文件主片＋外挂字幕→全屏",
+      "status": "FAIL",
+      "serial": "127.0.0.1:16576",
+      "observation": "12:45:41.541 PID 6325：内嵌页点击进入独立全屏，主线程 SecurityException，缺少主视频 URI 的读权限。am_crash、force-crash、am_proc_died 后回到 RN。无明确主动撤权步骤。",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-caption4/04-tracks.xml",
+        "build/device-l4-20261226/m/rc-caption4/04-tracks.png",
+        "build/device-l4-20261226/m/rc-full4/01-ready.xml",
+        "build/device-l4-20261226/m/rc-full4/01-ready.png",
+        "build/device-l4-20261226/m/rc-local5/04-file.json",
+        "build/device-l4-20261226/m/rc-grant-check6/mp4.json",
+        "build/device-l4-20261226/m/rc-grant-check6/vtt.json",
+        "build/device-l4-20261226/m/rc-full4/crash.log",
+        "build/device-l4-20261226/m/rc-full4/qa-events.log",
+        "build/device-l4-20261226/m/rc-full4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-caption4/begin.json",
+        "build/device-l4-20261226/m/rc-caption4/end.json",
+        "build/device-l4-20261226/m/rc-caption4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-caption4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-caption4/qa-events.log",
+        "build/device-l4-20261226/m/rc-caption4/crash.log",
+        "build/device-l4-20261226/m/rc-caption4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-full4/begin.json",
+        "build/device-l4-20261226/m/rc-full4/end.json",
+        "build/device-l4-20261226/m/rc-full4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-full4/fixtures.txt"
+      ],
+      "classification": "应用未兜底全屏交接权限异常",
+      "uri": "content://com.android.providers.downloads.documents/document/msf%3A1000000721",
+      "pid": 6325,
+      "source": "MediaSourceActivity.java:833",
+      "note": "12:45:41.541 PID 6325：内嵌页点击进入独立全屏，主线程 SecurityException，缺少主视频 URI 的读权限。am_crash、force-crash、am_proc_died 后回到 RN。无明确主动撤权步骤。"
+    },
+    {
+      "id": "V07-SAF-PLAIN",
+      "name": "系统文件主片，无外挂字幕→全屏",
+      "status": "FAIL",
+      "serial": "127.0.0.1:16576",
+      "observation": "12:48:01.765 PID 9862：内嵌页点击进入独立全屏，主线程 SecurityException，缺少主视频 URI 的读权限。am_crash、force-crash、am_proc_died 后回到 RN。无明确主动撤权步骤。",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-control5/06-check.xml",
+        "build/device-l4-20261226/m/rc-control5/06-check.png",
+        "build/device-l4-20261226/m/rc-control5/07-ready.xml",
+        "build/device-l4-20261226/m/rc-control5/07-ready.png",
+        "build/device-l4-20261226/m/rc-control4/04-picker.json",
+        "build/device-l4-20261226/m/rc-grant-check6/mp4.json",
+        "build/device-l4-20261226/m/rc-grant-check6/vtt.json",
+        "build/device-l4-20261226/m/rc-control5/crash.log",
+        "build/device-l4-20261226/m/rc-control5/qa-events.log",
+        "build/device-l4-20261226/m/rc-control5/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-control4/begin.json",
+        "build/device-l4-20261226/m/rc-control4/end.json",
+        "build/device-l4-20261226/m/rc-control4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-control4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-control4/qa-events.log",
+        "build/device-l4-20261226/m/rc-control4/crash.log",
+        "build/device-l4-20261226/m/rc-control4/fixtures.txt",
+        "build/device-l4-20261226/m/rc-control5/begin.json",
+        "build/device-l4-20261226/m/rc-control5/end.json",
+        "build/device-l4-20261226/m/rc-control5/commands.jsonl",
+        "build/device-l4-20261226/m/rc-control5/fixtures.txt"
+      ],
+      "classification": "应用未兜底全屏交接权限异常",
+      "uri": "content://com.android.providers.downloads.documents/document/msf%3A1000000721",
+      "pid": 9862,
+      "source": "MediaSourceActivity.java:833",
+      "note": "12:48:01.765 PID 9862：内嵌页点击进入独立全屏，主线程 SecurityException，缺少主视频 URI 的读权限。am_crash、force-crash、am_proc_died 后回到 RN。无明确主动撤权步骤。"
+    },
+    {
+      "id": "V07-revoke",
+      "name": "主动撤销本次 SAF 授权",
+      "status": "BLOCKED",
+      "serial": "127.0.0.1:16576",
+      "observation": "系统授权清单中没有这两个 QA 文件对应的可撤销记录；不能证明发生了主动撤权。未扩大撤销范围，未对其他 URI 操作。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "系统授权清单中没有这两个 QA 文件对应的可撤销记录；不能证明发生了主动撤权。未扩大撤销范围，未对其他 URI 操作。",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-grant-check6/scope.json",
+        "build/device-l4-20261226/m/rc-grant-check6/grant-command.txt",
+        "build/device-l4-20261226/m/rc-grant-check6/mp4.json",
+        "build/device-l4-20261226/m/rc-grant-check6/vtt.json",
+        "build/device-l4-20261226/m/rc-control5/qa-grants.json",
+        "build/device-l4-20261226/m/rc-grant-check6/begin.json",
+        "build/device-l4-20261226/m/rc-grant-check6/end.json",
+        "build/device-l4-20261226/m/rc-grant-check6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-grant-check6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-grant-check6/qa-events.log",
+        "build/device-l4-20261226/m/rc-grant-check6/crash.log",
+        "build/device-l4-20261226/m/rc-grant-check6/fixtures.txt"
+      ],
+      "note": "系统授权清单中没有这两个 QA 文件对应的可撤销记录；不能证明发生了主动撤权。未扩大撤销范围，未对其他 URI 操作。"
+    },
+    {
+      "id": "V07-online",
+      "name": "实际在线源播放与交接",
+      "status": "BLOCKED",
+      "serial": "127.0.0.1:16576",
+      "observation": "没有同一合成样片可用的受信 HTTPS 源。此包 sources 仅使用 127.0.0.1，内置测试证书有效期截至 2026-12-07 09:22:18 UTC；旧脚本需改证书重打包。未执行网络播放，未修改候选或设备信任。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "没有同一合成样片可用的受信 HTTPS 源。此包 sources 仅使用 127.0.0.1，内置测试证书有效期截至 2026-12-07 09:22:18 UTC；旧脚本需改证书重打包。未执行网络播放，未修改候选或设备信任。",
+      "evidence": [
+        "build/device-l4-20261226/provenance.json",
+        "build/lane-apk-20261226/work/app/src/debug/res/xml/openleaf_qa_loopback.xml",
+        "build/lane-apk-20261226/work/app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java",
+        "build/vsaf26/tls.py",
+        "build/device-l4-20261226/m/rc-confirm6/end.json",
+        "build/device-l4-20261226/m/rc-confirm6/commands.jsonl",
+        "build/device-l4-20261226/m/rc-confirm6/fixtures.txt"
+      ],
+      "note": "没有同一合成样片可用的受信 HTTPS 源。此包 sources 仅使用 127.0.0.1，内置测试证书有效期截至 2026-12-07 09:22:18 UTC；旧脚本需改证书重打包。未执行网络播放，未修改候选或设备信任。"
+    },
+    {
+      "id": "V07-download-entry",
+      "name": "下载列表入口",
+      "status": "PASS",
+      "serial": "127.0.0.1:16576",
+      "observation": "经媒体→视频→打开离线下载视频，显示已下载（0）和空态。",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-download4/01-media.json",
+        "build/device-l4-20261226/m/rc-download4/02-video.json",
+        "build/device-l4-20261226/m/rc-download4/03-download.json",
+        "build/device-l4-20261226/m/rc-download4/matches.json",
+        "build/device-l4-20261226/m/rc-download4/04-list.xml",
+        "build/device-l4-20261226/m/rc-download4/04-list.png",
+        "build/device-l4-20261226/m/rc-download4/begin.json",
+        "build/device-l4-20261226/m/rc-download4/end.json",
+        "build/device-l4-20261226/m/rc-download4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-download4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-download4/qa-events.log",
+        "build/device-l4-20261226/m/rc-download4/crash.log",
+        "build/device-l4-20261226/m/rc-download4/fixtures.txt"
+      ],
+      "note": "经媒体→视频→打开离线下载视频，显示已下载（0）和空态。"
+    },
+    {
+      "id": "V07-download-play",
+      "name": "下载条目播放与交接",
+      "status": "BLOCKED",
+      "serial": "127.0.0.1:16576",
+      "observation": "列表为空，没有可核实的已下载 QA 视频；未写入伪造下载索引。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "列表为空，没有可核实的已下载 QA 视频；未写入伪造下载索引。",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-download4/matches.json",
+        "build/device-l4-20261226/m/rc-download4/04-list.xml",
+        "build/device-l4-20261226/m/rc-download4/04-list.png",
+        "build/device-l4-20261226/m/rc-download4/begin.json",
+        "build/device-l4-20261226/m/rc-download4/end.json",
+        "build/device-l4-20261226/m/rc-download4/commands.jsonl",
+        "build/device-l4-20261226/m/rc-download4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-download4/qa-events.log",
+        "build/device-l4-20261226/m/rc-download4/crash.log",
+        "build/device-l4-20261226/m/rc-download4/fixtures.txt"
+      ],
+      "note": "列表为空，没有可核实的已下载 QA 视频；未写入伪造下载索引。"
+    },
+    {
+      "id": "V07-other",
+      "name": "系统 SAF、画中画、实际在线与下载列表",
+      "status": "FAIL",
+      "serial": "127.0.0.1:16576",
+      "observation": "本地 SAF 进入全屏两次崩溃；PiP、音轨、VTT 选择和下载列表入口通过；主动撤权、实际在线源和下载后播放阻塞。",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/rc-full4/crash.log",
+        "build/device-l4-20261226/m/rc-control5/crash.log",
+        "build/device-l4-20261226/m/rc-video4/pip.log",
+        "build/device-l4-20261226/m/rc-download4/04-list.xml",
+        "build/device-l4-20261226/m/rc-download4/04-list.png",
+        "validation/evidence/video-recovery-2026-12-26.json"
+      ],
+      "children": [
+        "V07-track",
+        "V07-VTT",
+        "V07-PiP",
+        "V07-local",
+        "V07-SAF-VTT",
+        "V07-SAF-PLAIN",
+        "V07-revoke",
+        "V07-online",
+        "V07-download-entry",
+        "V07-download-play"
+      ],
+      "note": "本地 SAF 进入全屏两次崩溃；PiP、音轨、VTT 选择和下载列表入口通过；主动撤权、实际在线源和下载后播放阻塞。"
+    },
+    {
+      "id": "P-EXEC",
+      "name": "真机候选 UI 交互",
+      "status": "NOT RUN",
+      "serial": "39e2e16f",
+      "observation": "安装受阻后未启动候选，未在其他前台应用操作。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/p/rc-confirm6/devices.txt",
+        "build/device-l4-20261226/p/rc-confirm6/preflight.json",
+        "build/device-l4-20261226/p/rc-confirm6/commands.jsonl",
+        "build/device-l4-20261226/p/rc-confirm6/install.log",
+        "build/device-l4-20261226/p/rc-confirm6/after.json",
+        "build/device-l4-20261226/p/rc-confirm6/cert.txt",
+        "build/device-l4-20261226/p/pre/before.json",
+        "build/device-l4-20261226/p/pre/signing.json",
+        "build/device-l4-20261226/p/pre-resume/env.json"
+      ],
+      "note": "安装受阻后未启动候选，未在其他前台应用操作。"
+    },
+    {
+      "id": "G1",
+      "name": "高频动作点按不增加",
+      "status": "BLOCKED",
+      "serial": [
+        "39e2e16f",
+        "127.0.0.1:16576"
+      ],
+      "observation": "阅读同起点对照通过，视频缺完整同起点前测，真机未安装。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "阅读同起点对照通过，视频缺完整同起点前测，真机未安装。",
+      "evidence": [
+        "build/device-l4-20261226/p/rc-confirm6/devices.txt",
+        "build/device-l4-20261226/m/base-cold/01-open.xml",
+        "build/device-l4-20261226/m/rc-video-actions6/01-visible.xml",
+        "docs/adr/ADR-003-release-gates-and-baseline-first.md"
+      ],
+      "children": [
+        "R-TAPS",
+        "V-TAPS",
+        "P-INSTALL"
+      ],
+      "note": "阅读同起点对照通过，视频缺完整同起点前测，真机未安装。"
+    },
+    {
+      "id": "G2",
+      "name": "显隐不跳位置",
+      "status": "BLOCKED",
+      "serial": [
+        "39e2e16f",
+        "127.0.0.1:16576"
+      ],
+      "observation": "阅读同机同书显隐通过，视频候选实测无跳动，缺视频跨包前测和真机证据。",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "阅读同机同书显隐通过，视频候选实测无跳动，缺视频跨包前测和真机证据。",
+      "evidence": [
+        "build/device-l4-20261226/p/rc-confirm6/devices.txt",
+        "build/device-l4-20261226/m/base-cold/02-panel.xml",
+        "build/device-l4-20261226/m/rc-visibility6/01-start.xml",
+        "build/device-l4-20261226/m/base-media/VideoGesture.log",
+        "docs/adr/ADR-003-release-gates-and-baseline-first.md"
+      ],
+      "children": [
+        "R-STABLE",
+        "V-STABLE",
+        "V-BASE",
+        "P-INSTALL"
+      ],
+      "note": "阅读同机同书显隐通过，视频候选实测无跳动，缺视频跨包前测和真机证据。"
+    },
+    {
+      "id": "G3",
+      "name": "既有能力可达",
+      "status": "FAIL",
+      "serial": [
+        "39e2e16f",
+        "127.0.0.1:16576"
+      ],
+      "observation": "阅读所测路径可达；视频 SAF 全屏交接导致进程崩溃。",
+      "passed": 0,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/device-l4-20261226/m/base-cold/07-next.xml",
+        "build/device-l4-20261226/m/rc-caption4/04-tracks.xml",
+        "build/device-l4-20261226/m/rc-control5/06-check.xml",
+        "build/device-l4-20261226/m/rc-full4/crash.log",
+        "docs/adr/ADR-003-release-gates-and-baseline-first.md"
+      ],
+      "children": [
+        "R-REACH",
+        "V07-SAF-VTT",
+        "V07-SAF-PLAIN",
+        "V07-other"
+      ],
+      "note": "阅读所测路径可达；视频 SAF 全屏交接导致进程崩溃。"
+    }
+  ],
+  "artifacts": [
+    {
+      "role": "qa",
+      "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf/build/lane-apk-20261226/work/app/build/outputs/apk/debug/app-debug.apk",
+      "bytes": 133063891,
+      "sha256": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "gradleVersionCode": 84,
+      "variant": "debug",
+      "minSdk": 26,
+      "targetSdk": 35,
+      "signingCertificateSha256": "ff166839fdc4bdaf6156592c6a7eb633035767b7a7a25e7bfced22ea092b942f",
+      "signatureV2Verified": true,
+      "instrumentationCount": 27,
+      "instrumentationTarget": "org.openleaf.reader.localreaderqa",
+      "bundle": {
+        "entry": "assets/index.android.bundle",
+        "bytes": 1095064,
+        "sha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+        "matchesFrozenSource": true
+      }
+    },
+    {
+      "role": "androidTest",
+      "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf/build/lane-apk-20261226/work/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "bytes": 244130,
+      "sha256": "636dfe7e26106c40fe32ec4dd5aa15d804e92f2354a83613bff918ed54d46156",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": null,
+      "versionCode": null,
+      "gradleVersionCode": 0,
+      "variant": "debugAndroidTest",
+      "minSdk": 26,
+      "targetSdk": 35,
+      "signingCertificateSha256": "ff166839fdc4bdaf6156592c6a7eb633035767b7a7a25e7bfced22ea092b942f",
+      "signatureV2Verified": true,
+      "instrumentationCount": 15,
+      "instrumentationTarget": "org.openleaf.reader.localreaderqa",
+      "bundle": null
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "build/video-b-1226/fixtures/b.srt",
+      "size": 48,
+      "sha256": "5912360f1c560ce53f8850b2eab89d027c11258ca90d076f696477bbba3496d0",
+      "deviceSha256": "5912360f1c560ce53f8850b2eab89d027c11258ca90d076f696477bbba3496d0"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/b.vtt",
+      "size": 55,
+      "sha256": "58fbc9730128a256ce2eccae3ac16bced9caa15ee5573e1cd837eb70e57eb89c",
+      "deviceSha256": "58fbc9730128a256ce2eccae3ac16bced9caa15ee5573e1cd837eb70e57eb89c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/bars.mp4",
+      "size": 847188,
+      "sha256": "0a6cac2a756fbd9e82a7c11a458bfbc181379f973c5a728b108ed8e0b95571e9",
+      "deviceSha256": "0a6cac2a756fbd9e82a7c11a458bfbc181379f973c5a728b108ed8e0b95571e9"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/dark.mp4",
+      "size": 122494,
+      "sha256": "81ef243a8140e8079486e779c4ac9d5b4183383a259360fc15f9bfc3161ed349",
+      "deviceSha256": "81ef243a8140e8079486e779c4ac9d5b4183383a259360fc15f9bfc3161ed349"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/long.mp4",
+      "size": 6861645,
+      "sha256": "5ed094d8d0959eb123afefa2c80eed9c689581cbbad52a8d25f0f4505896ea07",
+      "deviceSha256": "5ed094d8d0959eb123afefa2c80eed9c689581cbbad52a8d25f0f4505896ea07"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/portrait.mp4",
+      "size": 767058,
+      "sha256": "372ef172120bc39304c87b688482c47e3c4cfb9899009575f147be55679041f8",
+      "deviceSha256": "372ef172120bc39304c87b688482c47e3c4cfb9899009575f147be55679041f8"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/scope.mp4",
+      "size": 843531,
+      "sha256": "ae7f39a9e2db7d923157c5f91e6bea65793347247e46b0583ee2cafb54e456da",
+      "deviceSha256": "ae7f39a9e2db7d923157c5f91e6bea65793347247e46b0583ee2cafb54e456da"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.epub",
+      "size": 4112,
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa",
+      "deviceSha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.mobi",
+      "size": 658770,
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d",
+      "deviceSha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.txt",
+      "size": 9000,
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c",
+      "deviceSha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/std.mp4",
+      "size": 797241,
+      "sha256": "f9afc4000ff4f1d3ae8e038e31b26603cb6310c5d1c2a717dddc82ac770dc2f1",
+      "deviceSha256": "f9afc4000ff4f1d3ae8e038e31b26603cb6310c5d1c2a717dddc82ac770dc2f1"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/white.mp4",
+      "size": 122167,
+      "sha256": "f1fc4ccc4d86390bd81d4820372b22d8278c5f9d9052403003de648dc799565c",
+      "deviceSha256": "f1fc4ccc4d86390bd81d4820372b22d8278c5f9d9052403003de648dc799565c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/wide.mp4",
+      "size": 876029,
+      "sha256": "62312cfa8a6260deea6a97310cb03c1c4cd14cad7c7390b5ce9e277418c27d34",
+      "deviceSha256": "62312cfa8a6260deea6a97310cb03c1c4cd14cad7c7390b5ce9e277418c27d34"
+    },
+    {
+      "path": "qa-fixtures/OpenLeafLocatorQA/OpenLeaf QA Album.cue",
+      "size": 315,
+      "sha256": "cd271c3e966d56cfb3728464c549c17ef09d896cc9f06dcda2fcb477ad8cdfe7"
+    },
+    {
+      "path": "qa-fixtures/OpenLeafLocatorQA/OpenLeaf QA Album.wav",
+      "size": 705644,
+      "sha256": "8fad0ba0790f01a620cd9e9805de6a0b05247fa25ac124c8f604a7753dd5c9c5"
+    },
+    {
+      "path": "files/epub-qa/qa-two-chapters.epub",
+      "location": "QA app private",
+      "sha256": "5cab8208876640d6ed5379f6f65a4de9e83ddfe0bdc3c5bab2d3b4655e2b7935",
+      "deviceSha256": "5cab8208876640d6ed5379f6f65a4de9e83ddfe0bdc3c5bab2d3b4655e2b7935"
+    },
+    {
+      "path": "/sdcard/Download/qa-fixtures-l4-600e760ee202/OLqa600e760e.mp4",
+      "sha256": "62312cfa8a6260deea6a97310cb03c1c4cd14cad7c7390b5ce9e277418c27d34",
+      "identity": {
+        "matched": true,
+        "expected": "OLqa600e760e.mp4",
+        "uriId": 1000000721,
+        "metadata": "Row: 0 _display_name=OLqa600e760e.mp4, _size=876029"
+      }
+    },
+    {
+      "path": "/sdcard/Download/qa-fixtures-l4-600e760ee202/OLqa600e760e.vtt",
+      "sha256": "58fbc9730128a256ce2eccae3ac16bced9caa15ee5573e1cd837eb70e57eb89c",
+      "identity": {
+        "matched": true,
+        "expected": "OLqa600e760e.vtt",
+        "uriId": 1000000722,
+        "metadata": "Row: 0 _display_name=OLqa600e760e.vtt, _size=55"
+      }
+    }
+  ],
+  "limitations": [
+    "接续本轮已有原始日志与截图。首轮历史安装身份与当前不同，未将旧记录当作当前包。早期多次换包，不追认全时独占。",
+    "真机未获安装，不能用模拟器签署真机通过。未清数据、未操作个人书库，未撤销无关授权。",
+    "UI Automator 部分进程退出时 SIGSEGV，按 Cmdline 排除工具故障；仅采用完整可解析 XML、有效 PNG 及焦点吻合的目标帧。",
+    "V06 是系统真实分屏与模拟刘海，不代表真机挖孔或全部屏宽；屏幕时间标签精度为秒。rc-matrix6 有 16 条 Handler on a dead thread 警告，未见该段 QA 崩溃或 ANR。",
+    "rc-split6 初次恢复按列表顺序比较失败；rc-restore6 归一化后设置相同且恢复横屏，rc-matrix6 再次核验成功。",
+    "无有效 HTTPS 夹具，未改证书或重打包；下载仅空列表；不可读字幕回退与真实主动撤权分列。",
+    "构建线初次 Required checks 缺结果失败、L10 标 BLOCKED；另有备份专项本地汇总通过记录，不替代本次设备签字。"
+  ],
+  "release": {
+    "ready": false,
+    "status": "FAIL",
+    "decision": "NO-GO",
+    "published": false,
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "signingChanged": false,
+    "scope": "仅本轮设备验收，无产品改动或发布。",
+    "blockers": [
+      "P-INSTALL",
+      "G1",
+      "G2",
+      "G3",
+      "V07-other",
+      "V-CLOCK",
+      "R-BACK-TEST"
+    ],
+    "references": [
+      "build/lane-apk-20261226/l10-apk-ledger.json",
+      "validation/evidence/backup-ai-r23-2026-12-26.json"
+    ]
+  },
+  "recordedAt": "2026-12-26T13:25:57+08:00",
+  "timeZone": "Asia/Shanghai",
+  "lane": "L4",
+  "candidateId": "release-candidate-20261226",
+  "devices": [
+    {
+      "serial": "39e2e16f",
+      "preflight": {
+        "ro.product.model": "24117RK2CC",
+        "ro.build.version.sdk": "37",
+        "ro.product.cpu.abilist": "arm64-v8a",
+        "font_scale": "1.1",
+        "user_rotation": "0",
+        "accelerometer_rotation": "1",
+        "initialFocus": "topResumedActivity=ActivityRecord{147366006 u0 org.openleaf.reader.w05comparenew/org.openleaf.reader.LocalMusicLibraryActivity t5182}",
+        "user": "0",
+        "active": [],
+        "screen": [
+          "overrideConfig={1.1 ?mcc0mnc [zh_CN] ldltr sw384dp w384dp h853dp 450dpi nrml long compactNeeded hdr widecg port uimode=14 finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1080, 2400) mAppBounds=Rect(0, 0 - 1080, 2400) mMaxBounds=Rect(0, 0 - 1080, 2400) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0 mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} s.333 fontWeightAdjustment=0/d/o themeChanged=0 themeChangedFlags=0 display=0 extraData = Bundle[{}] screenType=0/o}",
+          "overrideConfig={0.0 ?mcc0mnc ?localeList ?layoutDir ?swdp ?wdp ?hdp ?density ?lsize ?long ?round ?ldr ?wideColorGamut ?bt2020 ?orien ?uimode ?night ?touch ?keyb/?/? ?nav/? winConfig={ mBounds=Rect(0, 0 - 0, 0) mAppBounds=null mMaxBounds=Rect(0, 0 - 0, 0) mDisplayRotation=undefined mWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=undefined mInSplitScreen=false letterBoxed=false foScaled=false isSpecificEmbedded=false embeddingScale=1.0 embeddingStatusBarHeight=0} ?fontWeightAdjustment/0/0 themeChanged=0 themeChangedFlags=0 display=-1 extraData = Bundle[{}] screenType=-2/0}"
+        ],
+        "packagePath": "",
+        "known": "",
+        "package": [
+          "Unable to find package: org.openleaf.reader.localreaderqa"
+        ]
+      },
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": null,
+      "versionCode": null,
+      "sha256": null,
+      "install": "BLOCKED",
+      "execution": "NOT RUN",
+      "initialHistorical": {
+        "time": "2026-12-26T11:19:24.166+08:00",
+        "serial": "39e2e16f",
+        "packageName": "org.openleaf.reader.localreaderqa",
+        "apk": "/data/app/~~zEOJvqWQZ9EOYUrp5teTNA==/org.openleaf.reader.localreaderqa-BbnPxzlLtGRjU8G7yeGKwg==/base.apk",
+        "sha256": "d83b07462dede6d8223405dc6e19519eb25ff15d14dbd7bdc3ecb8a54e00969f",
+        "version": [
+          "appId=10343",
+          "codePath=/data/app/~~zEOJvqWQZ9EOYUrp5teTNA==/org.openleaf.reader.localreaderqa-BbnPxzlLtGRjU8G7yeGKwg==",
+          "primaryCpuAbi=arm64-v8a",
+          "versionCode=84 minSdk=26 targetSdk=35",
+          "versionName=0.72.0",
+          "lastUpdateTime=2026-12-26 10:54:50",
+          "signatures=PackageSignatures{eae4b47 version:2, signatures:[7551e00f], past signatures:[]}"
+        ],
+        "focus": "topResumedActivity=ActivityRecord{147366006 u0 org.openleaf.reader.w05comparenew/org.openleaf.reader.LocalMusicLibraryActivity t5182}"
+      },
+      "priorSigning": {
+        "installed": "3efcbabb2874f529ed11804c7e40f347438e18f71b7afbb06c944dda296a116c",
+        "candidate": "ff166839fdc4bdaf6156592c6a7eb633035767b7a7a25e7bfced22ea092b942f",
+        "match": false
+      }
+    },
+    {
+      "serial": "127.0.0.1:16576",
+      "preflight": {
+        "ro.product.model": "22041211A",
+        "ro.build.version.sdk": "35",
+        "ro.product.cpu.abilist": "x86_64,arm64-v8a,x86",
+        "font_scale": "1.0",
+        "user_rotation": "0",
+        "accelerometer_rotation": "1",
+        "initialFocus": "topResumedActivity=ActivityRecord{214525622 u0 org.openleaf.reader.localreaderqa/org.openleaf.reader.MediaSourceActivity t163}",
+        "user": "0",
+        "active": [],
+        "screen": [
+          "overrideConfig={1.0 460mcc?mnc [zh_CN_#Hans] ldltr sw617dp w1097dp h617dp 280dpi lrg long land finger -keyb/v/v dpad/v winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_90 mWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_90} s.8 fontWeightAdjustment=0}",
+          "mDisplayCutout=DisplayCutout{insets=Rect(0, 0 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=0 displayHeight=0 physicalDisplayWidth=0 physicalDisplayHeight=0 density={0.0} cutoutSpec={} rotation={0} scale={0.0} physicalPixelDisplaySizeRatio={0.0}}} sideOverrides=null}"
+        ],
+        "packagePath": "package:/data/app/~~6g2LHEQJlyGIRGJeRWAlog==/org.openleaf.reader.localreaderqa-qhBOC3B-2MRCxPM25vQQdg==/base.apk",
+        "known": "package:org.openleaf.reader.localreaderqa.test versionCode:0\r\npackage:org.openleaf.reader.localreaderqa versionCode:84",
+        "package": [
+          "versionCode=84 minSdk=26 targetSdk=35",
+          "versionName=0.72.0",
+          "lastUpdateTime=2026-12-26 12:31:56"
+        ]
+      },
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "install": "PASS",
+      "beforeInstall": {
+        "time": "2026-12-26T12:31:48.469+08:00",
+        "serial": "127.0.0.1:16576",
+        "packageName": "org.openleaf.reader.localreaderqa",
+        "apk": "/data/app/~~UICFZwJdT6UCg8cne97qFA==/org.openleaf.reader.localreaderqa-jv5jnnKsU79TfKaMxnbMBQ==/base.apk",
+        "sha256": "86467ad065035eb9f67e773130325b829cfbe11236a2faf7920a839db46a2995",
+        "version": [
+          "appId=10051",
+          "codePath=/data/app/~~UICFZwJdT6UCg8cne97qFA==/org.openleaf.reader.localreaderqa-jv5jnnKsU79TfKaMxnbMBQ==",
+          "primaryCpuAbi=arm64-v8a",
+          "versionCode=84 minSdk=26 targetSdk=35",
+          "versionName=0.72.0",
+          "lastUpdateTime=2026-12-26 12:26:16",
+          "signatures=PackageSignatures{8641262 version:2, signatures:[acc13c32], past signatures:[]}"
+        ],
+        "focus": "topResumedActivity=ActivityRecord{57794333 u0 app.lawnchair/.LawnchairLauncher t2}"
+      },
+      "installed": {
+        "time": "2026-12-26T12:31:58.029+08:00",
+        "serial": "127.0.0.1:16576",
+        "packageName": "org.openleaf.reader.localreaderqa",
+        "apk": "/data/app/~~6g2LHEQJlyGIRGJeRWAlog==/org.openleaf.reader.localreaderqa-qhBOC3B-2MRCxPM25vQQdg==/base.apk",
+        "sha256": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+        "version": [
+          "appId=10051",
+          "codePath=/data/app/~~6g2LHEQJlyGIRGJeRWAlog==/org.openleaf.reader.localreaderqa-qhBOC3B-2MRCxPM25vQQdg==",
+          "primaryCpuAbi=arm64-v8a",
+          "versionCode=84 minSdk=26 targetSdk=35",
+          "versionName=0.72.0",
+          "lastUpdateTime=2026-12-26 12:31:56",
+          "signatures=PackageSignatures{8641262 version:2, signatures:[acc13c32], past signatures:[]}"
+        ],
+        "focus": "topResumedActivity=ActivityRecord{57794333 u0 app.lawnchair/.LawnchairLauncher t2}"
+      },
+      "final": {
+        "time": "2026-12-26T13:15:27.174+08:00",
+        "serial": "127.0.0.1:16576",
+        "packageName": "org.openleaf.reader.localreaderqa",
+        "apk": "/data/app/~~6g2LHEQJlyGIRGJeRWAlog==/org.openleaf.reader.localreaderqa-qhBOC3B-2MRCxPM25vQQdg==/base.apk",
+        "sha256": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+        "version": [
+          "appId=10051",
+          "codePath=/data/app/~~6g2LHEQJlyGIRGJeRWAlog==/org.openleaf.reader.localreaderqa-qhBOC3B-2MRCxPM25vQQdg==",
+          "primaryCpuAbi=arm64-v8a",
+          "versionCode=84 minSdk=26 targetSdk=35",
+          "versionName=0.72.0",
+          "lastUpdateTime=2026-12-26 12:31:56",
+          "signatures=PackageSignatures{8641262 version:2, signatures:[acc13c32], past signatures:[]}"
+        ],
+        "focus": "topResumedActivity=ActivityRecord{214525622 u0 org.openleaf.reader.localreaderqa/org.openleaf.reader.MediaSourceActivity t163}"
+      },
+      "restored": {
+        "before": {
+          "font_scale": "1.0",
+          "user_rotation": "0",
+          "accelerometer_rotation": "1",
+          "lock": "free",
+          "cut": [
+            "[ ] com.android.internal.display.cutout.emulation.corner",
+            "[ ] com.android.internal.display.cutout.emulation.double",
+            "[ ] com.android.internal.display.cutout.emulation.hole",
+            "[ ] com.android.internal.display.cutout.emulation.tall",
+            "[ ] com.android.internal.display.cutout.emulation.waterfall"
+          ]
+        },
+        "after": {
+          "font_scale": "1.0",
+          "user_rotation": "0",
+          "accelerometer_rotation": "1",
+          "lock": "free",
+          "cut": [
+            "[ ] com.android.internal.display.cutout.emulation.corner",
+            "[ ] com.android.internal.display.cutout.emulation.double",
+            "[ ] com.android.internal.display.cutout.emulation.hole",
+            "[ ] com.android.internal.display.cutout.emulation.tall",
+            "[ ] com.android.internal.display.cutout.emulation.waterfall"
+          ]
+        },
+        "same": true
+      }
+    }
+  ],
+  "summary": {
+    "aggregate": {
+      "G1": "BLOCKED",
+      "G2": "BLOCKED",
+      "G3": "FAIL"
+    },
+    "byDevice": {
+      "127.0.0.1:16576": {
+        "G1": "BLOCKED",
+        "G2": "BLOCKED",
+        "G3": "FAIL",
+        "D1": "PASS",
+        "D4": "PASS",
+        "D5": "PASS",
+        "D6": "PASS",
+        "V07-other": "FAIL",
+        "V06-other": "PASS"
+      },
+      "39e2e16f": {
+        "G1": "BLOCKED",
+        "G2": "BLOCKED",
+        "G3": "BLOCKED",
+        "D1": "BLOCKED",
+        "D4": "BLOCKED",
+        "D5": "BLOCKED",
+        "D6": "BLOCKED",
+        "V07-other": "BLOCKED",
+        "V06-other": "BLOCKED"
+      }
+    },
+    "reading": {
+      "R-TAPS": "PASS",
+      "R-STABLE": "PASS",
+      "R-REACH": "PASS",
+      "D1": "PASS",
+      "D4": "PASS",
+      "D5": "PASS",
+      "D6": "PASS"
+    },
+    "candidateAppCrashes": 2,
+    "serialForReading": "127.0.0.1:16576",
+    "releaseReady": false,
+    "units": "G1–G3 为综合门禁，V07-other 为分项汇总，不与子项合计；真机未安装，九项前置 BLOCKED，候选交互 NOT RUN。"
+  },
+  "commandIndexes": [
+    {
+      "path": "build/device-l4-20261226/m/base-cold/commands.jsonl",
+      "count": 178,
+      "sha256": "6863818bc7dcc36a171d3566b0478b6a0f1e6919b5add84f13cb1364bee150b9"
+    },
+    {
+      "path": "build/device-l4-20261226/m/base-media/commands.jsonl",
+      "count": 56,
+      "sha256": "6bc5e19b7a6c578f871dc4aaa96250efe16d7ce1c2547bd6bbf5d447c7a98c43"
+    },
+    {
+      "path": "build/device-l4-20261226/m/base-resume/commands.jsonl",
+      "count": 175,
+      "sha256": "28c5f28aa54f93bc9597fb8005a0075c843f2face5056aca8a17fd8b0b3905d9"
+    },
+    {
+      "path": "build/device-l4-20261226/m/base-ui/commands.jsonl",
+      "count": 172,
+      "sha256": "43eb81bc1224774c83e2775b0b59191e03e38fb120e2d44079f90fa3d612331b"
+    },
+    {
+      "path": "build/device-l4-20261226/m/capabilities4/commands.jsonl",
+      "count": 14,
+      "sha256": "2bee0f030bf4a53ee216b11ae39181a1305cef916fc4ae8f27399113b7e6f478"
+    },
+    {
+      "path": "build/device-l4-20261226/m/install/commands.jsonl",
+      "count": 27,
+      "sha256": "c32a17f0e1df68acce947d2405c3db3741f189004857f47450d63e280af98dd5"
+    },
+    {
+      "path": "build/device-l4-20261226/m/pre/commands.jsonl",
+      "count": 17,
+      "sha256": "262141586beb2a6ad5b1e2f9fd2a17ccf24908b50255f4c3b84e8dab1b5b8d86"
+    },
+    {
+      "path": "build/device-l4-20261226/m/pre2/commands.jsonl",
+      "count": 17,
+      "sha256": "72253ecf4b98f50c5b08afe45f27be92a47c0ad586cefb34e8d2e2151c0c39ae"
+    },
+    {
+      "path": "build/device-l4-20261226/m/pre3/commands.jsonl",
+      "count": 17,
+      "sha256": "a5c2706081b08adbad74c4caa59f70944bab3fad73aa422f586eb619c38bbe83"
+    },
+    {
+      "path": "build/device-l4-20261226/m/pre4/commands.jsonl",
+      "count": 17,
+      "sha256": "5652e0a8af5b34425d556c37ba81d5a24d78dbe8c05d1ac28d5b8228a28a220e"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-back/commands.jsonl",
+      "count": 25,
+      "sha256": "81caec726c912167f2669d68d03eefa44d020ce9ee3fa51110b808de5aafc748"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-back-isolated/commands.jsonl",
+      "count": 32,
+      "sha256": "3df06846bd55ff4c586e3a14ecb98deea2c9f961773de28843824979238c69a7"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-caption4/commands.jsonl",
+      "count": 62,
+      "sha256": "e7f25bc20243c344d161b0b193cb7ae3448033b891cfe7defd1d564f152aa854"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-cold/commands.jsonl",
+      "count": 178,
+      "sha256": "10ba7d1b8b76daef99e7683a451e0772e3e0de73b2b5c15e7701eb3d5639513c"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-confirm6/commands.jsonl",
+      "count": 38,
+      "sha256": "e8359cf076451b7340fee3b1293922bac875a5bd923de65084cdcf726a0b3856"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-control4/commands.jsonl",
+      "count": 50,
+      "sha256": "f2397ec09dbf8d5dc586f3671758ece99c1d123cb05cc0757434574fb2697d1f"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-control5/commands.jsonl",
+      "count": 71,
+      "sha256": "adf0952bcd465af8ddf5fc77e0def7548762bc97486a5ad9f22eba84539e43a9"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-controls/commands.jsonl",
+      "count": 86,
+      "sha256": "d9958c5691bacac2f3dd623ceb891da7bf8890a36c47017f3f617a919f37fbcd"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-download4/commands.jsonl",
+      "count": 49,
+      "sha256": "0ba853e238c484ace4bdb31b04dc52413ae42211b57911239f629f22f154652b"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-epub4/commands.jsonl",
+      "count": 152,
+      "sha256": "af6ef75e3e7d04c13fee95d307dde344a7f090f0b1997a762d7d058347e779d7"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-final6/commands.jsonl",
+      "count": 81,
+      "sha256": "f8a152c693a303e1a6b989c95b7e36b2b6ac43a3b1e42cafdbe9ea8199746a6b"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-full4/commands.jsonl",
+      "count": 28,
+      "sha256": "3ce496918d1cc06d83a5cea9bbee69aacbfbd77ad2977d2927093e62c9012acf"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-grant-check6/commands.jsonl",
+      "count": 73,
+      "sha256": "8866d5b40c381522f4aca52b7136fde32389b9536838e87e951bfc55865c75bd"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-install4/commands.jsonl",
+      "count": 28,
+      "sha256": "79a8bec332033c1368d6a09a443b4d67f406200f4856e35b265d840dba995054"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-local-ended/commands.jsonl",
+      "count": 25,
+      "sha256": "149300ee5ac6494af087c9b9d00c2e0623b1919f843773c0fe705704e1fa3029"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-local4/commands.jsonl",
+      "count": 43,
+      "sha256": "4e2f44dbc00c55ed8702d6c10614456c66ad43dcf76f35573c751ff3e58023b4"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-local5/commands.jsonl",
+      "count": 23,
+      "sha256": "daf747a9be29376753d0dfaa317797db3a8b0e82ea633c361269114d4708aeed"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-local6/commands.jsonl",
+      "count": 20,
+      "sha256": "0cb60b5740da4093f801b350e14ede864fbf9aa47a6c2b5703630eb0ee1f51e6"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-matrix6/commands.jsonl",
+      "count": 210,
+      "sha256": "31016e86f2e8e0ae320dabed3f1a37069c839e2efcbb21b260ebe596eb35f466"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+      "count": 65,
+      "sha256": "2443e67ef12a8e0e0e4d4349d4ef38b07174768bc263de8828548eeef80cea23"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-restore6/commands.jsonl",
+      "count": 32,
+      "sha256": "5b0a256354ff1ffcfd397db41e3e4ae8f37be0947d684e4b5d8db11c3dd1e096"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-saf-prepare/commands.jsonl",
+      "count": 23,
+      "sha256": "8a06111bcb39894d7b307ea8481bc1a9a01ad6295e162cbeb5a2e1d76d95ba0d"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-split6/commands.jsonl",
+      "count": 107,
+      "sha256": "5fe96d95b42ac18df64a9cd3ba18028d5926abcddd022d87dcd1afc397f42abb"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-test/commands.jsonl",
+      "count": 154,
+      "sha256": "cd3aeefda481b7d5b0b5f76c55c55fa1aea4dff93302922b4cb9efebd720a6f0"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-txt/commands.jsonl",
+      "count": 22,
+      "sha256": "32282e945a82aa7ae218f003318bacd5f2dbb7e6b46e029d3378110891379b4e"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-txt-start4/commands.jsonl",
+      "count": 105,
+      "sha256": "4383b5b50ef8ba505508e18775b7f3dc7ab38ca0aaafd3eb317245171342a887"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-txt2/commands.jsonl",
+      "count": 155,
+      "sha256": "a025c349932bc65e2d17ba8c16a4ab370dd0f59031c3fd63cc53013ea045f24b"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-txt4/commands.jsonl",
+      "count": 187,
+      "sha256": "c4133a37196c3ddbc2ff46992bf265dba66b02e3b46a2f0c9c274c47d9ecba68"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-v06-open/commands.jsonl",
+      "count": 63,
+      "sha256": "8c160b58ee95c40a904be453469a66a9b25816125092508a6cb41d53785f51f8"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-video-actions6/commands.jsonl",
+      "count": 127,
+      "sha256": "f8c00158a2c7d1beaa8256480de379e06a81349203c8f350d24b85199a5e0bb4"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-video4/commands.jsonl",
+      "count": 92,
+      "sha256": "3994d0c1a2a5b816a96a8813f1b468a13a6dd0b80e0333aa2f233687e6c7d157"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-visibility6/commands.jsonl",
+      "count": 44,
+      "sha256": "559ed0b399cf7b0b599cb3537ff316f4897892d77fa88f7297ea9df174b4e05f"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-window-info/commands.jsonl",
+      "count": 22,
+      "sha256": "24238e0eee04fbef4c9e9ee09f3f5104e98c603929ea82b24c4735751d3bf675"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-window6/commands.jsonl",
+      "count": 18,
+      "sha256": "ba80a31a0e15325a4f4dab0e14434df71ced076414a3254118f696bf5e60effd"
+    },
+    {
+      "path": "build/device-l4-20261226/m/rc-windowcue6/commands.jsonl",
+      "count": 62,
+      "sha256": "579903fcb761ac57aba432de8d732cb31e264a07dc3c3964db091dbf6d045f0b"
+    },
+    {
+      "path": "build/device-l4-20261226/m/reinstall/commands.jsonl",
+      "count": 33,
+      "sha256": "9cf19a506cc09a8e9aa260ca85eed721a5825bd2806260a7fe96f4b9c6bd6ca1"
+    },
+    {
+      "path": "build/device-l4-20261226/p/pre/commands.jsonl",
+      "count": 17,
+      "sha256": "69972d8546811d9a9de55f6d2de7b7deef83caedae8f50e559a4afbb6080da8b"
+    },
+    {
+      "path": "build/device-l4-20261226/p/pre-resume/commands.jsonl",
+      "count": 12,
+      "sha256": "6e41e06cef2a5438cd63e6c964c197e679d447b384ce29c8bcc2ad0f5976bec7"
+    },
+    {
+      "path": "build/device-l4-20261226/p/rc-confirm6/commands.jsonl",
+      "count": 21,
+      "sha256": "6b1eb6e9044cc4cfa67fab58af2ea8087feb88ffffe8a07a436a4194f7ec1a75"
+    }
+  ],
+  "stages": {
+    "base-cold": {
+      "start": "2026-12-26T12:30:28.641+08:00",
+      "end": "2026-12-26T12:31:24.283+08:00",
+      "apkBefore": "86467ad065035eb9f67e773130325b829cfbe11236a2faf7920a839db46a2995",
+      "apkAfter": "86467ad065035eb9f67e773130325b829cfbe11236a2faf7920a839db46a2995",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/base-cold/commands.jsonl",
+      "frames": 14,
+      "uiautomatorCrashes": 14,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/base-cold/qa-logcat.log",
+        "build/device-l4-20261226/m/base-cold/qa-events.log",
+        "build/device-l4-20261226/m/base-cold/crash.log"
+      ]
+    },
+    "base-media": {
+      "start": "2026-12-26T11:24:57.829+08:00",
+      "end": "2026-12-26T11:25:40.927+08:00",
+      "apkBefore": "bc4aac6cd43aba5f45935fee3082c71fb244b2e02823b890734e3a4bebe3f8fe",
+      "apkAfter": "bc4aac6cd43aba5f45935fee3082c71fb244b2e02823b890734e3a4bebe3f8fe",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/base-media/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 0,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/base-media/qa-logcat.log",
+        "build/device-l4-20261226/m/base-media/crash.log"
+      ]
+    },
+    "rc-install4": {
+      "start": "2026-12-26T12:31:47.797+08:00",
+      "end": "2026-12-26T12:32:00.079+08:00",
+      "apkBefore": "86467ad065035eb9f67e773130325b829cfbe11236a2faf7920a839db46a2995",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-install4/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 0,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-install4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-install4/qa-events.log",
+        "build/device-l4-20261226/m/rc-install4/crash.log"
+      ]
+    },
+    "rc-cold": {
+      "start": "2026-12-26T12:33:02.215+08:00",
+      "end": "2026-12-26T12:34:04.538+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-cold/commands.jsonl",
+      "frames": 14,
+      "uiautomatorCrashes": 14,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-cold/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-cold/qa-events.log",
+        "build/device-l4-20261226/m/rc-cold/crash.log"
+      ]
+    },
+    "rc-reader4": {
+      "start": "2026-12-26T12:32:11.949+08:00",
+      "end": "2026-12-26T12:32:46.045+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-reader4/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 0,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-reader4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-reader4/qa-events.log",
+        "build/device-l4-20261226/m/rc-reader4/crash.log"
+      ]
+    },
+    "rc-epub4": {
+      "start": "2026-12-26T12:34:22.112+08:00",
+      "end": "2026-12-26T12:35:11.257+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-epub4/commands.jsonl",
+      "frames": 11,
+      "uiautomatorCrashes": 11,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-epub4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-epub4/qa-events.log",
+        "build/device-l4-20261226/m/rc-epub4/crash.log"
+      ]
+    },
+    "rc-txt4": {
+      "start": "2026-12-26T12:35:28.135+08:00",
+      "end": "2026-12-26T12:36:35.251+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-txt4/commands.jsonl",
+      "frames": 14,
+      "uiautomatorCrashes": 14,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-txt4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-txt4/qa-events.log",
+        "build/device-l4-20261226/m/rc-txt4/crash.log"
+      ]
+    },
+    "rc-txt-start4": {
+      "start": "2026-12-26T12:36:46.632+08:00",
+      "end": "2026-12-26T12:37:18.307+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-txt-start4/commands.jsonl",
+      "frames": 6,
+      "uiautomatorCrashes": 6,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-txt-start4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-txt-start4/qa-events.log",
+        "build/device-l4-20261226/m/rc-txt-start4/crash.log"
+      ]
+    },
+    "rc-video4": {
+      "start": "2026-12-26T12:37:32.160+08:00",
+      "end": "2026-12-26T12:38:25.615+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-video4/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 0,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-video4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-video4/qa-events.log",
+        "build/device-l4-20261226/m/rc-video4/crash.log"
+      ]
+    },
+    "rc-download4": {
+      "start": "2026-12-26T12:38:38.590+08:00",
+      "end": "2026-12-26T12:38:55.276+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-download4/commands.jsonl",
+      "frames": 1,
+      "uiautomatorCrashes": 4,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-download4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-download4/qa-events.log",
+        "build/device-l4-20261226/m/rc-download4/crash.log"
+      ]
+    },
+    "rc-saf-prepare": {
+      "start": "2026-12-26T12:40:29.653+08:00",
+      "end": "2026-12-26T12:40:30.807+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-saf-prepare/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 0,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-saf-prepare/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-saf-prepare/qa-events.log",
+        "build/device-l4-20261226/m/rc-saf-prepare/crash.log"
+      ]
+    },
+    "rc-local4": {
+      "start": "2026-12-26T12:41:00.798+08:00",
+      "end": "2026-12-26T12:41:18.532+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-local4/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 4,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-local4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-local4/qa-events.log",
+        "build/device-l4-20261226/m/rc-local4/crash.log"
+      ]
+    },
+    "rc-local5": {
+      "start": "2026-12-26T12:41:51.860+08:00",
+      "end": "2026-12-26T12:42:07.322+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-local5/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 2,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-local5/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-local5/qa-events.log",
+        "build/device-l4-20261226/m/rc-local5/crash.log"
+      ]
+    },
+    "rc-local6": {
+      "start": "2026-12-26T12:42:59.386+08:00",
+      "end": "2026-12-26T12:43:11.525+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-local6/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 1,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-local6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-local6/qa-events.log",
+        "build/device-l4-20261226/m/rc-local6/crash.log"
+      ]
+    },
+    "rc-local-ended": {
+      "start": "2026-12-26T12:43:37.233+08:00",
+      "end": "2026-12-26T12:43:40.710+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-local-ended/commands.jsonl",
+      "frames": 1,
+      "uiautomatorCrashes": 1,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-local-ended/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-local-ended/qa-events.log",
+        "build/device-l4-20261226/m/rc-local-ended/crash.log"
+      ]
+    },
+    "rc-controls": {
+      "start": "2026-12-26T12:44:15.031+08:00",
+      "end": "2026-12-26T12:44:34.189+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-controls/commands.jsonl",
+      "frames": 5,
+      "uiautomatorCrashes": 5,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-controls/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-controls/qa-events.log",
+        "build/device-l4-20261226/m/rc-controls/crash.log"
+      ]
+    },
+    "rc-caption4": {
+      "start": "2026-12-26T12:44:46.791+08:00",
+      "end": "2026-12-26T12:45:02.217+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-caption4/commands.jsonl",
+      "frames": 3,
+      "uiautomatorCrashes": 4,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-caption4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-caption4/qa-events.log",
+        "build/device-l4-20261226/m/rc-caption4/crash.log"
+      ]
+    },
+    "rc-full4": {
+      "start": "2026-12-26T12:45:38.467+08:00",
+      "end": "2026-12-26T12:45:43.352+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-full4/commands.jsonl",
+      "frames": 1,
+      "uiautomatorCrashes": 1,
+      "appCrashLines": [
+        "12-26 12:45:41.541  6325  6325 E AndroidRuntime: Process: org.openleaf.reader.localreaderqa, PID: 6325"
+      ],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-full4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-full4/qa-events.log",
+        "build/device-l4-20261226/m/rc-full4/crash.log"
+      ]
+    },
+    "rc-control4": {
+      "start": "2026-12-26T12:46:37.342+08:00",
+      "end": "2026-12-26T12:47:03.940+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-control4/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 5,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-control4/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-control4/qa-events.log",
+        "build/device-l4-20261226/m/rc-control4/crash.log"
+      ]
+    },
+    "rc-control5": {
+      "start": "2026-12-26T12:47:48.756+08:00",
+      "end": "2026-12-26T12:48:03.974+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-control5/commands.jsonl",
+      "frames": 3,
+      "uiautomatorCrashes": 3,
+      "appCrashLines": [
+        "12-26 12:48:01.765  9862  9862 E AndroidRuntime: Process: org.openleaf.reader.localreaderqa, PID: 9862"
+      ],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-control5/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-control5/qa-events.log",
+        "build/device-l4-20261226/m/rc-control5/crash.log"
+      ]
+    },
+    "rc-v06-open": {
+      "start": "2026-12-26T12:48:38.800+08:00",
+      "end": "2026-12-26T12:49:01.344+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-v06-open/commands.jsonl",
+      "frames": 1,
+      "uiautomatorCrashes": 5,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-v06-open/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-v06-open/qa-events.log",
+        "build/device-l4-20261226/m/rc-v06-open/crash.log"
+      ]
+    },
+    "rc-confirm6": {
+      "start": "2026-12-26T12:56:33.281+08:00",
+      "end": "2026-12-26T12:56:36.183+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-confirm6/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 0,
+      "appCrashLines": [],
+      "logcat": []
+    },
+    "rc-visibility6": {
+      "start": "2026-12-26T12:57:26.665+08:00",
+      "end": "2026-12-26T12:57:36.592+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-visibility6/commands.jsonl",
+      "frames": 3,
+      "uiautomatorCrashes": 3,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-visibility6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-visibility6/qa-events.log",
+        "build/device-l4-20261226/m/rc-visibility6/crash.log"
+      ]
+    },
+    "rc-window6": {
+      "start": "2026-12-26T12:58:25.415+08:00",
+      "end": "2026-12-26T12:58:26.872+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-window6/commands.jsonl",
+      "frames": 0,
+      "uiautomatorCrashes": 0,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-window6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-window6/qa-events.log",
+        "build/device-l4-20261226/m/rc-window6/crash.log"
+      ]
+    },
+    "rc-split6": {
+      "start": "2026-12-26T12:59:22.521+08:00",
+      "end": "2026-12-26T13:00:09.584+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-split6/commands.jsonl",
+      "frames": 6,
+      "uiautomatorCrashes": 6,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-split6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-split6/qa-events.log",
+        "build/device-l4-20261226/m/rc-split6/crash.log"
+      ]
+    },
+    "rc-restore6": {
+      "start": "2026-12-26T13:02:22.935+08:00",
+      "end": "2026-12-26T13:02:31.063+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-restore6/commands.jsonl",
+      "frames": 1,
+      "uiautomatorCrashes": 1,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-restore6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-restore6/qa-events.log",
+        "build/device-l4-20261226/m/rc-restore6/crash.log"
+      ]
+    },
+    "rc-grant-check6": {
+      "start": "2026-12-26T13:06:06.502+08:00",
+      "end": "2026-12-26T13:06:25.179+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-grant-check6/commands.jsonl",
+      "frames": 5,
+      "uiautomatorCrashes": 5,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-grant-check6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-grant-check6/qa-events.log",
+        "build/device-l4-20261226/m/rc-grant-check6/crash.log"
+      ]
+    },
+    "rc-windowcue6": {
+      "start": "2026-12-26T13:08:29.586+08:00",
+      "end": "2026-12-26T13:08:47.006+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-windowcue6/commands.jsonl",
+      "frames": 4,
+      "uiautomatorCrashes": 5,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-windowcue6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-windowcue6/qa-events.log",
+        "build/device-l4-20261226/m/rc-windowcue6/crash.log"
+      ]
+    },
+    "rc-matrix6": {
+      "start": "2026-12-26T13:09:26.226+08:00",
+      "end": "2026-12-26T13:10:25.177+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-matrix6/commands.jsonl",
+      "frames": 13,
+      "uiautomatorCrashes": 13,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-matrix6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-matrix6/qa-events.log",
+        "build/device-l4-20261226/m/rc-matrix6/crash.log"
+      ]
+    },
+    "rc-video-actions6": {
+      "start": "2026-12-26T13:13:29.742+08:00",
+      "end": "2026-12-26T13:14:17.213+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-video-actions6/commands.jsonl",
+      "frames": 9,
+      "uiautomatorCrashes": 14,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-video-actions6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-video-actions6/qa-events.log",
+        "build/device-l4-20261226/m/rc-video-actions6/crash.log"
+      ]
+    },
+    "rc-final6": {
+      "start": "2026-12-26T13:15:06.565+08:00",
+      "end": "2026-12-26T13:15:27.234+08:00",
+      "apkBefore": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "apkAfter": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "serial": "127.0.0.1:16576",
+      "commands": "build/device-l4-20261226/m/rc-final6/commands.jsonl",
+      "frames": 6,
+      "uiautomatorCrashes": 6,
+      "appCrashLines": [],
+      "logcat": [
+        "build/device-l4-20261226/m/rc-final6/qa-logcat.log",
+        "build/device-l4-20261226/m/rc-final6/qa-events.log",
+        "build/device-l4-20261226/m/rc-final6/crash.log"
+      ]
+    }
+  },
+  "rawEvidence": {
+    "root": "build/device-l4-20261226",
+    "index": "build/device-l4-20261226/raw-index6.json",
+    "sha256": "19d8db7956dc4942f23564955dc4e70cbe6ecb1966a1776a721f2d144a17618b",
+    "numberOfFiles": 1188,
+    "audit": "build/device-l4-20261226/final-audit6.json",
+    "source": "build/lane-apk-20261226/candidate-apk.json",
+    "sourceSha256": "ed6b15db0674a68f257e660bf76e1aa779ab0df71e914c037b4aba0d154c098c",
+    "pathsRelativeTo": "OpenLeaf/",
+    "commandFormat": "commands.jsonl: cmd 参数数组、开始结束时间、退出码及原始文件；分段 logcat，未清日志。"
+  },
+  "comparisons": {
+    "readerBaselineSha256": "86467ad065035eb9f67e773130325b829cfbe11236a2faf7920a839db46a2995",
+    "readerCandidateSha256": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+    "originalFailureApkSha256": "0d37c7f8e856bdfc0778af5095a9c60252b57dd286937b1aa2d59aabed5f5562",
+    "readerFixtureSha256": "5cab8208876640d6ed5379f6f65a4de9e83ddfe0bdc3c5bab2d3b4655e2b7935",
+    "txtSliderPixels": {
+      "02-start": {
+        "x": 107.5,
+        "page": "全书仅 1 章 · 全书约 1/24 页",
+        "prev": "false",
+        "next": "true"
+      },
+      "03-next": {
+        "x": 175.5,
+        "page": "全书仅 1 章 · 全书约 1/24 页",
+        "prev": "true",
+        "next": "true"
+      },
+      "04-half": {
+        "x": 959.5,
+        "page": "全书仅 1 章 · 全书约 12/24 页",
+        "prev": "true",
+        "next": "true"
+      },
+      "05-end": {
+        "x": 1811.5,
+        "page": "全书仅 1 章 · 全书约 24/24 页",
+        "prev": "true",
+        "next": "false"
+      },
+      "06-drag": {
+        "x": 959.5,
+        "page": "全书仅 1 章 · 全书约 12/24 页",
+        "prev": "true",
+        "next": "true"
+      },
+      "07-end": {
+        "x": 1811.5,
+        "page": "全书仅 1 章 · 全书约 24/24 页",
+        "prev": "true",
+        "next": "false"
+      },
+      "08-disabled": {
+        "x": 1811.5,
+        "page": "全书仅 1 章 · 全书约 24/24 页",
+        "prev": "true",
+        "next": "false"
+      }
+    },
+    "sliderMethod": "y=826，取 XML 滑块范围内连续 16 个纯白像素中心。正文重复，结合面板数字和位置核验。",
+    "candidateTaps": [
+      {
+        "action": "快进 10 秒",
+        "fromFrame": "01-visible",
+        "toFrame": "02-forward",
+        "baseline": null,
+        "candidate": 1,
+        "result": "00:17"
+      },
+      {
+        "action": "快退 10 秒",
+        "fromFrame": "02-forward",
+        "toFrame": "03-rewind",
+        "baseline": null,
+        "candidate": 1,
+        "result": "00:07"
+      },
+      {
+        "action": "播放倍速 1.0×",
+        "fromFrame": "03-rewind",
+        "toFrame": "04-speed",
+        "baseline": null,
+        "candidate": 1,
+        "result": "1.25×"
+      },
+      {
+        "action": "画面：完整，切换裁切",
+        "fromFrame": "04-speed",
+        "toFrame": "05-fit",
+        "baseline": null,
+        "candidate": 1,
+        "result": "裁切"
+      },
+      {
+        "action": "音轨与字幕",
+        "fromFrame": "05-fit",
+        "toFrame": "06-tracks",
+        "baseline": null,
+        "candidate": 1,
+        "result": "当前字幕：msf:1000000722"
+      }
+    ]
+  },
+  "history": {
+    "earlier": [
+      {
+        "serial": "39e2e16f",
+        "versionName": "0.72.0",
+        "versionCode": 84,
+        "packageName": "org.openleaf.reader.localreaderqa",
+        "path": "/data/app/~~zEOJvqWQZ9EOYUrp5teTNA==/org.openleaf.reader.localreaderqa-BbnPxzlLtGRjU8G7yeGKwg==/base.apk",
+        "sha256": "d83b07462dede6d8223405dc6e19519eb25ff15d14dbd7bdc3ecb8a54e00969f",
+        "commands": [
+          "adb -s 39e2e16f shell dumpsys package org.openleaf.reader.localreaderqa",
+          "adb -s 39e2e16f shell sha256sum /data/app/~~zEOJvqWQZ9EOYUrp5teTNA==/org.openleaf.reader.localreaderqa-BbnPxzlLtGRjU8G7yeGKwg==/base.apk"
+        ],
+        "corroboration": "build/device-l4-20261226/p/pre/before.json"
+      },
+      {
+        "serial": "127.0.0.1:16576",
+        "versionName": "0.72.0",
+        "versionCode": 84,
+        "packageName": "org.openleaf.reader.localreaderqa",
+        "path": "/data/app/~~hHc_by_pBDEhQ01Dr-WFKA==/org.openleaf.reader.localreaderqa-6cAIX46PKVACAnTGbCTEDQ==/base.apk",
+        "sha256": "bf206f8176e35cff2ed04db75fe662cebbaaae44ec393c82760c04f56e4b74b5",
+        "commands": [
+          "adb -s 127.0.0.1:16576 shell dumpsys package org.openleaf.reader.localreaderqa",
+          "adb -s 127.0.0.1:16576 shell sha256sum /data/app/~~hHc_by_pBDEhQ01Dr-WFKA==/org.openleaf.reader.localreaderqa-6cAIX46PKVACAnTGbCTEDQ==/base.apk"
+        ],
+        "corroboration": "build/reader-continue26/start-install.log"
+      }
+    ],
+    "continuedFrom": "m/rc-v06-open",
+    "priorOriginal": {
+      "D1": {
+        "status": "FAIL",
+        "files": [
+          {
+            "path": "build/reader-nav-20261226/01.png",
+            "sha256": "95d75d70eb566f7608e347d4fd49e07fe858cb68a8f2bedcfeb90979eb028473"
+          },
+          {
+            "path": "build/reader-nav-20261226/02-first-nextchapter.png",
+            "sha256": "95d75d70eb566f7608e347d4fd49e07fe858cb68a8f2bedcfeb90979eb028473"
+          },
+          {
+            "path": "build/reader-nav-20261226/03-nextpage.png",
+            "sha256": "eb8b9c0961d3c3436a65d5709d5001c9b02e7a0310a1b2d946d14861d75e7524"
+          },
+          {
+            "path": "build/reader-nav-20261226/04-mid-nextchapter.png",
+            "sha256": "eb8b9c0961d3c3436a65d5709d5001c9b02e7a0310a1b2d946d14861d75e7524"
+          },
+          {
+            "path": "build/reader-nav-20261226/05-mid-prevchapter.png",
+            "sha256": "eb8b9c0961d3c3436a65d5709d5001c9b02e7a0310a1b2d946d14861d75e7524"
+          },
+          {
+            "path": "build/reader-nav-20261226/06-end.png",
+            "sha256": "eba5254a4894f4d5fe28efcd92b77916f2c422375fbe8a0aa381d2ce88b658c0"
+          },
+          {
+            "path": "build/reader-nav-20261226/07-end-prevchapter.png",
+            "sha256": "eba5254a4894f4d5fe28efcd92b77916f2c422375fbe8a0aa381d2ce88b658c0"
+          },
+          {
+            "path": "build/reader-nav-20261226/08-end-nextchapter.png",
+            "sha256": "eba5254a4894f4d5fe28efcd92b77916f2c422375fbe8a0aa381d2ce88b658c0"
+          }
+        ]
+      },
+      "D4": {
+        "status": "FAIL",
+        "files": [
+          {
+            "path": "build/reader-nav-20261226/22-txt-end.png",
+            "sha256": "7f80e4ea384ccd41b5bec2042cd6b339c7d45427ea8fae3c88c385b8152cc9d6"
+          },
+          {
+            "path": "build/reader-nav-20261226/23-txt-next.png",
+            "sha256": "5b5c679761ecad96e0f265c8577823e81f917e05dc2b69f3663c8914b4a159ba"
+          }
+        ]
+      },
+      "D5": {
+        "status": "FAIL",
+        "files": [
+          {
+            "path": "build/reader-nav-20261226/20-txt-panel.png",
+            "sha256": "7f80e4ea384ccd41b5bec2042cd6b339c7d45427ea8fae3c88c385b8152cc9d6"
+          },
+          {
+            "path": "build/reader-nav-20261226/21-txt-half.png",
+            "sha256": "7f80e4ea384ccd41b5bec2042cd6b339c7d45427ea8fae3c88c385b8152cc9d6"
+          },
+          {
+            "path": "build/reader-nav-20261226/22-txt-end.png",
+            "sha256": "7f80e4ea384ccd41b5bec2042cd6b339c7d45427ea8fae3c88c385b8152cc9d6"
+          },
+          {
+            "path": "build/reader-nav-20261226/23-txt-next.png",
+            "sha256": "5b5c679761ecad96e0f265c8577823e81f917e05dc2b69f3663c8914b4a159ba"
+          },
+          {
+            "path": "build/reader-nav-20261226/26-txt-drag.png",
+            "sha256": "ea0c996e1a20f726dbd504f675e799e732055e8e8208f5492af63557af7fb4f1"
+          }
+        ]
+      },
+      "D6": {
+        "status": "FAIL",
+        "files": [
+          {
+            "path": "build/reader-nav-20261226/20-txt-panel.png",
+            "sha256": "7f80e4ea384ccd41b5bec2042cd6b339c7d45427ea8fae3c88c385b8152cc9d6"
+          }
+        ]
+      }
+    },
+    "admitted": "主对照为 m/base-cold → m/rc-install4 → m/rc-cold，同轮实测及后续续验用同一安装路径。m/base-media 单列为早期补充，不能代替同场景基线。",
+    "excluded": [
+      {
+        "stage": "m/rc-test",
+        "reason": "执行中换包，整段不用于签字。",
+        "before": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+        "after": "1c2c6dd862830cc0dbb6fd0dcb9c8b86e4006618260ff7653723498af630758e",
+        "evidence": [
+          "build/device-l4-20261226/m/rc-test/back.log",
+          "build/device-l4-20261226/m/rc-test/back-before.json",
+          "build/device-l4-20261226/m/rc-test/back-after.json",
+          "build/device-l4-20261226/m/rc-test/qa-logcat.log",
+          "build/device-l4-20261226/m/rc-test/commands.jsonl"
+        ]
+      }
+    ]
+  }
+}

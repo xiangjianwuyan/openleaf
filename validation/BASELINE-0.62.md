@@ -50,7 +50,7 @@ UTF-16 BOM、Markdown 围栏、128 KiB 整边界、同名不同内容、损坏�
 - 一键入口：`validation/run-coretests.ps1`（从 `.tools/qa-coretests.ps1` 移植，`$src` 指向当前仓库根）
 - 实测结果：**PASS=78 / FAIL=0 / TOTAL=78**（JDK 17.0.21.1，UTF-8，`--release 17`，逐类启动）
 - 排除：`CatalogProtocolTest`（需 `android.os` / `org.json`）；`StyleDraftProbe`（需 `android.jar`，独立探针，无测试引用）
-- 移植时对本仓库的必要适配：纳入 3 个纯 JVM app 层类（`LocalTextDocument` / `PluginTextReport` / `ReaderPaging`）
+- 移植时对本仓库的必要适配：纳入 3 个纯 JVM app 层类（`LocalTextDocument` / `ExtensionPackTextReport` / `ReaderPaging`）
   与 2 个纯 JVM Probe；按 `package` 声明计算主类名；测试工作目录设为仓库根。
 - 环境注意（已在本机处理，非代码改动）：
   1. `core-tests/t02build` 被 `.gitignore` 排除且本机缺失；`DigestExportTest` 依赖其中的

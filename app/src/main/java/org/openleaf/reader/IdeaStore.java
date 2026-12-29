@@ -32,12 +32,20 @@ public final class IdeaStore {
 
     IdeaStore(Context context) { database = LibraryDatabase.get(context); }
 
-    List<Idea> list() {
+    List<Idea> list() { return query(null); }
+
+    List<Idea> forBook(String bookId) {
+        if (bookId == null || bookId.isEmpty()) return java.util.Collections.emptyList();
+        return query(bookId);
+    }
+
+    private List<Idea> query(String bookId) {
         SQLiteDatabase db = database.getReadableDatabase();
         ArrayList<Idea> result = new ArrayList<Idea>();
         Cursor cursor = db.query("ideas",
                 new String[]{"id", "sharer", "book_title", "review", "book_id", "created_at"},
-                null, null, null, null, "created_at DESC");
+                bookId == null ? null : "book_id=?", bookId == null ? null : new String[]{bookId},
+                null, null, "created_at DESC");
         try {
             while (cursor.moveToNext()) {
                 result.add(new Idea(cursor.getString(0), cursor.getString(1), cursor.getString(2),

@@ -25,6 +25,10 @@ public final class MediaDownloadsTest {
         // 即使两次播放拿到完全不同的签名 URL，键也不受影响（key 方法根本不接收 URL）。
         equal(a, MediaDownloads.key("src-1", "item-9"));
         equal(MediaDownloads.key("", ""), MediaDownloads.key(null, null));
+        equal(a, MediaDownloads.keyFromJobSource(MediaDownloads.jobSource(a)));
+        yes(MediaDownloads.keyFromJobSource("media-video") == null);
+        yes(MediaDownloads.keyFromJobSource("media-video-v1:" + a + "/other") == null);
+        yes(MediaDownloads.keyFromJobSource("opds") == null);
     }
 
     private static void keyShape() {
@@ -77,6 +81,27 @@ public final class MediaDownloadsTest {
         yes(!MediaDownloads.inside(base, new File(base.getParentFile(), "outside.mp4")));
         yes(!MediaDownloads.inside(null, child));
         yes(!MediaDownloads.inside(base, null));
+        File outside = new File(base, "outside.mp4");
+        File staged = new File(new File(child.getParentFile(), ".staging"), "part.mp4");
+        try {
+            yes(MediaDownloads.publishedEntry(base, child.getPath(), "验证") == null);
+            java.nio.file.Files.createDirectories(staged.getParentFile().toPath());
+            java.nio.file.Files.createFile(child.toPath());
+            yes(MediaDownloads.publishedEntry(base, child.getPath(), "验证") == null);
+            for (File file : new File[]{child, outside, staged}) java.nio.file.Files.write(file.toPath(), new byte[]{1, 2, 3});
+            MediaDownloads.Entry entry = MediaDownloads.publishedEntry(base, child.getPath(), "验证");
+            equal("downloads/uuid.mp4", entry.relPath);
+            equal("验证", entry.title);
+            equal(3L, entry.bytes);
+            yes(MediaDownloads.publishedEntry(base, outside.getPath(), "验证") == null);
+            yes(MediaDownloads.publishedEntry(base, staged.getPath(), "验证") == null);
+        } catch (java.io.IOException error) {
+            throw new AssertionError(error);
+        } finally {
+            if (outside.exists()) yes(outside.delete());
+            if (staged.exists()) yes(staged.delete());
+            if (staged.getParentFile().exists()) yes(staged.getParentFile().delete());
+        }
         if (!child.delete() && child.exists()) throw new AssertionError("无法清理临时文件");
         if (!new File(base, "downloads").delete() && new File(base, "downloads").exists())
             throw new AssertionError("无法清理临时目录");

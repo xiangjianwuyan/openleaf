@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-22",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "workspace with pre-existing user changes"
+  },
+  "change": {
+    "goal": "参考 TaleTin 的六种翻页效果，扩展 OpenLeaf 原生分页动画，同时保留既有动画偏好值和阅读交互。",
+    "expected": "原有 0-3 动画语义不变；平移变为双页同步移动；新增覆盖翻页和焚书坑儒；动画可在分页、跨章和系统动画策略下安全收尾。",
+    "actual": "ReaderPagingScroll 已接入平移双页绘制、覆盖翻页和焚书坑儒圆形扩散；仿真翻页保留并继续使用原有路径。",
+    "rootCauseEvidence": "现有平移只让目标页入场，旧页立即消失；仿真绘制已有截图入口但没有覆盖与焚书效果。参考 TaleTin 固定提交 35ae9db56b08596b82a470c1c5dede86d200f737 的 reading_settings.dart、page_turn_paper.dart、page_fold.dart 和 ink_wash_reveal.dart 确认效果边界。",
+    "files": [
+      {
+        "path": "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+        "role": "保留既有动画 ID 0-3，追加覆盖翻页与焚书坑儒设置项。"
+      },
+      {
+        "path": "app/src/main/java/org/openleaf/reader/ReaderPagingScroll.java",
+        "role": "实现双页平移、覆盖翻页、焚书扩散和动画状态清理。"
+      },
+      {
+        "path": "app/src/androidTest/java/org/openleaf/reader/ReaderPageMotionInstrumentation.java",
+        "role": "隔离 QA 设备逐项触发并验证四种有动画分页效果。"
+      },
+      {
+        "path": "app/src/androidTest/AndroidManifest.xml",
+        "role": "注册隔离动画检查入口。"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows 11",
+    "jdk": "17.0.21.1",
+    "node": "",
+    "gradle": "Gradle Wrapper 9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/taletin-page-motion-core",
+      "result": "PASS=156 FAIL=0 TOTAL=156",
+      "evidence": "build/taletin-page-motion-core/results.json"
+    },
+    {
+      "command": "python validation/build-android-windows.py",
+      "result": "BUILD SUCCESSFUL; assembleDebug, testDebugUnitTest, lintDebug",
+      "evidence": "app/build/reports/lint-results-debug.html"
+    },
+    {
+      "command": "python validation/build-android-windows.py --android-test",
+      "result": "BUILD SUCCESSFUL; localReaderQa app and androidTest APK",
+      "evidence": "app/build/outputs/apk/debug/app-debug.apk; app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.ReaderPageMotionInstrumentation",
+      "result": "passed=4 failed=0; motion 1, 3, 4, 5",
+      "evidence": "build/reader-page-motion-device.log"
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+      "result": "passed=8 failed=1; existing TXT underline save timeout",
+      "evidence": "build/taletin-motion-instrumentation-final.log"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CORE-156",
+      "name": "纯 JVM Core 回归",
+      "status": "PASS",
+      "passed": 156,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/taletin-page-motion-core/results.json"
+      ]
+    },
+    {
+      "id": "ANDROID-BUILD",
+      "name": "Android 构建、单测、Lint",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "app/build/reports/lint-results-debug.html"
+      ]
+    },
+    {
+      "id": "MOTION-DEVICE",
+      "name": "分页动画设备渲染检查",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/reader-page-motion-device.log"
+      ]
+    },
+    {
+      "id": "READER-REGRESSION",
+      "name": "既有 Reader/EPUB instrumentation",
+      "status": "FAIL",
+      "passed": 8,
+      "failed": 1,
+      "blockedReason": "既有 TXT 选区菜单‘划线’保存超时；与本轮翻页动画代码路径不同，未据此修改标注逻辑。",
+      "evidence": [
+        "build/taletin-motion-instrumentation-final.log"
+      ]
+    },
+    {
+      "id": "VISUAL-MANUAL",
+      "name": "实机人工视觉对比与拖动跟手",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "本轮自动化只验证绘制和状态收尾，未采集改前基线、录屏或逐帧人工观感。",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "7CE192777747465BA720F4D022489ED48EE79091F9D31E0CCB9BC76B384FBF8A"
+    },
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "8FDFF249CFF7EEAFE19D511854ADD5989427977BD684C61434BC870ABD597C2C"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "参考项目 TaleTin 为 GPL-3.0；本轮没有直接复制其 Dart 源码或 shader 资产，只按其行为设计在 OpenLeaf 原生 Canvas 中重新实现。",
+    "原生分页动画只覆盖 TXT/MD 等 supportsPaging() 链路；EPUB WebView、PDF 和漫画没有接入 ReaderPagingScroll。",
+    "设备自动化没有替代人工视觉验收；既有 TXT 划线保存超时仍保留为单独失败。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

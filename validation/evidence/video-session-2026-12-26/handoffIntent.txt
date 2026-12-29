@@ -1,0 +1,5 @@
+INSTRUMENTATION_RESULT: stream=
+handoff data=null uri=content://com.android.providers.downloads.documents/document/msf%3Aopenleaf-video position=7000
+PASS handoffIntent
+
+INSTRUMENTATION_CODE: -1

@@ -23,6 +23,15 @@ public final class BookSearch {
 
     private BookSearch() { }
 
+    /**
+     * 命中数的诚实显示：结果被截断时返回 "N+"（N 为已找到数，恒等于上限），
+     * 否则返回精确数字。书架搜索、阅读页、图文页三处共用同一格式化入口，
+     * 防止「10000」被误读为全书真实总数，也防止三处文案各自漂移。
+     */
+    public static String formatHitCount(int count, boolean truncated) {
+        return truncated ? count + "+" : Integer.toString(count);
+    }
+
     public static final class Hit {
         public final int chapter, start, end, snippetStart;
         public final String snippet;
@@ -103,6 +112,23 @@ public final class BookSearch {
             public void release(int index) { book.release(index); }
             public long sourceStart(int index) { return SourceOffset.cumulative(book, index); }
         }, query, caseSensitive, chapterScope, limit, cancelled, mode, nearWindow);
+    }
+
+    /**
+     * 对调用方已拼好的单段纯文本执行同一套四模式匹配（EPUB 图文版 WebView 复用点）。
+     * 匹配规则、校验与上限语义与 find(...) 完全一致——唯一真源，避免两套实现漂移。
+     * 返回的 Hit.chapter 恒为 0、sourceStart/sourceEnd 为 -1；调用方自行把 start/end
+     * 映射回自己的锚点（如 EpubSearch 用 Segment 映射 CFI）。
+     */
+    public static Result findText(String text, String query, boolean caseSensitive,
+                                  int limit, BooleanSupplier cancelled, int mode, int nearWindow) {
+        final String body = text == null ? "" : text;
+        return search(new Chapters() {
+            public int size() { return 1; }
+            public String load(int index) { return body; }
+            public void release(int index) { }
+            public long sourceStart(int index) { return -1L; }
+        }, query, caseSensitive, -1, limit, cancelled, mode, nearWindow);
     }
 
     private static Result search(Chapters chapters, String query, boolean caseSensitive,

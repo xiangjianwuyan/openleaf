@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-21",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "working tree; pre-existing unrelated changes retained"
+  },
+  "change": {
+    "goal": "Make the v19→v20 instrumentation exercise a genuine v19 media schema and verify its migration contract.",
+    "expected": "The fixture starts without v20 tables, upgrade creates all seven tables and required indexes, preserves legacy media_items fields, and repeated migration leaves the canonical library empty and valid.",
+    "actual": "The fixture removes v20-only tables from the helper-created schema before upgrade, verifies the legacy precondition, preserves the legacy row values, checks all required indexes, and repeats the migration.",
+    "rootCauseEvidence": "The previous instrumentation called LibraryDatabase.onCreate() and then onUpgrade(..., 19, 20) on the same database. Since onCreate() now creates v20 tables, the migration assertions could pass without creating any table during upgrade.",
+    "files": [
+      {
+        "path": "app/src/androidTest/java/org/openleaf/reader/MediaLibraryDatabaseInstrumentation.java",
+        "role": "Creates a v19-shaped in-memory fixture and verifies new-schema creation, migration, index creation, legacy row preservation, and migration idempotency."
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "OpenJDK 17.0.21.1",
+    "node": "",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": ""
+  },
+  "commands": [
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/media-v20-migration-core",
+      "result": "PASS=156 FAIL=0 TOTAL=156; CatalogProtocolTest.java excluded by the shared runner's documented default."
+    },
+    {
+      "command": "python validation/build-android-windows.py",
+      "result": "BUILD SUCCESSFUL; assembleDebug, testDebugUnitTest, and lintDebug."
+    },
+    {
+      "command": ".\\gradlew.bat --no-daemon -PlocalReaderQa :app:assembleDebugAndroidTest --console=plain",
+      "result": "BLOCKED during configureCMakeDebug[arm64-v8a] while invoking React Native Prefab; Windows process argument parsing split --enable-native-access ALL-UNNAMED before Android test packaging."
+    },
+    {
+      "command": ".\\gradlew.bat --no-daemon -PlocalReaderQa :app:compileDebugAndroidTestJavaWithJavac --console=plain",
+      "result": "BUILD SUCCESSFUL; changed instrumentation Java source compiled."
+    }
+  ],
+  "checks": [
+    {
+      "id": "DB-MIGRATION-TEST-001",
+      "name": "Full pure-JVM regression suite",
+      "status": "PASS",
+      "passed": 156,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/media-v20-migration-core/results.json",
+        "build/media-v20-migration-core/logs/"
+      ]
+    },
+    {
+      "id": "DB-MIGRATION-TEST-002",
+      "name": "Android assembleDebug, unit tests, and lint",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "python validation/build-android-windows.py"
+      ]
+    },
+    {
+      "id": "DB-MIGRATION-TEST-003",
+      "name": "Android instrumentation Java compilation",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        ":app:compileDebugAndroidTestJavaWithJavac"
+      ]
+    },
+    {
+      "id": "DB-MIGRATION-TEST-004",
+      "name": "Android instrumentation APK packaging",
+      "status": "BLOCKED",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "React Native Prefab/CMake Windows process argument parsing failed before Android test packaging; instrumentation Java compilation succeeded separately.",
+      "evidence": [
+        ":app:assembleDebugAndroidTest"
+      ]
+    },
+    {
+      "id": "DB-MIGRATION-TEST-005",
+      "name": "Execute in-memory database instrumentation",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "No Android device execution was performed in this run.",
+      "evidence": []
+    }
+  ],
+  "artifacts": [],
+  "fixtures": [
+    {
+      "type": "isolated in-memory SQLite",
+      "description": "Database fixture is created in instrumentation memory; no application or personal database is opened."
+    }
+  ],
+  "limitations": [
+    "The v19 shape is derived from current helper-created schema by dropping v20-only tables; it avoids duplicating the entire historical schema but does not replace running the instrumentation on Android.",
+    "Android instrumentation APK packaging was blocked by the Windows Prefab process invocation issue.",
+    "No device migration, provider, or user-data behavior was tested."
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-20",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "96ec5c3"
+  },
+  "change": {
+    "goal": "对竖排阅读、逐字歌词和系统栏适配的近期改动执行自动化回归，并准备隔离 QA 设备验收。",
+    "expected": "纯 JVM 回归、Android 构建/单测/Lint 和隔离 QA APK 身份检查通过；设备交互按实际授权、安装包和测试数据状态单独取证。",
+    "actual": "core 153/153 通过；Android assembleDebug、testDebugUnitTest、lintDebug 通过；隔离 QA APK 构建并确认包名、版本、目标 SDK、ABI 和 SHA-256。新授权的可丢弃 QA 设备为 Android 17/API 37，且没有已安装的 QA 包；ADB 安装被系统以 INSTALL_FAILED_USER_RESTRICTED 拒绝，尚未安装或运行设备测试。Android 15/API 35 设备仍未连接。",
+    "rootCauseEvidence": "adb devices -l 显示 serial 39e2e16f 为 device，机型 24117RK2CC、Android 17/API 37。adb -s 39e2e16f install ... 返回 Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]。该设备原先没有 org.openleaf.reader.localreaderqa 安装。2026-12-19 记录的 SQLite 版本 20 高于源码版本 19 属于另一台 QA 环境的历史阻塞，不适用于当前新设备。"
+  },
+  "environment": {
+    "os": "Windows 11; PowerShell",
+    "jdk": "27.0.1.1",
+    "node": "v26.13.1",
+    "gradle": "Gradle Wrapper 9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/closeout-2026-12-20-core",
+      "exitCode": 0,
+      "result": "PASS=153 FAIL=0 TOTAL=153",
+      "evidence": [
+        "build/closeout-2026-12-20-core/results.json"
+      ]
+    },
+    {
+      "command": "python validation/build-android-windows.py",
+      "exitCode": 0,
+      "result": "BUILD SUCCESSFUL; assembleDebug、testDebugUnitTest、lintDebug"
+    },
+    {
+      "command": "python validation/build-android-windows.py --qa",
+      "exitCode": 0,
+      "result": "BUILD SUCCESSFUL; isolated localReaderQa debug APK"
+    },
+    {
+      "command": "aapt dump badging build/closeout-2026-12-20-artifacts/openleaf-localreaderqa-0.72.0-84.apk",
+      "exitCode": 0,
+      "result": "package org.openleaf.reader.localreaderqa; version 0.72.0 (84); target SDK 35; compile SDK 37; four ABIs"
+    },
+    {
+      "command": "aapt dump xmltree build/closeout-2026-12-20-artifacts/openleaf-localreaderqa-0.72.0-84.apk AndroidManifest.xml",
+      "exitCode": 0,
+      "result": "Confirmed AudioLifecycleInstrumentation and EpubReaderInstrumentation declarations target org.openleaf.reader.localreaderqa"
+    },
+    {
+      "command": "git diff --check",
+      "exitCode": 0,
+      "result": "PASS"
+    },
+    {
+      "command": "adb devices -l",
+      "exitCode": 0,
+      "result": "PASS; device 39e2e16f is authorized, model 24117RK2CC, API 37",
+      "evidence": []
+    },
+    {
+      "command": "adb -s 39e2e16f install build/closeout-2026-12-20-artifacts/openleaf-localreaderqa-0.72.0-84.apk",
+      "exitCode": 1,
+      "result": "BLOCKED; INSTALL_FAILED_USER_RESTRICTED: Install canceled by user",
+      "evidence": []
+    },
+    {
+      "command": "adb -s 39e2e16f install build/closeout-2026-12-20-artifacts/openleaf-localreaderqa-0.72.0-84.apk (single retry after device status recheck)",
+      "exitCode": 1,
+      "result": "BLOCKED; INSTALL_FAILED_USER_RESTRICTED: Install canceled by user",
+      "evidence": []
+    }
+  ],
+  "checks": [
+    {
+      "id": "CORE-001",
+      "name": "纯 JVM core 全量回归",
+      "status": "PASS",
+      "passed": 153,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/closeout-2026-12-20-core/results.json"
+      ]
+    },
+    {
+      "id": "ANDROID-001",
+      "name": "assembleDebug、Android 单测与 Lint",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "python validation/build-android-windows.py"
+      ]
+    },
+    {
+      "id": "APK-QA-001",
+      "name": "隔离 QA APK 构建与身份校验",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/closeout-2026-12-20-artifacts/openleaf-localreaderqa-0.72.0-84.apk"
+      ]
+    },
+    {
+      "id": "DEVICE-001",
+      "name": "设备阅读器冒烟、竖排阅读与歌词生命周期验收",
+      "status": "BLOCKED",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "Android 17/API 37 QA 设备已授权，但系统拒绝 ADB 安装（INSTALL_FAILED_USER_RESTRICTED: Install canceled by user）。尚未安装或运行测试。此前另一台设备的数据库版本 20 冲突不适用于这台未安装 QA 包的新设备。",
+      "evidence": [
+        "adb devices -l",
+        "validation/evidence/lyrics-wordtime-2026-12-19.json"
+      ]
+    },
+    {
+      "id": "ANDROID-15-001",
+      "name": "Android 15 系统栏 Insets 实际界面复测",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "当前没有授权的 Android 15 设备。",
+      "evidence": []
+    },
+    {
+      "id": "QUALITY-001",
+      "name": "Git whitespace/error 检查",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "git diff --check"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/closeout-2026-12-20-artifacts/openleaf-localreaderqa-0.72.0-84.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "E3C1B680E52E86ADD32EA605A8456D1117B398228910093F9482CB9BB4F69098"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "可丢弃 Android 17/API 37 QA 设备已连接，但 USB 安装请求被系统用户限制拒绝；不能验证阅读 UI、竖排翻页与位置恢复、真实逐字歌词高亮、暂停恢复或 crash log。",
+    "Android 15/API 35 实际界面复测未执行；当前连接设备为 API 37。",
+    "首次手动构建独立 androidTest APK 时 Prefab/CMake 在中文 Windows 用户路径失败；QA APK 自带声明的 debug instrumentation，不依赖该独立 APK，但仍须先安装 QA APK。",
+    "本机 JDK 为 27.0.1.1，项目流程推荐 JDK 17；本轮 Android 与 core 检查均通过，但环境差异已保留记录。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

@@ -1,0 +1,536 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-14",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": false,
+    "commitOrSnapshotId": "sha256:48073589a7b55873e101512f2bc04eb3e82fa56ec665675c4d10a3e369c1b2ae"
+  },
+  "change": {
+    "goal": "保留原生阅读、媒体与导入内核，升级 RN 外围界面及宿主。",
+    "expected": "RN 0.88.2 新架构可本地构建，桥接契约对齐，隔离 QA 包可供设备验收。",
+    "actual": "本地构建、检查、签名校验和打包核对通过。设备验收按用户选择暂缓。",
+    "rootCauseEvidence": "旧宿主依赖旧架构。8 个同步 Unit 方法违反 RN 互操作解析条件。手写宿主缺少生成入口与核心 Java 模块注册函数。AGP 9 内置 Kotlin 与外部插件冲突。新版 RN 的 Debug 清单引入开发服务器权限。中文用户路径会令本机 Prefab 脚本命令截断。详见诊断记录。",
+    "files": [
+      ".gitignore",
+      ".github/workflows/android.yml",
+      "package.json",
+      "package-lock.json",
+      "build.gradle",
+      "gradle/wrapper/gradle-wrapper.properties",
+      "app/build.gradle",
+      "app/src/debug/AndroidManifest.xml",
+      "app/src/main/assets/index.android.bundle",
+      "app/src/main/cpp/rn/OnLoad.cpp",
+      "app/src/main/cpp/rn/CMakeLists.txt",
+      "rn-shell/src/App.tsx",
+      "rn-shell/src/screens/ExploreScreen.tsx",
+      "rn-shell/src/screens/MediaScreen.tsx",
+      "rn-shell/src/specs/OpenLeafNativeModule.ts",
+      "rn-shell/__tests__/smoke.test.cjs",
+      "rn-shell/__tests__/nativeModuleContract.test.cjs",
+      "README.md",
+      "CONTRIBUTING.md",
+      "DEVELOPMENT_WORKFLOW.md",
+      "validation/build-android-windows.py",
+      "validation/check-rn-apk.py",
+      "app/src/main/java/org/openleaf/reader/OpenLeafApplication.kt",
+      "app/src/main/java/org/openleaf/reader/RnShellActivity.kt",
+      "app/src/main/java/org/openleaf/reader/OpenLeafNativeModule.kt",
+      "app/src/main/java/org/openleaf/reader/MediaSourceActivity.java"
+    ],
+    "verifiedSourceSha256": {
+      ".gitignore": "dac887d9e56a36d854b83ac4b4f3fc2c6db678ccf63e61716311d0a33efa037c",
+      ".github/workflows/android.yml": "8a3fcdb9153cb83c0499a1b431740e6ae18dc3499ae9946ee4550ee4c14bfb43",
+      "package.json": "95f93bfb550700ff4b4a7a379f1ed431a398fc61f82896e33c05afc5033426ce",
+      "package-lock.json": "2b54ca7ac10334ed92bf3f2c85e44408d7da0030d1ace46184939058538d8285",
+      "build.gradle": "390d81e8fd209e0f2ab34f6c21f9a74ad10557991f50113134f754f087207276",
+      "gradle/wrapper/gradle-wrapper.properties": "032a71c92fc7f3c1cadf8880f0554b71aa6beb411f97ac253aa93932cb3784d5",
+      "app/build.gradle": "2d1da8e725e49586e06854c96aaf174135f3b71c8b23b27509496a67bc0fe078",
+      "app/src/debug/AndroidManifest.xml": "ce7ba3a79b4fc095f78bd99caf403d85fdf7e0642f3878911c4fa3c0bd4cb6ed",
+      "app/src/main/assets/index.android.bundle": "c6e0093b6926b7efa99c58e3a30d0b6a03e3a0816959f855492b4e09a0c7ce65",
+      "app/src/main/cpp/rn/OnLoad.cpp": "7b1bbdf8920dc2b8320eeec7049d1c63c2378c41332fa65b61ec1a316159d20d",
+      "app/src/main/cpp/rn/CMakeLists.txt": "5431b5ef8204d6510540ab39d4bb4049548d5bb1eaea686ce86cce3eb2daf566",
+      "rn-shell/src/App.tsx": "5b068bfd64831d1e7629da530584c53ff2dd7bd8ea201dc37fb6983f71901829",
+      "rn-shell/src/screens/ExploreScreen.tsx": "8754619dea775238ae27a50283b34b768786032e8f8f08c317394a7f5d01dce2",
+      "rn-shell/src/screens/MediaScreen.tsx": "e36a00a6f7aedf20efe88ef80ad6fb48c00136bb320e40f9af95cf82f361a001",
+      "rn-shell/src/specs/OpenLeafNativeModule.ts": "133ad6cf66fa4040417160c7352b49468560da5a914455036ec5cf2a85ac4348",
+      "rn-shell/__tests__/smoke.test.cjs": "c57e1880f83f7548d33897e68ee000dec3bd311055e5958c9db365176cb03542",
+      "rn-shell/__tests__/nativeModuleContract.test.cjs": "802a9efa8adcd13fa740e4ad0839f28c5136eec17682d630d2a1335a2b62e5ac",
+      "README.md": "6dc9e4b34d46bef74e7fb43644bdbfc4cae506f9c02e95bb628d0432685a593c",
+      "CONTRIBUTING.md": "6ebe4c137fa6e4ad2a2054abef017bc5d26a9ec72d2e0876853cf02261103cda",
+      "DEVELOPMENT_WORKFLOW.md": "342e9723e8f378258de6d1dee4732bb9b384c1d52e653743eff238e2a96a1864",
+      "validation/build-android-windows.py": "015ab765990e8cad6fb34626c938f75790570374e0af045c93dd1b9fb224e409",
+      "validation/check-rn-apk.py": "220a7ee71345e245b9eb08361747d6274303ae3a30e22dd3f44080c1b9cccaf1",
+      "app/src/main/java/org/openleaf/reader/OpenLeafApplication.kt": "2753e2657267a4426ffd90f29fc5413bdbe7f4dc17516e792fdc7117b79dc13e",
+      "app/src/main/java/org/openleaf/reader/RnShellActivity.kt": "4a578c960c98abef9f69123f8b3ac5ee599909f973bb2050df720e3a62482016",
+      "app/src/main/java/org/openleaf/reader/OpenLeafNativeModule.kt": "45b30038940a8564e79c7546fec6c6247cbd59864106446cd53a7f4b7b853c95",
+      "app/src/main/java/org/openleaf/reader/MediaSourceActivity.java": "5e3902d610f10eb72a9d5c6d29ca53853de496f5fc71fdf1c18e13b6c52639f0"
+    },
+    "sharedWorkspace": "工作区同时有 CI 分类、文档和媒体目录授权改动。文件清单记录集成验证范围，非独占修改清单。"
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"21.0.13.1\" 2026-11-17 LTS",
+    "node": "26.13.1",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "",
+    "androidApi": "",
+    "adbSerial": "",
+    "npm": "11.20.0",
+    "compilePlatform": "android-37.0",
+    "buildTools": "37.0.0",
+    "ndk": "27.0.12077973",
+    "cmake": "3.22.1",
+    "agp": "9.2.1",
+    "targetSdk": 35,
+    "minSdk": 26,
+    "python": "3.13.0",
+    "reactNative": "0.88.2",
+    "react": "19.3.0",
+    "hermes": "260318099.0.5",
+    "metro": "0.87.3",
+    "typescript": "6.0.3",
+    "ci": "Linux, JDK 17, Node ^22.13.0, Python 3.12 (configured only)"
+  },
+  "commands": [
+    "npm install --package-lock-only --no-audit --no-fund --prefer-offline --fetch-retries=2 --fetch-retry-mintimeout=2000",
+    "npm ci --prefer-offline --no-audit --no-fund --maxsockets=4 --fetch-retries=3 --fetch-retry-mintimeout=2000",
+    "npm test",
+    "npm run typecheck",
+    "npm run bundle:android",
+    "python validation/test-rn-picker-contract.py",
+    "python validation/run-core-tests.py --output-dir build/rn-0.88-migration/core",
+    ".\\gradlew.bat --no-daemon :app:checkDebugAarMetadata --console=plain",
+    ".\\gradlew.bat --no-daemon :app:compileDebugKotlin --warning-mode all --console=plain",
+    ".\\gradlew.bat --no-daemon :app:assembleDebug :app:lintDebug --console=plain",
+    "sdkmanager --install \"cmake;3.22.1\"",
+    ".\\gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain",
+    "python build/rn-0.88-migration/ascii-paths.py native-alias :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "python validation/build-android-windows.py",
+    "python validation/build-android-windows.py --qa",
+    "python validation/check-rn-apk.py build/rn-0.88-migration/debug-final",
+    "python validation/check-rn-apk.py build/rn-0.88-migration/qa-final",
+    "python build/rn-0.88-migration/artifacts.py",
+    "python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "python validation/classify_change_types.py --paths-file build/rn-0.88-migration/paths.json --evidence build/rn-0.88-migration/classification.json",
+    "node --test build/rn-0.88-migration/contract-before/rn-shell/__tests__/nativeModuleContract.test.cjs"
+  ],
+  "checks": [
+    {
+      "id": "A01",
+      "name": "安装锁定依赖",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/npm-ci.log",
+        "build/rn-0.88-migration/npm-lock.log"
+      ]
+    },
+    {
+      "id": "A02",
+      "name": "RN 测试及桥接契约",
+      "status": "PASS",
+      "passed": 47,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/tests.log"
+      ],
+      "bridgeMethods": 43
+    },
+    {
+      "id": "A03",
+      "name": "TypeScript",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/typecheck.log"
+      ]
+    },
+    {
+      "id": "A04",
+      "name": "Android JS bundle",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/bundle.log"
+      ]
+    },
+    {
+      "id": "A05",
+      "name": "文件导入源码契约",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/picker.log"
+      ]
+    },
+    {
+      "id": "A06",
+      "name": "JVM core",
+      "status": "PASS",
+      "passed": 148,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/core/results.json",
+        "build/rn-0.88-migration/core/logs"
+      ],
+      "excluded": {
+        "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+      }
+    },
+    {
+      "id": "A07",
+      "name": "AAR 元数据",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/metadata.log"
+      ]
+    },
+    {
+      "id": "A08",
+      "name": "默认 Debug 四个 ABI",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/debug-final.log",
+        "build/rn-0.88-migration/debug-final/output-metadata.json"
+      ]
+    },
+    {
+      "id": "A09",
+      "name": "Android 本地单元测试",
+      "status": "PASS",
+      "passed": 33,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/unit",
+        "build/rn-0.88-migration/native-alias.log",
+        "build/rn-0.88-migration/debug-final.log"
+      ]
+    },
+    {
+      "id": "A10",
+      "name": "Lint Debug",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/lint-results-debug.xml",
+        "build/rn-0.88-migration/lint-results-debug.html",
+        "build/rn-0.88-migration/debug-final.log"
+      ],
+      "warnings": 294,
+      "errors": 0
+    },
+    {
+      "id": "A11",
+      "name": "隔离 QA 合包",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/qa.log",
+        "build/rn-0.88-migration/qa-final/output-metadata.json"
+      ]
+    },
+    {
+      "id": "A12",
+      "name": "APK 身份、签名、权限、内置 bundle 和 JNI 启动库",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/artifacts.json",
+        "build/rn-0.88-migration/check-debug.log",
+        "build/rn-0.88-migration/check-qa.log",
+        "build/rn-0.88-migration/debug-final",
+        "build/rn-0.88-migration/qa-final",
+        "build/rn-0.88-migration/manifest-final.txt"
+      ]
+    },
+    {
+      "id": "A13",
+      "name": "打包错误反例检测",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/invalid-packaging.log"
+      ]
+    },
+    {
+      "id": "A14",
+      "name": "本地 CI 分类与汇总规则",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rn-0.88-migration/gate-final.log",
+        "build/rn-0.88-migration/classification.json"
+      ],
+      "mode": "full"
+    },
+    {
+      "id": "A15",
+      "name": "Android 设备验收",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "用户选择暂缓。未连接、安装或操作个人设备和书库。需授权的隔离设备与独立夹具。",
+      "evidence": []
+    },
+    {
+      "id": "A16",
+      "name": "远程 CI",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "当前源码副本没有 Git 元数据，未触发远程任务。",
+      "evidence": []
+    },
+    {
+      "id": "A17",
+      "name": "正式签名与发布",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "本轮仅验证 Debug 和 QA。",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf/app/src/main/assets/index.android.bundle",
+      "sizeBytes": 1081025,
+      "sha256": "c6e0093b6926b7efa99c58e3a30d0b6a03e3a0816959f855492b4e09a0c7ce65",
+      "packageName": "",
+      "versionName": "0.72.0",
+      "versionCode": "84"
+    },
+    {
+      "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf/build/rn-0.88-migration/debug-final/app-armeabi-v7a-debug.apk",
+      "sizeBytes": 33915371,
+      "sha256": "33002de8581e4c6701ca8c139f4f0f1a83621e831687ebcc20d1022ff68ffdc0",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "abis": [
+        "armeabi-v7a"
+      ],
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WAKE_LOCK",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "org.openleaf.reader.w05comparenew.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+      ],
+      "signingVerified": true
+    },
+    {
+      "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf/build/rn-0.88-migration/debug-final/app-arm64-v8a-debug.apk",
+      "sizeBytes": 46642695,
+      "sha256": "840c8cbf981d45f95de09a15a53368e41c065a991fb422440d23a03c136abdca",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "abis": [
+        "arm64-v8a"
+      ],
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WAKE_LOCK",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "org.openleaf.reader.w05comparenew.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+      ],
+      "signingVerified": true
+    },
+    {
+      "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf/build/rn-0.88-migration/debug-final/app-x86-debug.apk",
+      "sizeBytes": 46778839,
+      "sha256": "38b46671238190b63bf20c67edbd3fe75d370cad4cfe944dbe814a6e1b5cbc63",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "abis": [
+        "x86"
+      ],
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WAKE_LOCK",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "org.openleaf.reader.w05comparenew.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+      ],
+      "signingVerified": true
+    },
+    {
+      "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf/build/rn-0.88-migration/debug-final/app-x86_64-debug.apk",
+      "sizeBytes": 46015696,
+      "sha256": "b7c5a29c17064b4ad7a75956ea34eadfb994c06fa4325017c13bd1e0f16ebdcc",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "abis": [
+        "x86_64"
+      ],
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WAKE_LOCK",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "org.openleaf.reader.w05comparenew.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+      ],
+      "signingVerified": true
+    },
+    {
+      "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf/build/rn-0.88-migration/qa-final/app-debug.apk",
+      "sizeBytes": 132853517,
+      "sha256": "db102a3c2f09fb1ee49d3bfae4fd1def063f731576fdbe9f08f67306558bbb56",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WAKE_LOCK",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "org.openleaf.reader.localreaderqa.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+      ],
+      "signingVerified": true
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "本轮只验证本地编译、自动化和包内容。冷启动、界面、生命周期、文件提供器、播放和性能尚无设备证据。",
+    "旧工具链完整构建和 Lint 没有通过记录。部分基线仅有上轮记录，原始快照覆盖 12 个文件。",
+    "本机直接在中文路径运行 Gradle 的 Prefab 阶段失败，须使用已验证的路径映射或 ASCII 路径。",
+    "保留 ReactPackage 兼容层，尚未全面迁移 Codegen。",
+    "CatalogProtocolTest.java 按 runner 默认规则排除。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": true,
+    "published": false,
+    "signingChanged": false,
+    "versionName": "0.72.0",
+    "versionCode": 84,
+    "permissionsNote": "删除 RN 0.88 Debug 开发服务器带入的 ACCESS_LOCAL_NETWORK。保留原 Debug 依赖已有的 SYSTEM_ALERT_WINDOW。未生成 release 包。"
+  },
+  "diagnostics": [
+    {
+      "case": "旧版本默认 AAPT2 资源转换",
+      "initialStatus": "FAIL",
+      "evidence": [
+        "build/rn-0.88-migration/../diagnostic-aapt-current.log",
+        "build/rn-0.88-migration/../diagnostic-aapt-sdk37.log"
+      ],
+      "resolvedBy": "A08"
+    },
+    {
+      "case": "网络连接中断",
+      "initialStatus": "FAIL",
+      "evidence": [
+        "build/rn-0.88-migration/npm-baseline-error.log"
+      ],
+      "resolvedBy": "A01"
+    },
+    {
+      "case": "重复 Kotlin 插件",
+      "initialStatus": "FAIL",
+      "evidence": [
+        "build/rn-0.88-migration/gradle-first.log"
+      ],
+      "resolvedBy": "A07"
+    },
+    {
+      "case": "旧 React Native 接口类型",
+      "initialStatus": "FAIL",
+      "evidence": [
+        "build/rn-0.88-migration/typecheck-1.log"
+      ],
+      "resolvedBy": "A03"
+    },
+    {
+      "case": "以迁移前 Kotlin 和 TS 文件复现契约测试 0/3",
+      "initialStatus": "FAIL",
+      "evidence": [
+        "build/rn-0.88-migration/contract-before.log"
+      ],
+      "resolvedBy": "A02"
+    },
+    {
+      "case": "媒体目录 WrongConstant",
+      "initialStatus": "FAIL",
+      "evidence": [
+        "build/rn-0.88-migration/debug-lint.log",
+        "build/rn-0.88-migration/lint-initial.xml"
+      ],
+      "resolvedBy": "A10"
+    },
+    {
+      "case": "Prefab 中文路径 CXX1429",
+      "initialStatus": "FAIL",
+      "evidence": [
+        "build/rn-0.88-migration/native-build.log",
+        "build/rn-0.88-migration/native-alias.log"
+      ],
+      "resolvedBy": "A08"
+    },
+    {
+      "case": "Debug LAN 权限合并",
+      "initialStatus": "OBSERVED",
+      "evidence": [
+        "build/rn-0.88-migration/manifest-before.txt",
+        "build/rn-0.88-migration/manifest-final.txt"
+      ],
+      "resolvedBy": "A12"
+    }
+  ]
+}

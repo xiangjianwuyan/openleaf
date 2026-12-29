@@ -20,7 +20,7 @@ public final class ComicChapters {
     private ComicChapters() { }
 
     /** 条目数/名称上限，与 ComicFlow 一致，防止恶意归档制造海量章节。 */
-    private static final int MAX_CHAPTERS = 2000;
+    public static final int MAX_CHAPTERS = 2000;
 
     /**
      * 来源 A：同目录多文件 → 每文件一章。
@@ -31,7 +31,7 @@ public final class ComicChapters {
                                                     java.util.Map<String, List<String>> imagesPerFile) {
         if (fileNames == null || fileNames.isEmpty()) return Collections.emptyList();
         List<String> names = new ArrayList<>(fileNames);
-        Collections.sort(names, ComicFlow::naturalCompare);
+        names.sort(VeneraComicsFormat::comparePaths);
         List<ComicFlow.Segment> out = new ArrayList<>();
         for (String name : names) {
             if (out.size() >= MAX_CHAPTERS) break;
@@ -60,19 +60,83 @@ public final class ComicChapters {
         }
         // 按目录名自然序排列，保证章节顺序确定
         List<String> dirs = new ArrayList<>(grouped.keySet());
-        Collections.sort(dirs, ComicFlow::naturalCompare);
+        dirs.sort(VeneraComicsFormat::comparePaths);
+        // 超限时由阅读器退回整本连读，不能只展示前 2000 章并丢弃剩下的页。
+        if (dirs.size() + (rootImages.isEmpty() ? 0 : 1) > MAX_CHAPTERS) return Collections.emptyList();
+        java.util.Set<String> used = new java.util.HashSet<>();
         List<ComicFlow.Segment> out = new ArrayList<>();
         if (!rootImages.isEmpty()) {
-            Collections.sort(rootImages, ComicFlow::naturalCompare);
-            out.add(new ComicFlow.Segment(1, stableId("root"), rootImages));
+            rootImages.sort(VeneraComicsFormat::comparePaths);
+            used.add("root");
+            out.add(new ComicFlow.Segment(1, "root", rootImages));
         }
         for (String dir : dirs) {
-            if (out.size() >= MAX_CHAPTERS) break;
             List<String> imgs = grouped.get(dir);
-            Collections.sort(imgs, ComicFlow::naturalCompare);
-            out.add(new ComicFlow.Segment(out.size() + 1, stableId(dir), imgs));
+            imgs.sort(VeneraComicsFormat::comparePaths);
+            // 不同章节可能在替换符号、转小写或截断后同名，缓存目录必须一章一个。
+            String base = stableId(dir);
+            String id = base;
+            for (int n = out.size() + 1; !used.add(id); n++) {
+                String suffix = "_" + n;
+                id = base.substring(0, Math.min(base.length(), 80 - suffix.length())) + suffix;
+            }
+            out.add(new ComicFlow.Segment(out.size() + 1, id, imgs));
         }
         return Collections.unmodifiableList(out);
+    }
+
+    /** 展示原始目录名，缓存和进度仍用稳定编号。只去掉已确认的书根，不把同名的不同卷混在一起。 */
+    public static String directoryTitle(ComicFlow.Segment segment, String bookRoot) {
+        String path = segment.images.get(0);
+        int slash = path.lastIndexOf('/');
+        if (slash < bookRoot.length()) return "根目录";
+        String label = path.substring(bookRoot.length(), slash);
+        return cacheTitle(label);
+    }
+
+    /** 章标题占缓存清单中的一列，不得通过换行或分隔符破坏下一条记录。 */
+    private static String cacheTitle(String label) {
+        return label.replace('|', '｜').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    /** Next 导出的 JSON 和 XML 都采用从 1 开始、包含末页的区间。 */
+    public static final class Range {
+        private final String title;
+        private final int start, end;
+
+        public Range(String title, int start, int end) {
+            this.title = title.trim();
+            this.start = start;
+            this.end = end;
+        }
+    }
+
+    /** 完整、连续且恰好覆盖全部平铺正文时才提交章表，失败不向下一个候选泄漏部分章名。 */
+    public static List<ComicFlow.Segment> fromRanges(List<Range> ranges, List<String> pages,
+                                                      List<String> titles, String root) {
+        if (ranges.size() < 2 || ranges.size() > MAX_CHAPTERS) return Collections.emptyList();
+        for (String page : pages) {
+            if (!page.startsWith(root) || page.indexOf('/', root.length()) >= 0) return Collections.emptyList();
+        }
+        int next = 1;
+        for (Range range : ranges) {
+            if (range.title.isEmpty() || range.title.length() > 512 || range.start != next
+                    || range.end < range.start || range.end > pages.size()) return Collections.emptyList();
+            next = range.end + 1;
+        }
+        if (next != pages.size() + 1) return Collections.emptyList();
+        List<ComicFlow.Segment> result = new ArrayList<>();
+        for (Range range : ranges) {
+            titles.add(cacheTitle(range.title));
+            result.add(new ComicFlow.Segment(result.size() + 1, "range_" + range.start,
+                    pages.subList(range.start - 1, range.end)));
+        }
+        return result;
+    }
+
+    /** 只接收生成器本身能写出的单段目录名，中文章节和旧缓存共用这一条规则。 */
+    public static boolean validCacheId(String id) {
+        return id != null && id.length() <= 80 && id.equals(stableId(id));
     }
 
     /** 稳定章节 ID：小写化 + 非法字符替换为下划线 + 长度截断，保证跨会话一致。 */

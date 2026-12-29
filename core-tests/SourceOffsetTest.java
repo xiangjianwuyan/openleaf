@@ -105,8 +105,38 @@ public final class SourceOffsetTest {
                 long total = goldenCumulative(b, b.size() - 1) + b.meta(b.size() - 1).charCount;
                 int[] beyond = SourceOffset.resolve(b, total);
                 require(beyond[0] == -1 && beyond[1] == -1, "past-end source offset");
+                for (long offset : new long[]{total, total + 1, Long.MAX_VALUE}) {
+                    int[] caret = SourceOffset.resolveClamped(b, offset);
+                    require(caret[0] == 2 && caret[1] == b.meta(2).charCount, "文件变短时编辑光标落在书末");
+                }
+                require(SourceOffset.resolveClamped(b, -1)[0] == -1, "缺失位置不能猜跳书首");
+                require(SourceOffset.resolveClamped(b, b.meta(0).charCount)[0] == 1, "编辑光标在章界归下一章");
                 int[] nil = SourceOffset.resolve(null, 0);
                 require(nil[0] == -1 && nil[1] == -1, "null book resolve");
+            });
+            test("冷建和缓存重开都按 UTF-16 正文定位，章界指向下一章", () -> {
+                Path file = dir.resolve("unicode.txt");
+                StringBuilder text = new StringBuilder();
+                int[] starts = new int[512];
+                for (int i = 0; i < starts.length; i++) {
+                    starts[i] = text.length();
+                    text.append("第").append(i + 1).append("章 行旅\n")
+                            .append("🌱过河。".repeat(i % 9 + 1)).append("\n\n");
+                }
+                Files.writeString(file, text);
+                for (int pass = 0; pass < 2; pass++) {
+                    try (LazyChapterBook indexed = LazyChapterBook.open(file.toFile(), "txt", dir.toFile())) {
+                        require(indexed.size() == starts.length, "样书章节数不符");
+                        for (int i = 0; i < starts.length; i++) {
+                            require(SourceOffset.cumulative(indexed, i) == starts[i], "章首位置有误：" + i);
+                            int[] first = SourceOffset.resolve(indexed, starts[i]);
+                            require(first[0] == i && first[1] == 0, "章界归属错误：" + i);
+                            int[] last = SourceOffset.resolve(indexed, starts[i] + indexed.meta(i).charCount - 1);
+                            require(last[0] == i && last[1] == indexed.meta(i).charCount - 1, "章尾位置错误：" + i);
+                        }
+                        require(SourceOffset.resolve(indexed, Long.MAX_VALUE)[0] == -1, "超大偏移不能溢出回书首");
+                    }
+                }
             });
             System.out.println("PASS: " + passed + " source offset checks");
         } finally {

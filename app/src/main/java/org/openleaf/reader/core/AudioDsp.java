@@ -9,7 +9,7 @@ import java.util.Locale;
 /**
  * 音频增强核心算法（纯 JVM，无 Android 依赖）。
  *
- * 设计借鉴 XY-Music（AGPL-3.0）的 DSP 链、常数功率交叉淡入、歌词多解析器打分、
+ * 设计借鉴 XY-Music的 DSP 链、常数功率交叉淡入、歌词多解析器打分、
  * 增量扫描三元组、频谱平滑等思想，由 OpenLeaf 自行用 Java 重写，未复制任何源码。
  */
 public final class AudioDsp {
@@ -237,6 +237,124 @@ public final class AudioDsp {
         float sign = sample < 0 ? -1f : 1f;
         float excess = (abs - threshold) / (1f - threshold);
         return sign * (threshold + (1f - threshold) * (1f - (float) Math.exp(-excess)));
+    }
+
+    /**
+     * 0.68.0 自动响度归一化（借鉴 XY-Music DSP 管线：解码 → 响度归一化 → EQ → 空间 → 限幅）。
+     * 基于滑动 RMS 包络将目标响度平滑收敛至 -14.9 dBFS（RMS≈0.18），静音门限以下不抬升底噪，
+     * 增益限制在 [-9 dB, +9 dB] 之间，音频热路径零堆分配。
+     */
+    public static final class LoudnessNormalizer {
+        public static final float TARGET_RMS = 0.18f;
+        public static final float SILENCE_GATE = 0.002f;
+        public static final float MIN_GAIN = 0.35f;
+        public static final float MAX_GAIN = 2.80f;
+
+        private final float rmsAlpha;
+        private final float gainAttack;
+        private final float gainRelease;
+        private float meanSquare = TARGET_RMS * TARGET_RMS;
+        private float currentGain = 1f;
+
+        public LoudnessNormalizer(int sampleRate) {
+            float sr = sampleRate > 0 ? sampleRate : 44100f;
+            this.rmsAlpha = 1f - (float) Math.exp(-1.0 / (0.300 * sr));      // 300ms RMS window
+            this.gainAttack = 1f - (float) Math.exp(-1.0 / (0.050 * sr));    // 50ms fast ducking
+            this.gainRelease = 1f - (float) Math.exp(-1.0 / (0.400 * sr));   // 400ms smooth lift
+        }
+
+        /** 按当前帧能量更新并返回平滑增益（同帧多声道共用，保持立体声像平衡）。 */
+        public float updateFrameGain(float frameEnergy) {
+            if (!Float.isFinite(frameEnergy) || frameEnergy < 0f) frameEnergy = 0f;
+            meanSquare += rmsAlpha * (frameEnergy - meanSquare);
+            if (!Float.isFinite(meanSquare) || meanSquare < 0f) meanSquare = 0f;
+            float rms = (float) Math.sqrt(meanSquare);
+            float targetGain = rms < SILENCE_GATE
+                    ? 1f
+                    : Math.max(MIN_GAIN, Math.min(MAX_GAIN, TARGET_RMS / rms));
+            float coeff = targetGain < currentGain ? gainAttack : gainRelease;
+            currentGain += coeff * (targetGain - currentGain);
+            if (!Float.isFinite(currentGain)) currentGain = 1f;
+            return currentGain;
+        }
+
+        public float currentGain() { return currentGain; }
+
+        public void reset() {
+            meanSquare = TARGET_RMS * TARGET_RMS;
+            currentGain = 1f;
+        }
+    }
+
+    /**
+     * 0.68.0 轻量级立体声空间混响（借鉴 XY-Music 空间/混响模块）。
+     * 采用 4 路互质反馈梳状延迟线 + 一阶阻尼低通滤波器，音频热路径零堆分配。
+     */
+    public static final class SimpleReverb {
+        public static final float MAX_WET = 0.45f;
+        private static final float[] DELAY_MS_L = { 29.7f, 37.1f, 41.1f, 43.7f };
+        private static final float[] DELAY_MS_R = { 30.3f, 37.9f, 41.9f, 44.3f };
+        private static final float FEEDBACK = 0.56f;
+        private static final float DAMP = 0.35f;
+
+        private final float[][] bufL = new float[4][];
+        private final float[][] bufR = new float[4][];
+        private final int[] idxL = new int[4];
+        private final int[] idxR = new int[4];
+        private final float[] lpL = new float[4];
+        private final float[] lpR = new float[4];
+
+        public SimpleReverb(int sampleRate) {
+            int sr = sampleRate > 0 && sampleRate <= 384000 ? sampleRate : 44100;
+            for (int i = 0; i < 4; i++) {
+                bufL[i] = new float[Math.max(16, Math.round(DELAY_MS_L[i] * sr / 1000f))];
+                bufR[i] = new float[Math.max(16, Math.round(DELAY_MS_R[i] * sr / 1000f))];
+            }
+        }
+
+        public static float clampWet(float wet) {
+            if (!Float.isFinite(wet)) return 0f;
+            return Math.max(0f, Math.min(MAX_WET, wet));
+        }
+
+        public float processLeft(float x, float wet) {
+            return processChannel(x, wet, bufL, idxL, lpL);
+        }
+
+        public float processRight(float x, float wet) {
+            return processChannel(x, wet, bufR, idxR, lpR);
+        }
+
+        private float processChannel(float x, float wet, float[][] bufs, int[] idx, float[] lp) {
+            if (!Float.isFinite(x)) x = 0f;
+            float w = clampWet(wet);
+            if (w <= 1e-4f) return x;
+            float sum = 0f;
+            for (int i = 0; i < 4; i++) {
+                float[] b = bufs[i];
+                int p = idx[i];
+                float delayed = b[p];
+                lp[i] = delayed * (1f - DAMP) + lp[i] * DAMP;
+                float next = x + lp[i] * FEEDBACK;
+                b[p] = Float.isFinite(next) ? next : 0f;
+                idx[i] = (p + 1 == b.length) ? 0 : (p + 1);
+                sum += delayed;
+            }
+            float wetSig = sum * 0.25f;
+            float out = x * (1f - w * 0.5f) + wetSig * w;
+            return Float.isFinite(out) ? out : x;
+        }
+
+        public void reset() {
+            for (int i = 0; i < 4; i++) {
+                java.util.Arrays.fill(bufL[i], 0f);
+                java.util.Arrays.fill(bufR[i], 0f);
+                idxL[i] = 0;
+                idxR[i] = 0;
+                lpL[i] = 0f;
+                lpR[i] = 0f;
+            }
+        }
     }
 
     // ---------- 5. 歌词多解析器打分择优 ----------

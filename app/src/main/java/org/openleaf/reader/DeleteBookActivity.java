@@ -276,8 +276,16 @@ public final class DeleteBookActivity extends Activity {
         footer.addView(authorizeButton,new LinearLayout.LayoutParams(-1,-2));
         footer.addView(removeBookButton, new LinearLayout.LayoutParams(-1, -2));
         deleteFilesButton = Ui.button(this, "删除选中的原文件并移出书架", this::confirmDeleteFiles);
-        deleteFilesButton.setTextColor(android.graphics.Color.WHITE);
-        deleteFilesButton.setBackground(Ui.shape(0xFF9C3B32, 14, this));
+        int danger = Ui.color(this, org.openleaf.reader.core.UiTokens.Role.DANGER);
+        int radius = org.openleaf.reader.core.UiTokens.radiusDp(org.openleaf.reader.core.UiTokens.Radius.BUTTON);
+        deleteFilesButton.setTextColor(new android.content.res.ColorStateList(
+                new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{}},
+                new int[]{Ui.MUTED, Ui.onStatus(this)}));
+        android.graphics.drawable.StateListDrawable deleteBackground = new android.graphics.drawable.StateListDrawable();
+        deleteBackground.addState(new int[]{-android.R.attr.state_enabled},
+                Ui.outline(this, Ui.color(this, org.openleaf.reader.core.UiTokens.Role.SOFT), radius));
+        deleteBackground.addState(new int[]{}, Ui.shape(danger, radius, this));
+        deleteFilesButton.setBackground(deleteBackground);
         footer.addView(deleteFilesButton, new LinearLayout.LayoutParams(-1, -2));
         root.addView(footer);
     }
@@ -295,12 +303,9 @@ public final class DeleteBookActivity extends Activity {
                 + " 个；仅对勾选项执行删除。最多显示 500 个来源／页。"
                 + (sources.size() > SOURCES_PER_PAGE ? " 当前第 "
                 + (sourcePage + 1) + " / " + ((sources.size() + SOURCES_PER_PAGE - 1) / SOURCES_PER_PAGE) + " 页。" : ""));
-        deleteFilesButton.setText("删除选中的原文件并移出书架");
         status.setText(operation.status);
         updateNotice(sources);
-        authorizeButton.setEnabled(book!=null&&!operation.busy);
-        removeBookButton.setEnabled(book != null && !operation.busy);
-        deleteFilesButton.setEnabled(book != null && !operation.busy && !selectedSources().isEmpty());
+        updateActions();
         adapter.notifyDataSetChanged();
         if (!operation.resultMessage.isEmpty()) {
             String message = operation.resultMessage;
@@ -313,16 +318,28 @@ public final class DeleteBookActivity extends Activity {
         }
     }
 
+    private void updateActions() {
+        boolean ready = operation.book != null && !operation.busy && !operation.finished;
+        authorizeButton.setEnabled(ready);
+        removeBookButton.setEnabled(ready);
+        int chosen = selectedSources().size();
+        deleteFilesButton.setEnabled(ready && chosen > 0);
+        if (operation.busy) deleteFilesButton.setText("正在处理，请稍候…");
+        else if (operation.sources.isEmpty()) deleteFilesButton.setText("无原文件可删，可仅移出书架");
+        else if (chosen == 0) deleteFilesButton.setText("请先勾选要删除的原文件");
+        else deleteFilesButton.setText("删除选中的原文件并移出书架");
+    }
+
     private void updateNotice(List<BookStore.Source> sources) {
-        if (sources.isEmpty()) {
-            notice.setText("没有已登记的原文件来源（常见于旧书）。可选择或重新授权原文件；系统会先核对内容，之后仍须手动勾选确认删除。应用不会绕过系统权限。");
+        if (!operation.errors.isEmpty()) {
+            notice.setText("操作未完成；点此查看错误详情。书架记录与阅读进度保留，已删除的原文件不会恢复。");
+            notice.setOnClickListener(v -> showDetails("操作未完成", operation.status,
+                    operation.errors));
+            notice.setTextColor(Ui.color(this, org.openleaf.reader.core.UiTokens.Role.DANGER));
+        } else if (sources.isEmpty()) {
+            notice.setText("没有已登记的外部原文件（内置示例书也没有）。要删除这本书，请点「仅从书架移除」；要删除手机原文件，请先选择或重新授权，再勾选确认。");
             notice.setOnClickListener(v -> chooseSource());
             notice.setTextColor(Ui.GREEN);
-        } else if (!operation.errors.isEmpty()) {
-            notice.setText("有失败项目。书架记录与阅读进度保留；未选来源未删除。点此查看错误详情。");
-            notice.setOnClickListener(v -> showDetails("删除未全部完成", operation.resultMessage,
-                    operation.errors));
-            notice.setTextColor(0xFF9C3B32);
         } else {
             notice.setText((operation.referenced?"此书直接引用原文件，书库没有额外文件副本。":"此书保留旧应用副本。")+"原文件仅在勾选、确认并逐项校验后删除。若部分删除失败，书架记录与进度保留，但已删除的文件不会恢复；需要时请重新关联仍在的原文件。");
             notice.setOnClickListener(sources.isEmpty() ? v -> chooseSource() : null);
@@ -449,7 +466,7 @@ public final class DeleteBookActivity extends Activity {
         }
         summary.setText("已登记 " + operation.sources.size() + " 个来源；当前勾选 "
                 + selectedSources().size() + " 个（每次最多 500 个）。");
-        deleteFilesButton.setEnabled(!operation.busy && !selected.isEmpty());
+        updateActions();
     }
 
     private void showDetails(String heading, String message, List<String> errors) {

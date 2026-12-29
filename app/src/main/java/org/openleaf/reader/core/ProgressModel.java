@@ -22,19 +22,28 @@ public final class ProgressModel {
         if (chapter < 0 || chapter >= book.size()) return 0;
         LazyChapterBook.Section section = book.meta(chapter);
         long within = atEnd ? section.byteSize
-                : section.byteSize * Math.max(0, Math.min(charOffset, section.charCount))
+                : (long) section.byteSize * Math.max(0, Math.min(charOffset, section.charCount))
                         / Math.max(1, section.charCount);
         long done = prefix[chapter] + within;
         return totalBytes <= 0 ? 0 : (int) Math.min(100, Math.round(100.0 * done / totalBytes));
     }
 
-    /** Returns {chapterIndex, chapterCharOffset}. */
+    /** 正文权重为零时不应提供可拖动的全书进度。 */
+    public boolean canSeek() { return totalBytes > 0; }
+
+    /** 返回章号和原文字偏移；按前缀和二分，避免滑块每次移动都从头扫描整本目录。 */
     public int[] fromPercent(int percent) {
         int value = Math.max(0, Math.min(100, percent));
         if (totalBytes <= 0 || book.size() == 0) return new int[]{0, 0};
         long target = (long) Math.ceil(totalBytes * value / 100.0);
-        int chapter = 0;
-        while (chapter + 1 < book.size() && prefix[chapter + 1] <= target) chapter++;
+        int chapter = 0, high = book.size();
+        // 末端只用最后一个有效字节确定章节，偏移仍指向正文末尾，跳过尾部空章。
+        long lookup = Math.min(totalBytes - 1, target);
+        while (chapter + 1 < high) {
+            int mid = (chapter + high) >>> 1;
+            if (prefix[mid] <= lookup) chapter = mid;
+            else high = mid;
+        }
         LazyChapterBook.Section section = book.meta(chapter);
         long within = Math.max(0, target - prefix[chapter]);
         int offset = within >= section.byteSize ? section.charCount
@@ -42,39 +51,10 @@ public final class ProgressModel {
         return new int[]{chapter, Math.max(0, Math.min(offset, section.charCount))};
     }
 
-    /** Resolve an anchor to a chapter index and update the in-chapter offset. */
+    /** 百分比使用字节权重；存档身份始终交给阅读页共用的原文锚点规则。 */
     public int resolve(ReadingAnchor anchor, int[] offsetOut) {
-        if (anchor == null || book.size() == 0) {
-            offsetOut[0] = 0;
-            return 0;
-        }
-        int found = -1;
-        long source = anchor.sourceCharOffset;
-        if (source >= 0) {
-            for (int i = 0; i < book.size(); i++) {
-                LazyChapterBook.Section section = book.meta(i);
-                if (section.sourceStart >= 0 && source >= section.sourceStart
-                        && source < section.sourceStart + section.charCount) {
-                    found = i;
-                    offsetOut[0] = (int) (source - section.sourceStart);
-                    break;
-                }
-            }
-        }
-        if (found < 0 && anchor.chapterKey != null && !anchor.chapterKey.isEmpty()) {
-            for (int i = 0; i < book.size(); i++) {
-                if (anchor.chapterKey.equals(book.meta(i).chapterKey)) { found = i; break; }
-            }
-        }
-        if (found < 0 && anchor.spineIndex >= 0) {
-            for (int i = 0; i < book.size(); i++) {
-                if (book.meta(i).spineIndex == anchor.spineIndex) { found = i; break; }
-            }
-        }
-        if (found < 0) found = Math.max(0, Math.min(anchor.chapterOrdinal, book.size() - 1));
-        if (offsetOut[0] < 0) offsetOut[0] = anchor.chapterCharOffset;
-        LazyChapterBook.Section section = book.meta(found);
-        offsetOut[0] = Math.max(0, Math.min(offsetOut[0], section.charCount));
-        return found;
+        AnchorResolver.Result position = AnchorResolver.resolve(anchor, book);
+        offsetOut[0] = position.chapterCharOffset;
+        return position.chapterIndex;
     }
 }

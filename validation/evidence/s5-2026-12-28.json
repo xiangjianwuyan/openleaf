@@ -1,0 +1,460 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "OpenLeaf",
+    "gitAvailable": true,
+    "head": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "commitOrSnapshotId": "46747583c69ee5fb3e59bdb33d38fc6e15c45bd5274a5f1014bf9b5630146317",
+    "snapshotAt": "2026-12-28T20:35:50.659126+08:00",
+    "checkedAt": "2026-12-28T20:47:30.761073+08:00",
+    "manifest": "build/openleaf-ascii-qa-20261228-203550-295/workspace-manifest.json"
+  },
+  "candidate": {
+    "sourceRef": "master + working tree",
+    "sourceSha": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "workspaceSnapshotId": "46747583c69ee5fb3e59bdb33d38fc6e15c45bd5274a5f1014bf9b5630146317",
+    "bundleSha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+    "abi": "x86_64",
+    "apkSha256": "56c9bec0969d99598e3949a6f2039e91d22ddb068d2db604bd4c280691c94a05",
+    "packageName": "org.openleaf.reader.localreaderqa",
+    "versionName": "0.72.0",
+    "versionCode": "84",
+    "samePackageDeviceEvidence": "build/s5-20261228-2022/arm/identity.json"
+  },
+  "change": {
+    "goal": "工程效率评审 S5：全量复验、同口径对比、工作流整理",
+    "expected": "缺步骤或无效归档被阻断，真实包和设备证据可核对",
+    "actual": "本地全量与四次开书通过，远端既有主线验证及保护读回通过",
+    "rootCauseEvidence": "本地未同步原生主线末轮门禁修正；测试父子进程编码不同。见 red.log 和 green.log。",
+    "files": [
+      "CONTRIBUTING.md",
+      "DEVELOPMENT_WORKFLOW.md",
+      "validation/require_checks.py",
+      "validation/test_classify_change_types.py",
+      "validation/test_visualize_workflow.py",
+      "validation/validate_archive.py",
+      "skills/openleaf-build-pipeline/SKILL.md",
+      ".github/workflows/android.yml"
+    ]
+  },
+  "environment": {
+    "python": "3.13.0",
+    "git": "git version 2.56.1.windows.2",
+    "jdk": "17.0.21.1",
+    "gradleWrapper": "9.4.1",
+    "androidCompileSdk": "37",
+    "node": "v26.13.1",
+    "os": "Windows-11-10.0.26300-SP0",
+    "gradle": "9.4.1",
+    "abi": "x86_64",
+    "deviceModel": "Android SDK built for x86_64",
+    "androidApi": "37",
+    "adbSerial": "emulator-5596",
+    "avd": "OpenLeafDocuments",
+    "ndk": "27.0.12077973",
+    "npm": "11.20.0",
+    "typescript": "6.0.3"
+  },
+  "commands": [
+    "git worktree add --detach build/s5-20261228-2022/work/main bab86ea96ee1d7e45fefe09edab6a99685c3c3d4",
+    "python -B -X utf8 -m unittest discover -s validation -p test_classify_change_types.py -v (main, local red)",
+    "python -B -X utf8 -m unittest discover -s validation -p test_*.py -v",
+    "python -B -X utf8 validation/classify_change_types.py --event workflow_dispatch --evidence build\\s5-20261228-2022\\classification.json",
+    "python -B -X utf8 validation/validate_archive.py build\\s5-20261228-2022\\classification.json",
+    "python -B -X utf8 validation/workspace_manifest.py capture --run s5-20261228-2022 --abi x86_64",
+    "python -B -X utf8 validation/run-core-tests.py --output-dir build\\s5-20261228-2022\\core",
+    "npm.cmd test",
+    "npm.cmd run typecheck",
+    "python -B -X utf8 build\\s5-20261228-2022\\drill.py",
+    "pwsh -NoProfile -File validation/build-current-ascii-android.ps1 -TargetAbi x86_64 -RequireMobi",
+    "gradlew.bat --offline --no-daemon --max-workers=1 --console=plain \"-Dorg.gradle.jvmargs=-Xmx1300m -XX:+UseSerialGC -Dfile.encoding=UTF-8\" \"-Pkotlin.compiler.execution.strategy=in-process\" -PlocalReaderQa -PtargetAbi=x86_64 --init-script validation/mobi-qa.init.gradle :app:compileDebugAndroidTestJavaWithJavac :app:testDebugUnitTest :app:lintDebug",
+    "emulator -avd OpenLeafDocuments -no-snapshot -no-snapshot-save -no-window -no-audio -no-boot-anim -gpu swiftshader -port 5596 -memory 1536 -cores 2",
+    "python -B -X utf8 build\\s5-20261228-2022\\smoke.py install",
+    "python -B -X utf8 build\\s5-20261228-2022\\smoke.py smoke",
+    "adb -s emulator-5596 logcat -d -b events -T \"12-28 20:41:34.000\"",
+    "adb -s emulator-5596 emu kill",
+    "python -B -X utf8 validation/workspace_manifest.py verify --run openleaf-ascii-qa-20261228-203550-295 --stage D:/qa/openleaf-ascii-qa-20261228-203550-295",
+    "gh api repos/xiangjianwuyan/openleaf/pulls/2",
+    "gh api repos/xiangjianwuyan/openleaf/branches/main",
+    "gh api repos/xiangjianwuyan/openleaf/branches/main/protection",
+    "gh api repos/xiangjianwuyan/openleaf/actions/variables",
+    "gh api repos/xiangjianwuyan/openleaf/actions/runs/52289381599/jobs",
+    "gh api repos/xiangjianwuyan/openleaf/actions/runs/52290616830/jobs",
+    "validation/rotate-build-runs.ps1 -RunName openleaf-ascii-qa-20261228-203550-295 -PassThru",
+    "validation/rotate-build-runs.ps1 -RunName s5-20261228-2022 -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "L1",
+      "name": "两类 Git 缓存枚举为零，源码和测试仍有 35+12 个未跟踪输入",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/before.json"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "L2",
+      "name": "900 个输入，采集、暂存、构建后和回收前一致",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/workspace-manifest.json",
+        "build/s5-20261228-2022/qa.log",
+        "build/s5-20261228-2022/verify.log",
+        "build/s5-20261228-2022/close.log"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "L3",
+      "name": "历史 66 份台账摘要不变，复现同日五份缺时间记录不选最新",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/comparison.json",
+        "build/s5-20261228-2022/tests.log"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "S5-01",
+      "name": "本地门禁、APK、清单和仪表盘自测",
+      "status": "PASS",
+      "passed": 49,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/red.log",
+        "build/s5-20261228-2022/green.log",
+        "build/s5-20261228-2022/tests.log"
+      ],
+      "note": "先录得 27 个失败、1 个错误；规则对齐后全发现遇 Windows 子进程编码错误；统一编码后通过。",
+      "blockedReason": ""
+    },
+    {
+      "id": "S5-02",
+      "name": "JVM 核心回归",
+      "status": "PASS",
+      "passed": 168,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/core/results.json",
+        "build/s5-20261228-2022/core.log"
+      ],
+      "note": "{'CatalogProtocolTest.java': 'Uses Android runtime and org.json; run its Android checks separately'}",
+      "blockedReason": ""
+    },
+    {
+      "id": "S5-03",
+      "name": "RN 测试与 TypeScript 类型检查",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/rn.log",
+        "build/s5-20261228-2022/types.log"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "S5-04",
+      "name": "Android 单测、Lint",
+      "status": "PASS",
+      "passed": 84,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/android.log",
+        "build/s5-20261228-2022/unit-lint.json",
+        "build/s5-20261228-2022/lint-results-debug.xml"
+      ],
+      "note": "Lint 0 错误、293 警告。",
+      "blockedReason": ""
+    },
+    {
+      "id": "C1",
+      "name": "设备测试 Java 源码编译执行，Kotlin 无对应源码",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/qa.log",
+        "build/s5-20261228-2022/android.log"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "C2",
+      "name": "首父链 9 对真实 Git 回放，仅两次纯归档变为 docs",
+      "status": "PASS",
+      "passed": 9,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/classification.json",
+        "build/s5-20261228-2022/classify-archive.log",
+        "build/s5-20261228-2022/replay.json"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "L4-01",
+      "name": "单 ABI 与 MOBI 验包，库摘要和 NDK 输出相同",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/apk.json",
+        "build/s5-20261228-2022/qa.log"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "L4-03",
+      "name": "安装前后核验隔离包身份及 SHA-256",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/apk.json",
+        "build/s5-20261228-2022/arm/identity.json",
+        "build/s5-20261228-2022/arm/before.json",
+        "build/s5-20261228-2022/install.log"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "L4-04",
+      "name": "TXT、MOBI、EPUB 与返回后重开正文",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/device.log",
+        "build/s5-20261228-2022/arm/commands.txt",
+        "build/s5-20261228-2022/arm/txt-ui.xml",
+        "build/s5-20261228-2022/arm/mobi-ui.xml",
+        "build/s5-20261228-2022/arm/epub-ui.xml",
+        "build/s5-20261228-2022/arm/reopen-ui.xml",
+        "build/s5-20261228-2022/arm/epub-metrics.json",
+        "build/s5-20261228-2022/arm/reopen-metrics.json",
+        "build/s5-20261228-2022/arm/epub-back.txt",
+        "build/s5-20261228-2022/arm/fixtures.json",
+        "build/s5-20261228-2022/arm/epub-sha.txt"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "L4-05",
+      "name": "本轮 crash 缓冲区为空，136 条 QA 相关事件无崩溃、ANR、暂停失败",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/arm/events.json",
+        "build/s5-20261228-2022/arm/crash-smoke.log",
+        "build/s5-20261228-2022/arm/start.txt"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "L5",
+      "name": "RN 源码独立重打、原始输入及 APK 内 JS 同摘要",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/qa.log",
+        "build/s5-20261228-2022/apk.json"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "R1",
+      "name": "原生 main 独立检出门禁自测，确认合并范围为 9 个治理文件",
+      "status": "PASS",
+      "passed": 20,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/remote.json",
+        "build/s5-20261228-2022/pr.json",
+        "build/s5-20261228-2022/main-tests.log"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "R2-01",
+      "name": "六种模式汇总反例及恢复，按 YAML 实际输出接线模拟",
+      "status": "PASS",
+      "passed": 220,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/drill.py",
+        "build/s5-20261228-2022/drill.json"
+      ],
+      "note": "计数是被拒的异常组合数；没有执行真实上传。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R2-02",
+      "name": "读回 PR #32 与 main #33 的既有作业、严格保护与变量",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/pr-jobs.json",
+        "build/s5-20261228-2022/main-jobs.json",
+        "build/s5-20261228-2022/protection.json",
+        "build/s5-20261228-2022/variables.json",
+        "build/s5-20261228-2022/remote.json",
+        "build/s5-20261228-2022/pr.json"
+      ],
+      "note": "没有新触发运行。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R3",
+      "name": "同包通过，旧记录、换输入、换包、缺摘要和换 ABI 不通过",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/identity.json",
+        "build/s5-20261228-2022/apk.json",
+        "build/s5-20261228-2022/arm/identity.json"
+      ],
+      "note": "旧台账版本码是整数，归一后仍有输入和 APK 两处不同。",
+      "blockedReason": ""
+    },
+    {
+      "id": "S5-05",
+      "name": "文档链接与范围校验",
+      "status": "PASS",
+      "passed": 40,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/comparison.json"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "S5-06",
+      "name": "模拟器关闭、两处检出移除、两轮轮换无失败或跳过",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "evidence": [
+        "build/s5-20261228-2022/avd-close.log",
+        "build/s5-20261228-2022/close.log",
+        "build/s5-20261228-2022/rotation.json"
+      ],
+      "note": "",
+      "blockedReason": ""
+    },
+    {
+      "id": "S5-07",
+      "name": "本地 RN 工作流在 GitHub 新跑及远端减量演练",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "evidence": [
+        "build/s5-20261228-2022/remote.json"
+      ],
+      "note": "超出本地验证和只读核对范围；原生 main 保持影子全量。",
+      "blockedReason": ""
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "bytes": 46602945,
+      "sha256": "56c9bec0969d99598e3949a6f2039e91d22ddb068d2db604bd4c280691c94a05",
+      "abi": [
+        "x86_64"
+      ],
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "bundleSha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+      "mobiSha256": "4a5ed130d18036f446f1f6655041eba9ef9df77b367101c0e87df64d8eee0e91",
+      "ndkMatches": true,
+      "installedSha256": "56c9bec0969d99598e3949a6f2039e91d22ddb068d2db604bd4c280691c94a05",
+      "retained": false
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "s528.txt",
+      "sha256": "e8eb1bdb79b086e4cf196e9346cdf7fab9ecd6bcd32c3727e0873cf43cce5589"
+    },
+    {
+      "path": "s528.mobi",
+      "sha256": "bb33217f3369d8ca6c5a373ca8e21a151be5494f5de6623aa9e7f42fb5fed743"
+    },
+    {
+      "path": "qa-two-chapters.epub",
+      "sha256": "a8717bdbc50cbc75a80b28421fe2661cfe730c40226507385b86711fcfd22241"
+    }
+  ],
+  "remote": {
+    "main": {
+      "protected": true,
+      "readAt": "2026-12-28T12:23:43Z",
+      "sha": "bab86ea96ee1d7e45fefe09edab6a99685c3c3d4",
+      "tree": "788fb74dd0775001e942e86d1c3653a8f2207a76"
+    },
+    "pr": {
+      "base": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+      "files": 9,
+      "head": "c41c3cdbdccdf7c2c82dd195d02ab91ed52d5b0b",
+      "merge_commit_sha": "bab86ea96ee1d7e45fefe09edab6a99685c3c3d4",
+      "merged": true,
+      "merged_at": "2026-12-28T12:01:26Z",
+      "readAt": "2026-12-28T12:45:43Z"
+    },
+    "protection": {
+      "admins": true,
+      "approvals": 0,
+      "checks": [
+        {
+          "app_id": 15368,
+          "context": "Required checks"
+        }
+      ],
+      "deletions": false,
+      "force": false,
+      "strict": true
+    }
+  },
+  "limitations": [
+    "CatalogProtocolTest.java 依赖 Android runtime 及 org.json，默认排除。",
+    "API 37 x86_64 隔离模拟器；未验 ARM 真机。",
+    "主线只读复核 #32、#33；未将本地 RN 工作树推到 GitHub。",
+    "测试计数分层，不合并为产品通过率；启动等待不等于渲染耗时。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "signingChanged": false,
+    "published": false
+  }
+}

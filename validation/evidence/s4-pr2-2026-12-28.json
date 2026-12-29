@@ -1,0 +1,496 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "xiangjianwuyan/openleaf",
+    "gitAvailable": true,
+    "head": "bb031d8e3a9a619baad6a449a7eec4561b055bcc",
+    "commitOrSnapshotId": "bb031d8e3a9a619baad6a449a7eec4561b055bcc",
+    "snapshotAt": "2026-12-28T10:22:30Z",
+    "checkedAt": "2026-12-28T18:25:43.891552+08:00"
+  },
+  "candidate": {
+    "sourceRef": "refs/heads/review/s4-gates-20261228",
+    "sourceSha": "bb031d8e3a9a619baad6a449a7eec4561b055bcc",
+    "workspaceSnapshotId": "4f33e46d57c24e00447e4e87c0ebe6fdfc2a108969678d22cb91e1ce13e465d5",
+    "packageName": "org.openleaf.reader",
+    "versionName": "0.65.0",
+    "versionCode": 77,
+    "abi": "",
+    "bundleSha256": "",
+    "apkSha256": "",
+    "samePackageDeviceEvidence": "",
+    "baseSha": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+    "mergeBase": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+    "patchSha256": "16577106462805488a76cd4fec12fdc12574d321e03a80d7e4b29eed612eb4f4",
+    "scope": "draft PR #2; snapshot from local clean checkout"
+  },
+  "change": {
+    "goal": "仅推送经确认的九个治理文件并向 main 创建草稿 PR，核对实际影子检查。",
+    "expected": "远端 SHA、树、父提交及文件清单与本地一致，PR 保持草稿。",
+    "actual": "草稿 #2 创建，push #27 与 pull_request #28 的全部六个作业成功。",
+    "rootCauseEvidence": "初始未登录；授权后 Git HTTPS 连接超时。使用 GitHub Git 数据接口创建同 SHA 的树、提交与分支，逐项读回。",
+    "files": [
+      ".github/workflows/android.yml",
+      "CONTRIBUTING.md",
+      "DEVELOPMENT_WORKFLOW.md",
+      ".github/pull_request_template.md",
+      "validation/evidence-template.json",
+      "validation/classify_change_types.py",
+      "validation/validate_archive.py",
+      "validation/require_checks.py",
+      "validation/test_classify_change_types.py"
+    ]
+  },
+  "environment": {
+    "os": "GitHub Actions ubuntu-latest",
+    "workflow": ".github/workflows/android.yml",
+    "jdk": "17 (workflow)",
+    "gradle": "8.13 (workflow)",
+    "androidCompileSdk": "36",
+    "python": "3.12 (workflow)"
+  },
+  "commands": [
+    "gh auth status --hostname github.com",
+    "git push --no-follow-tags origin bb031d8e3a9a619baad6a449a7eec4561b055bcc:refs/heads/review/s4-gates-20261228 (HTTPS connection failed)",
+    "gh api POST repos/xiangjianwuyan/openleaf/git/{trees,commits,refs} (identical Git objects; new branch only)",
+    "gh api repos/xiangjianwuyan/openleaf/compare/main...review/s4-gates-20261228",
+    "gh pr create --repo xiangjianwuyan/openleaf --base main --head review/s4-gates-20261228 --draft --title \"ci: 为原生主线增加设备测试编译、归档影子检查及必需检查汇总\" --body-file build/s4-gate-20261228/pr-body.md",
+    "gh run watch 52275007759 -R xiangjianwuyan/openleaf --interval 15 --compact --exit-status",
+    "gh api GET repos/xiangjianwuyan/openleaf/{pulls/2,pulls/2/files,branches/main,actions/runs/{52274949499,52275007759},actions/runs/{52274949499,52275007759}/jobs,commits/<head>/check-runs}"
+  ],
+  "checks": [
+    {
+      "id": "R1-PUSH",
+      "name": "远端 1 个提交及 9 个文件核对",
+      "status": "PASS",
+      "passed": 9,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/remote-object.json",
+        "build/s4-gate-20261228/pr2-verified.json"
+      ],
+      "blockedReason": ""
+    },
+    {
+      "id": "R2-PR",
+      "name": "真实草稿 PR #2 状态、正文与目标基线",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/pr2-verified.json",
+        "build/s4-gate-20261228/pr-body.md"
+      ],
+      "blockedReason": ""
+    },
+    {
+      "id": "R2-PUSH-CI",
+      "name": "推送 #27 三个作业通过",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/ci-push-classification.json",
+        "build/s4-gate-20261228/pr2-ci.json"
+      ],
+      "blockedReason": ""
+    },
+    {
+      "id": "R2-PR-CI",
+      "name": "PR #28 三个作业通过，Required checks 同名结果核实",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/ci-pull_request-classification.json",
+        "build/s4-gate-20261228/pr2-ci.json"
+      ],
+      "blockedReason": ""
+    }
+  ],
+  "artifacts": [],
+  "fixtures": [],
+  "limitations": [
+    "状态截至 2026-12-28T18:25:43.891552+08:00。未合并、未启用保护、未修改变量，评审人待确认。",
+    "实际两次建议与执行均 full，未在远端制造失败或纯归档变更。",
+    "本次只核查 CI 结果，未下载调试 APK 或开展设备验收。Actions 标注 Node 20 及 setup-java v4 弃用警告。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "remote": {
+    "checkedAt": "2026-12-28T18:25:43.891552+08:00",
+    "pr": "https://github.com/xiangjianwuyan/openleaf/pull/2",
+    "head": "bb031d8e3a9a619baad6a449a7eec4561b055bcc",
+    "base": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+    "draft": true,
+    "state": "open",
+    "protected": false,
+    "runs": [
+      {
+        "event": "push",
+        "url": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52274949499",
+        "number": 27,
+        "attempt": 1,
+        "started": "2026-12-28T10:22:10Z",
+        "updated": "2026-12-28T10:24:46Z",
+        "conclusion": "success",
+        "jobs": [
+          {
+            "id": 161660799855,
+            "name": "Classify changed files",
+            "url": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52274949499/job/161660799855",
+            "conclusion": "success",
+            "steps": [
+              {
+                "name": "Set up job",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/setup-python@v5",
+                "conclusion": "success"
+              },
+              {
+                "name": "Test classification and required checks",
+                "conclusion": "success"
+              },
+              {
+                "name": "Select checks",
+                "conclusion": "success"
+              },
+              {
+                "name": "Validate changed archive documents and evidence",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/upload-artifact@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run actions/setup-python@v5",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Complete job",
+                "conclusion": "success"
+              }
+            ]
+          },
+          {
+            "id": 161660912246,
+            "name": "build",
+            "url": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52274949499/job/161660912246",
+            "conclusion": "success",
+            "steps": [
+              {
+                "name": "Set up job",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/setup-java@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run android-actions/setup-android@v3",
+                "conclusion": "success"
+              },
+              {
+                "name": "Install Android SDK",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run gradle/actions/setup-gradle@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Test parser (pure JVM core)",
+                "conclusion": "success"
+              },
+              {
+                "name": "Test feature cores",
+                "conclusion": "success"
+              },
+              {
+                "name": "Compile debug and instrumentation sources",
+                "conclusion": "success"
+              },
+              {
+                "name": "Build, test and lint",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/upload-artifact@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run gradle/actions/setup-gradle@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run actions/setup-java@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Complete job",
+                "conclusion": "success"
+              }
+            ]
+          },
+          {
+            "id": 161662078840,
+            "name": "Required checks",
+            "url": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52274949499/job/161662078840",
+            "conclusion": "success",
+            "steps": [
+              {
+                "name": "Set up job",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Enforce selected checks",
+                "conclusion": "success"
+              },
+              {
+                "name": "Reject a cancelled workflow even if skips matched the plan",
+                "conclusion": "skipped"
+              },
+              {
+                "name": "Post Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Complete job",
+                "conclusion": "success"
+              }
+            ]
+          }
+        ],
+        "classification": {
+          "mode": "full",
+          "core": true,
+          "rn": false,
+          "android": true,
+          "full": true,
+          "archive": false,
+          "reason": "Shadow run. Proposed mode: full.",
+          "paths": [],
+          "proposedMode": "full",
+          "proposedReason": "Missing, invalid or zero base/head SHA; run the full suite.",
+          "event": "push",
+          "base": "0000000000000000000000000000000000000000",
+          "head": "bb031d8e3a9a619baad6a449a7eec4561b055bcc"
+        }
+      },
+      {
+        "event": "pull_request",
+        "url": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52275007759",
+        "number": 28,
+        "attempt": 1,
+        "started": "2026-12-28T10:22:33Z",
+        "updated": "2026-12-28T10:24:59Z",
+        "conclusion": "success",
+        "jobs": [
+          {
+            "id": 161660994318,
+            "name": "Classify changed files",
+            "url": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52275007759/job/161660994318",
+            "conclusion": "success",
+            "steps": [
+              {
+                "name": "Set up job",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/setup-python@v5",
+                "conclusion": "success"
+              },
+              {
+                "name": "Test classification and required checks",
+                "conclusion": "success"
+              },
+              {
+                "name": "Select checks",
+                "conclusion": "success"
+              },
+              {
+                "name": "Validate changed archive documents and evidence",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/upload-artifact@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run actions/setup-python@v5",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Complete job",
+                "conclusion": "success"
+              }
+            ]
+          },
+          {
+            "id": 161661140569,
+            "name": "build",
+            "url": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52275007759/job/161661140569",
+            "conclusion": "success",
+            "steps": [
+              {
+                "name": "Set up job",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/setup-java@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run android-actions/setup-android@v3",
+                "conclusion": "success"
+              },
+              {
+                "name": "Install Android SDK",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run gradle/actions/setup-gradle@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Test parser (pure JVM core)",
+                "conclusion": "success"
+              },
+              {
+                "name": "Test feature cores",
+                "conclusion": "success"
+              },
+              {
+                "name": "Compile debug and instrumentation sources",
+                "conclusion": "success"
+              },
+              {
+                "name": "Build, test and lint",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/upload-artifact@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run gradle/actions/setup-gradle@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run actions/setup-java@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Post Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Complete job",
+                "conclusion": "success"
+              }
+            ]
+          },
+          {
+            "id": 161662153851,
+            "name": "Required checks",
+            "url": "https://github.com/xiangjianwuyan/openleaf/actions/runs/52275007759/job/161662153851",
+            "conclusion": "success",
+            "steps": [
+              {
+                "name": "Set up job",
+                "conclusion": "success"
+              },
+              {
+                "name": "Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Enforce selected checks",
+                "conclusion": "success"
+              },
+              {
+                "name": "Reject a cancelled workflow even if skips matched the plan",
+                "conclusion": "skipped"
+              },
+              {
+                "name": "Post Run actions/checkout@v4",
+                "conclusion": "success"
+              },
+              {
+                "name": "Complete job",
+                "conclusion": "success"
+              }
+            ]
+          }
+        ],
+        "classification": {
+          "mode": "full",
+          "core": true,
+          "rn": false,
+          "android": true,
+          "full": true,
+          "archive": false,
+          "reason": "Shadow run. Proposed mode: full.",
+          "paths": [
+            ".github/pull_request_template.md",
+            ".github/workflows/android.yml",
+            "CONTRIBUTING.md",
+            "DEVELOPMENT_WORKFLOW.md",
+            "validation/classify_change_types.py",
+            "validation/evidence-template.json",
+            "validation/require_checks.py",
+            "validation/test_classify_change_types.py",
+            "validation/validate_archive.py"
+          ],
+          "proposedMode": "full",
+          "proposedReason": "Native main: run both JVM suites and Android checks.",
+          "event": "pull_request",
+          "base": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+          "head": "bb031d8e3a9a619baad6a449a7eec4561b055bcc"
+        }
+      }
+    ]
+  }
+}

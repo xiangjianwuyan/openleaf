@@ -51,7 +51,7 @@ public final class IndexCrossEntryInstrumentation extends Instrumentation {
             check("three entries derive identical specId", this::specIdentityRoundTrip);
             check("source offsets are monotonic and boundary-contiguous", this::sourceOffsetsMonotonic);
             check("stale spec is rejected without guessing", this::staleSpecRejected);
-            check("cover preview is capped at four per page", this::coverPreviewCap);
+            check("cover previews share a byte budget across sizes", this::coverPreviewCap);
             result.putString("stream", "\nPASS: " + passed + " INDEX-1/LIB-1 instrumentation checks\n" + report);
             result.putInt("passed", passed);
             finish(-1, result);
@@ -116,8 +116,11 @@ public final class IndexCrossEntryInstrumentation extends Instrumentation {
         prefs.edit().remove("chapter_rule_override_" + bookId).remove("text_encoding_" + bookId).apply();
         TextIndexSpec current = TextIndexRegistry.current(ctx, bookId);
         require(current != null, "current spec 不应为 null");
+        int expectedMode = prefs.getInt("chapter_rule_mode", 0);
+        int expectedPresets = expectedMode == ChapterRule.Mode.COMBO.ordinal()
+                ? (prefs.getInt("chapter_rule_presets", 0) & ChapterRule.PRESETS_ALL) : 0;
         TextIndexSpec expected = TextIndexSpec.of(bookId, null, 0,
-                prefs.getInt("chapter_rule_mode", 0), prefs.getString("chapter_rule_custom", ""));
+                expectedMode, prefs.getString("chapter_rule_custom", ""), expectedPresets);
         require(current.specId().equals(expected.specId()),
                 "旧书无 override/SHA 时应等于全局规则 + AUTO");
 
@@ -180,22 +183,19 @@ public final class IndexCrossEntryInstrumentation extends Instrumentation {
         require(!TextIndexRegistry.stillValid(ctx, null), "null claimed 应失效");
         TextIndexSpec changed = TextIndexSpec.of(bookId,
                 "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                current.encoding, current.ruleMode, current.ruleCustom);
+                current.encoding, current.ruleMode, current.ruleCustom, current.rulePresets);
         require(!changed.specId().equals(current.specId()), "SHA 变化应改变 specId");
         require(!TextIndexRegistry.stillValid(ctx, changed), "过期 claimed 必须被拒绝");
         require(TextIndexRegistry.stillValid(ctx, current), "同 spec 应有效");
         record("stale rejected; valid accepted; specId=" + current.specId());
     }
 
-    /**
-     * LRU 容量为 8；每页 4 次上限的计数在 MainActivity 私有字段，插桩无法直接读取，
-     * 这里只验证缓存上限并按 4 次模拟，真正的每页上限由真机取证覆盖。
-     */
+    /** 真实解码同一批小图与大图，验证按像素内存淘汰。书架每页发起多少请求不由缓存决定。 */
     private void coverPreviewCap() throws Exception {
         FixtureContext ctx = new FixtureContext(getTargetContext());
         File directory = new File(ctx.getFilesDir(), "covers");
         require(directory.isDirectory() || directory.mkdirs(), "无法创建封面目录");
-        Bitmap sample = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888);
+        Bitmap sample = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888);
         String[] names = new String[10];
         try {
             for (int i = 0; i < names.length; i++) {
@@ -205,23 +205,29 @@ public final class IndexCrossEntryInstrumentation extends Instrumentation {
                     require(sample.compress(Bitmap.CompressFormat.JPEG, 80, out), "合成封面失败");
                 }
             }
+            Bitmap first = CoverCache.preview(ctx, names[0], 64);
+            require(first != null && first.getWidth() <= 64, "小图应按请求尺寸解码");
             for (String name : names) {
                 require(CoverCache.preview(ctx, name, 64) != null, "封面应可解码: " + name);
             }
+            require(CoverCache.preview(ctx, names[0], 64) == first, "十张小图不应挤掉第一张");
             java.lang.reflect.Field field = CoverCache.class.getDeclaredField("CACHE");
             field.setAccessible(true);
             @SuppressWarnings("unchecked")
             LruCache<String, Bitmap> cache = (LruCache<String, Bitmap>) field.get(null);
-            require(cache.maxSize() == 8, "LRU 容量应为 8");
-            require(cache.size() == 8, "10 张不同封面后 LRU 应只留 8 条");
-            int calls = 0;
+            require(cache.maxSize() == 12 * 1024 * 1024, "封面缓存预算应为 12 MiB");
+            int evictions = cache.evictionCount();
+            Bitmap latest = null;
             for (String name : names) {
-                if (calls >= 4) break;
-                require(CoverCache.preview(ctx, name, 64) != null, "预算内封面应命中");
-                calls++;
+                latest = CoverCache.preview(ctx, name, 1024);
+                require(latest != null && latest.getWidth() == 1024, "大图请求不能命中同名小图");
             }
-            require(calls == 4, "每页模拟预算应为 4 次");
-            record("LRU maxSize=8 size=8; per-page cap=4 (MainActivity 真机取证覆盖)");
+            long bytes = 0;
+            for (Bitmap cached : cache.snapshot().values()) bytes += cached.getAllocationByteCount();
+            require(bytes == cache.size() && bytes <= cache.maxSize(), "实际图片占用与缓存记账不符");
+            require(cache.evictionCount() > evictions && CoverCache.preview(ctx, names[names.length - 1], 1024) == latest
+                    && CoverCache.preview(ctx, names[0], 64) != first, "超预算应淘汰旧图并保留最新封面");
+            record("封面占用=" + bytes + " B，预算=" + cache.maxSize() + " B");
         } finally {
             sample.recycle();
         }

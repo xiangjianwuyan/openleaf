@@ -18,7 +18,9 @@ public final class PendingWriteReconciler {
         /** 文件是第三种内容：冲突，需用户选择（重新授权/选回读目标/恢复副本）。 */
         CONFLICT,
         /** 记录本身不合法：丢弃。 */
-        INVALID
+        INVALID,
+        /** 当前无法得到可信指纹：保留账本，重新授权或目标恢复可读后重试。 */
+        UNREADABLE
     }
 
     public static final class PendingWrite {
@@ -47,7 +49,9 @@ public final class PendingWriteReconciler {
             this.detail = detail;
         }
 
-        public boolean needsUserAction() { return decision == Decision.CONFLICT; }
+        public boolean needsUserAction() {
+            return decision == Decision.CONFLICT || decision == Decision.UNREADABLE;
+        }
     }
 
     /** observedSha 为冷启动时重读 target 得到的当前指纹（hex）。 */
@@ -57,7 +61,7 @@ public final class PendingWriteReconciler {
                 && !pending.expectedOldSha.isEmpty() && !validHex(pending.expectedOldSha)))
             return new Resolution(Decision.INVALID, "待写入记录的指纹格式不合法");
         if (observedSha == null || !validHex(observedSha))
-            return new Resolution(Decision.NOT_WRITTEN, "无法读取目标文件，写入未生效");
+            return new Resolution(Decision.UNREADABLE, "无法读取目标文件的可信指纹，保留写入记录；重新授权或恢复可读后重试");
 
         if (eq(observedSha, pending.intendedSha))
             return new Resolution(Decision.COMMIT_VERSION, "目标已是意图内容，补登记版本");

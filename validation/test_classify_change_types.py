@@ -14,16 +14,52 @@ from validate_archive import check_archive
 
 
 class ChangeTypeClassificationTests(unittest.TestCase):
-    def test_native_main_keeps_existing_checks_for_every_product_path(self):
-        """主线暂不拆分 JVM 和 Android，全量不声称执行不存在的 RN 测试。"""
-        for path in ("core-tests/ReaderTest.java", "app/src/androidTest/java/Probe.java",
-                     "app/src/debug/java/Helper.java", "app/src/main/res/raw/input.txt",
-                     "rn-shell/index.js", "package.json", ".github/workflows/android.yml"):
+    def test_core_test_only_runs_core_suite(self):
+        result = classify_paths(["core-tests/NewParserTest.java"])
+        self.assertEqual(result["mode"], "core")
+        self.assertTrue(result["core"])
+        self.assertFalse(result["rn"])
+        self.assertFalse(result["android"])
+
+    def test_core_production_change_runs_core_and_android(self):
+        result = classify_paths(["app/src/main/java/org/openleaf/reader/core/Parser.java"])
+        self.assertEqual(result["mode"], "core+android")
+        self.assertTrue(result["core"])
+        self.assertTrue(result["android"])
+
+    def test_core_runner_companion_is_classified_as_core_and_android(self):
+        result = classify_paths(["app/src/main/java/org/openleaf/reader/ReaderPaging.java"])
+        self.assertTrue(result["core"])
+        self.assertTrue(result["android"])
+
+    def test_react_native_change_runs_rn_and_android(self):
+        result = classify_paths(["rn-shell/src/screens/MediaScreen.tsx"])
+        self.assertEqual(result["mode"], "rn+android")
+        self.assertTrue(result["rn"])
+        self.assertTrue(result["android"])
+
+    def test_native_rn_bootstrap_and_build_configuration(self):
+        for path, mode in [("app/src/main/cpp/rn/OnLoad.cpp", "rn+android"),
+                           ("app/src/main/cpp/rn/CMakeLists.txt", "full"),
+                           ("app/src/main/cpp/options.cmake", "full"),
+                           ("app/src/main/cpp/other.cpp", "android")]:
             with self.subTest(path=path):
-                result = classify_paths([path, "README.md"])
+                self.assertEqual(classify_paths([path])["mode"], mode)
+
+    def test_android_resource_change_runs_android(self):
+        result = classify_paths(["app/src/main/res/values/styles.xml"])
+        self.assertEqual(result["mode"], "android")
+        self.assertFalse(result["rn"])
+        self.assertTrue(result["android"])
+
+    def test_workflow_and_dependency_changes_run_everything(self):
+        for path in (".github/workflows/android.yml", "package-lock.json", "app/build.gradle"):
+            with self.subTest(path=path):
+                result = classify_paths([path])
                 self.assertEqual(result["mode"], "full")
-                self.assertTrue(result["core"] and result["android"])
-                self.assertFalse(result["rn"])
+                self.assertTrue(result["core"])
+                self.assertTrue(result["rn"])
+                self.assertTrue(result["android"])
 
     def test_unknown_path_runs_everything(self):
         result = classify_paths(["new-root-tool.bin"])
@@ -65,6 +101,12 @@ class ChangeTypeClassificationTests(unittest.TestCase):
                      "app/unknown", "validation/run-core-tests.py", "rn-shell/package-lock.json"):
             with self.subTest(path=path):
                 self.assertEqual(classify_paths([path])["mode"], "full")
+
+    def test_mixed_changes_take_union(self):
+        paths = ["docs/说明.md", "core-tests/OneTest.java", "app/src/main/res/values/strings.xml"]
+        self.assertEqual(classify_paths(paths)["mode"], "core+android")
+        self.assertEqual(classify_paths(paths + ["rn-shell/index.js"])["mode"], "full")
+        self.assertEqual(classify_paths(["app/src/main/assets/index.android.bundle"])["mode"], "rn+android")
 
     def test_ambiguous_paths_or_broken_diff_cannot_be_docs_only(self):
         for paths in (["docs/../a.md"], ["docs\\a.md"], ["README.md", None], "a.md"):
@@ -234,52 +276,81 @@ class GitSelectionTests(unittest.TestCase):
 
 
 class RequiredChecksTests(unittest.TestCase):
-    """按主线实际任务结构验证异常跳过、失败、取消和缺失输出。"""
-
-    def results(self, mode="full"):
+    def results(self, mode, core="success", app="success", rn="success"):
         return {"classify": {"result": "success", "outputs": {
                     "mode": mode, "self_test": "success", "archive": "success", "classification_upload": "success"}},
-                "build": {"result": "skipped" if mode == "docs" else "success",
-                          "outputs": {} if mode == "docs" else {
-                              "parser": "success", "features": "success",
-                              "android_test": "success", "gradle": "success", "apk_upload": "success"}}}
+                "core": {"result": core, "outputs": {"tests": core, "core_upload": core}},
+                "app": {"result": app, "outputs": {"rn": rn, "gradle": app, "android_test": app,
+                                                 "bundle": app, "apk_upload": app}}}
 
-    def test_docs_also_require_self_tests_and_classification_artifact(self):
-        """文档模式只免构建，不免分类自测和证据上传。"""
-        for step in ("self_test", "classification_upload"):
-            needs = self.results("docs")
-            del needs["classify"]["outputs"][step]
-            with self.subTest(step=step), self.assertRaises(ValueError):
-                enforce(needs)
-
-    def test_only_planned_skips_are_allowed(self):
+    def test_classification_evidence_is_required_even_for_docs(self):
+        """归档脚本负责判断是否适用；文档模式也不能跳过自测和分类产物。"""
         for mode in ("docs", "full"):
-            self.assertEqual(enforce(self.results(mode)), mode)
-        for mode in (None, "", "unknown", "core", "android", "DOCS"):
-            with self.assertRaises(ValueError):
-                enforce(self.results(mode))
-        wrong = self.results("docs")
-        wrong["build"]["result"] = "success"
-        with self.assertRaises(ValueError):
-            enforce(wrong)
-
-    def test_job_and_step_failures_are_blocking(self):
-        for job in ("classify", "build"):
-            for outcome in ("failure", "cancelled", "skipped", ""):
-                needs = self.results()
-                needs[job]["result"] = outcome
-                with self.subTest(job=job, outcome=outcome), self.assertRaises(ValueError):
-                    enforce(needs)
-            for step in self.results()[job]["outputs"]:
-                for outcome in ("failure", "cancelled", "skipped", None):
-                    needs = self.results()
-                    outputs = needs[job]["outputs"]
+            for step in ("self_test", "archive", "classification_upload"):
+                for outcome in ("failure", "skipped", "cancelled", "", None):
+                    needs = self.results("docs", "skipped", "skipped") if mode == "docs" else self.results("full")
+                    outputs = needs["classify"]["outputs"]
                     if outcome is None:
                         del outputs[step]
                     else:
                         outputs[step] = outcome
-                    with self.subTest(step=step, outcome=outcome), self.assertRaises(ValueError):
+                    with self.subTest(mode=mode, step=step, outcome=outcome), self.assertRaisesRegex(ValueError, step):
                         enforce(needs)
+
+    def test_android_test_compile_must_succeed_in_every_android_mode(self):
+        """即使应用任务整体成功，也不能掩盖编译步骤失败、缺失或被跳过。"""
+        for mode in ("android", "core+android", "rn+android", "full"):
+            needs = self.results(mode, core="success" if mode in ("core+android", "full") else "skipped",
+                                 rn="success" if mode in ("rn+android", "full") else "skipped")
+            self.assertEqual(enforce(needs), mode)
+            for value in ("failure", "skipped", "cancelled", None):
+                outputs = needs["app"]["outputs"]
+                if value is None:
+                    del outputs["android_test"]
+                else:
+                    outputs["android_test"] = value
+                with self.subTest(mode=mode, outcome=value), self.assertRaisesRegex(ValueError, "android_test"):
+                    enforce(needs)
+
+    def test_only_planned_skips_are_allowed(self):
+        for args in [("docs", "skipped", "skipped"), ("core", "success", "skipped"),
+                     ("android", "skipped", "success", "skipped"), ("rn+android", "skipped"),
+                     ("core+android", "success", "success", "skipped"), ("full",)]:
+            self.assertEqual(enforce(self.results(*args)), args[0])
+
+    def test_classification_failure_or_invalid_output_blocks_even_with_green_jobs(self):
+        for mode in ["", None, "unknown", "rn", "DOCS"]:
+            with self.assertRaises(ValueError):
+                enforce(self.results(mode))
+        needs = self.results("full")
+        del needs["classify"]["outputs"]["mode"]
+        with self.assertRaises(ValueError):
+            enforce(needs)
+        for result in ("failure", "cancelled", "skipped"):
+            needs = self.results("full")
+            needs["classify"]["result"] = result
+            with self.assertRaises(ValueError):
+                enforce(needs)
+
+    def test_failed_cancelled_or_unexpectedly_skipped_jobs_block(self):
+        for job in ("core", "app"):
+            for result in ("failure", "cancelled", "skipped", ""):
+                needs = self.results("full")
+                needs[job]["result"] = result
+                with self.assertRaises(ValueError):
+                    enforce(needs)
+
+    def test_successful_job_cannot_hide_missing_or_skipped_required_step(self):
+        """即使作业显示成功，缺少源码比对或必需产物也不能放行。"""
+        for job, step in (("core", "tests"), ("core", "core_upload"), ("app", "rn"),
+                          ("app", "bundle"), ("app", "gradle"), ("app", "apk_upload")):
+            needs = self.results("full")
+            needs[job]["outputs"][step] = "skipped"
+            with self.assertRaises(ValueError):
+                enforce(needs)
+            del needs[job]["outputs"][step]
+            with self.assertRaises(ValueError):
+                enforce(needs)
 
 
 if __name__ == "__main__":

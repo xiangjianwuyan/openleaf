@@ -1,0 +1,207 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-19",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "ad7247bc2a161f09a4ab76ebcd1480c4f6ba36cf"
+  },
+  "change": {
+    "goal": "学习 NeriPlayer 的逐字歌词与沉浸式歌词呈现，为 OpenLeaf 增加有真实词级时间数据时的同步高亮。",
+    "expected": "Enhanced LRC 可在紧凑歌词与沉浸舞台同步高亮；普通 LRC、SRT、TXT 保持行级行为；播放页暂停、离开或销毁后不遗留高频刷新任务。",
+    "actual": "新增可选 WordTiming、Enhanced LRC 行内标签解析和两种歌词视图高亮。解析与 Android 构建检查通过；设备播放插桩受已安装 QA 包的数据库版本阻塞，UI 设备验收未通过或宣称完成。",
+    "rootCauseEvidence": "原 Lyrics.Line 仅保留整句时间；行内 <mm:ss.xx> 标签没有词段模型或显示区间。设备插桩在 LibraryDatabase 初始化时报告 Can't downgrade database from version 20 to 19，尚未进入歌词 UI 断言。",
+    "files": [
+      {
+        "path": "app/src/main/java/org/openleaf/reader/core/Lyrics.java",
+        "role": "解析 Enhanced LRC 行内时间戳，保留可选词段起止时间和 UTF-16 字符区间；畸形顺序保留可读文本并关闭逐字同步。"
+      },
+      {
+        "path": "core-tests/LyricsTest.java",
+        "role": "覆盖时间边界、末段未知结束、Unicode 代理对、异常时间顺序、普通格式回退和多行时间标签平移。"
+      },
+      {
+        "path": "app/src/main/java/org/openleaf/reader/AudioPlayerActivity.java",
+        "role": "增加只在可见且播放中的独立 50ms 逐字刷新，并更新紧凑歌词和沉浸舞台当前行。"
+      },
+      {
+        "path": "app/src/debug/java/org/openleaf/reader/AudioLifecycleInstrumentation.java",
+        "role": "增加真实 TextView span、逐字刷新、沉浸视图和后台停止/恢复回归断言。"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows; PowerShell",
+    "jdk": "27.0.1.1; JDK 17 未在已检查的安装位置发现，项目流水线 Skill 推荐 JDK 17",
+    "node": "未使用；本轮仅涉及 Java 与纯 JVM core",
+    "gradle": "Gradle Wrapper 9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "25102RKBEC",
+    "androidApi": "37",
+    "adbSerial": "74e7d510"
+  },
+  "commands": [
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/lyrics-wordtime-baseline",
+      "exitCode": 0,
+      "result": "基线 PASS=149 FAIL=0 TOTAL=149"
+    },
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/lyrics-wordtime-core-final",
+      "exitCode": 0,
+      "result": "最终 PASS=149 FAIL=0 TOTAL=149"
+    },
+    {
+      "command": ".\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+      "exitCode": 1,
+      "result": "首次直接从中文用户目录构建时，Prefab/CMake 报 CXX1429；诊断摘要保存在 build/lyrics-wordtime-direct-build-cxx1429-note-2026-12-19.txt"
+    },
+    {
+      "command": "python validation/build-android-windows.py",
+      "exitCode": 0,
+      "result": "PASS；assembleDebug、testDebugUnitTest、lintDebug 与四种 ABI CMake 配置完成。脚本使用临时 X: 用户目录别名。"
+    },
+    {
+      "command": "python validation/check-rn-apk.py",
+      "exitCode": 0,
+      "result": "四种 ABI APK 均通过包内原生库与 bundle 检查。"
+    },
+    {
+      "command": "python validation/build-android-windows.py --qa",
+      "exitCode": 0,
+      "result": "PASS；隔离 QA Debug APK 构建成功。"
+    },
+    {
+      "command": "adb -s 74e7d510 install -r app/build/outputs/apk/debug/app-debug.apk",
+      "exitCode": 0,
+      "result": "PASS；安装隔离 QA 包。设备内 base.apk SHA-256 与构建 APK 完全一致。"
+    },
+    {
+      "command": "adb -s 74e7d510 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.AudioLifecycleInstrumentation",
+      "exitCode": 0,
+      "instrumentationCode": 1,
+      "result": "BLOCKED；仪器报告 SQLiteException: Can't downgrade database from version 20 to 19，未进入歌词 UI 断言。原始输出在 build/lyrics-wordtime-audio-instrumentation-2026-12-19.txt"
+    },
+    {
+      "command": "adb -s 74e7d510 logcat -b crash -d",
+      "exitCode": 0,
+      "result": "Crash buffer 无条目；空输出文件为 build/lyrics-wordtime-crash-log-2026-12-19.txt"
+    },
+    {
+      "command": "git diff --check",
+      "exitCode": 0,
+      "result": "PASS"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CORE-001",
+      "name": "纯 JVM core 回归",
+      "status": "PASS",
+      "passed": 149,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/lyrics-wordtime-core-final"
+      ]
+    },
+    {
+      "id": "ANDROID-001",
+      "name": "Debug assemble、Android 单测、Lint",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "python validation/build-android-windows.py"
+      ]
+    },
+    {
+      "id": "APK-001",
+      "name": "四 ABI APK 检查",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "python validation/check-rn-apk.py"
+      ]
+    },
+    {
+      "id": "APK-QA-001",
+      "name": "隔离 QA Debug APK 构建",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "python validation/build-android-windows.py --qa"
+      ]
+    },
+    {
+      "id": "DEVICE-PKG-001",
+      "name": "QA APK 安装与设备包身份校验",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "设备 org.openleaf.reader.localreaderqa 0.72.0 (84)",
+        "设备 base.apk SHA-256 与构建 APK 匹配"
+      ]
+    },
+    {
+      "id": "DEVICE-001",
+      "name": "真实播放逐字高亮与沉浸歌词插桩",
+      "status": "BLOCKED",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "设备已有隔离 QA 包的数据版本为 20，而当前源码数据库版本为 19。为保护现有 QA 数据，没有清除或降级；另一台设备当时位于 DocumentsUI 文件选择器，未打断该前台状态。",
+      "evidence": [
+        "build/lyrics-wordtime-audio-instrumentation-2026-12-19.txt",
+        "build/lyrics-wordtime-crash-log-2026-12-19.txt"
+      ]
+    },
+    {
+      "id": "QUALITY-001",
+      "name": "Git diff whitespace check",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "git diff --check"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "AE5DB0AE590F025802D820026BFE25060907A48019CCE817AFA8523EDAECC9F8"
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "AudioLifecycleInstrumentation 合成 90 秒 WAV",
+      "source": "测试运行时在隔离 QA 包内部创建；清理断言通过。",
+      "sha256": "",
+      "note": "逐字 LRC UI 断言在数据库版本检查前未运行。"
+    }
+  ],
+  "limitations": [
+    "词级时间输入范围限 Enhanced LRC 的 <mm:ss.xx> 行内标签；YRC/TTML 暂未支持。",
+    "没有可靠词级时间的 LRC、SRT、TXT 保持整句/整行显示，不推算逐字时间。",
+    "项目构建指引推荐 JDK 17，但本机当前使用 JDK 27.0.1.1；中文路径构建需通过临时盘符别名运行。",
+    "设备侧 UI 插桩因既有 QA 数据库版本冲突而阻塞，逐字高亮的设备截图/运行时 PASS 尚缺。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-22",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "workspace with pre-existing user changes"
+  },
+  "change": {
+    "goal": "在保留 OpenLeaf 原生阅读器结构的前提下，补足沉浸分页的章节页码反馈，并避免布局未就绪时翻页状态先行提交。",
+    "expected": "沉浸状态行可同时显示全书页码和本章页码；翻页布局尚未稳定时不会改变当前页索引。",
+    "actual": "ReaderActivity 已实现以上两项改动。Core 回归 156/156 通过；Android 构建、单测与 Lint 通过。设备 instrumentation 8 项通过，已有 TXT 选区菜单划线保存项两次超时。",
+    "rootCauseEvidence": "页索引在原 turnPage() 中先于 TextView Layout 就绪检查更新；检查失败会返回 false 但留下新页索引。本轮把该检查前移。TXT 选区失败处于未修改的选择/标注路径，当前没有足够证据判定根因。",
+    "files": [
+      {
+        "path": "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+        "role": "添加沉浸分页的本章页码状态反馈，并前移翻页布局就绪检查。"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows 11; PowerShell",
+    "jdk": "17.0.21.1",
+    "node": "",
+    "gradle": "Gradle Wrapper 9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/taletin-reader-core",
+      "exitCode": 0,
+      "result": "PASS=156 FAIL=0 TOTAL=156",
+      "evidence": [
+        "build/taletin-reader-core/results.json"
+      ]
+    },
+    {
+      "command": ".\\gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain",
+      "exitCode": 1,
+      "result": "Prefab CXX1429 could not read the non-ASCII Windows profile path.",
+      "evidence": []
+    },
+    {
+      "command": "python validation/build-android-windows.py",
+      "exitCode": 0,
+      "result": "BUILD SUCCESSFUL; assembleDebug, testDebugUnitTest and lintDebug.",
+      "evidence": []
+    },
+    {
+      "command": "python validation/build-android-windows.py --qa",
+      "exitCode": 0,
+      "result": "Isolated localReaderQa debug APK built.",
+      "evidence": [
+        "app/build/outputs/apk/debug/app-debug.apk"
+      ]
+    },
+    {
+      "command": "python validation/build-android-windows.py --android-test",
+      "exitCode": 0,
+      "result": "Isolated QA app and Android instrumentation APK built.",
+      "evidence": [
+        "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+      ]
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+      "exitCode": 0,
+      "result": "Instrumentation stream: 8 checks passed, 1 failed (TXT underline through selection menu timeout); the same result occurred on rerun.",
+      "evidence": [
+        "build/taletin-reader-instrumentation-rerun.log"
+      ]
+    },
+    {
+      "command": "git diff --check -- app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+      "exitCode": 0,
+      "result": "PASS for the modified reader source.",
+      "evidence": []
+    }
+  ],
+  "checks": [
+    {
+      "id": "CORE-001",
+      "name": "全量纯 JVM 回归",
+      "status": "PASS",
+      "passed": 156,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/taletin-reader-core/results.json"
+      ]
+    },
+    {
+      "id": "ANDROID-001",
+      "name": "Android assembleDebug、单测与 Lint",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "python validation/build-android-windows.py"
+      ]
+    },
+    {
+      "id": "DEVICE-001",
+      "name": "Reader/EPUB 隔离设备 instrumentation",
+      "status": "FAIL",
+      "passed": 8,
+      "failed": 1,
+      "blockedReason": "两次均在既有 TXT 选区菜单划线保存用例超时；不是本轮修改的逻辑，根因尚未确认。",
+      "evidence": [
+        "build/taletin-reader-instrumentation-rerun.log"
+      ]
+    },
+    {
+      "id": "DEVICE-002",
+      "name": "本轮状态行与原生 TXT 分页手势目视验收",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "当前 instrumentation 没有覆盖该状态行与原生 TXT 横向分页手势。",
+      "evidence": []
+    },
+    {
+      "id": "BASELINE-001",
+      "name": "改前后同设备体验基线",
+      "status": "BLOCKED",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "未采集变更前同设备、同夹具、同起始状态的截图和操作记录。",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "3E99AD2145259E1EA81D7DB6B3251D542E13F6CE1C06E52679C3CB4BFA71C353"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "设备结果来自 Android 17/API 37；没有 Android 15/API 35 证据。",
+    "选区划线 instrumentation 两次稳定失败，失败位于本轮未修改的既有路径，根因未确定。",
+    "本轮没有改前后设备基线，也没有直接对原生 TXT 翻页手势和新状态行做目视验证。",
+    "工作区有大量预先存在的修改；本轮仅新增/改动本记录列出的 ReaderActivity.java 及本轮报告、证据文件，没有清理或回滚其它改动。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

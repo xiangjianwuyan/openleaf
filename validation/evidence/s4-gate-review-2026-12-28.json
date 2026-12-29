@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "OpenLeaf (isolated clean checkout, rotated)",
+    "gitAvailable": true,
+    "head": "bb031d8e3a9a619baad6a449a7eec4561b055bcc",
+    "commitOrSnapshotId": "4f33e46d57c24e00447e4e87c0ebe6fdfc2a108969678d22cb91e1ce13e465d5",
+    "snapshotAt": "2026-12-28T18:03:43.225145+08:00",
+    "checkedAt": "2026-12-28T18:10:25.516610+08:00",
+    "manifest": "build/s4-gate-20261228/candidate-manifest.json"
+  },
+  "candidate": {
+    "sourceRef": "refs/heads/review/s4-gates-20261228",
+    "sourceSha": "bb031d8e3a9a619baad6a449a7eec4561b055bcc",
+    "workspaceSnapshotId": "4f33e46d57c24e00447e4e87c0ebe6fdfc2a108969678d22cb91e1ce13e465d5",
+    "packageName": "org.openleaf.reader",
+    "versionName": "0.65.0",
+    "versionCode": 77,
+    "abi": "",
+    "bundleSha256": "",
+    "apkSha256": "",
+    "samePackageDeviceEvidence": "",
+    "baseSha": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+    "mergeBase": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+    "patchSha256": "16577106462805488a76cd4fec12fdc12574d321e03a80d7e4b29eed612eb4f4",
+    "scope": "governance preview only"
+  },
+  "change": {
+    "goal": "按 S4 第三批评审顺序复验 C1、修复 C2 并形成独立的主线治理预览。",
+    "expected": "只在可信纯归档减量；编译失败、取消和意外跳过必须阻断；不夹带应用改动。",
+    "actual": "本地 C1/C2、候选独立复验和 R3 演练通过，R2 缺真实 PR、管理会话及评审人确认。",
+    "rootCauseEvidence": "分类不区分扩展名大小写，校验器却区分；Python 将 True 和 1.0 视为等于 1。主线无 RN 或 androidTest 自有源码，需适配现存检查。",
+    "files": [
+      ".github/workflows/android.yml",
+      "CONTRIBUTING.md",
+      "DEVELOPMENT_WORKFLOW.md",
+      ".github/pull_request_template.md",
+      "validation/evidence-template.json",
+      "validation/classify_change_types.py",
+      "validation/validate_archive.py",
+      "validation/require_checks.py",
+      "validation/test_classify_change_types.py"
+    ],
+    "fileRoles": {
+      ".github/workflows/android.yml": "适配：保留主线 JVM 两组、Gradle 8.13 与原构建；增加汇总、归档和编译入口",
+      "CONTRIBUTING.md": "适配：只补评审入口和主线 SDK 要求",
+      "DEVELOPMENT_WORKFLOW.md": "适配：只带入主线门禁及 R1–R3 规则",
+      ".github/pull_request_template.md": "评审清单",
+      "validation/evidence-template.json": "候选身份",
+      "validation/classify_change_types.py": "分类与可信 Git 状态",
+      "validation/validate_archive.py": "归档结构及引用",
+      "validation/require_checks.py": "汇总与步骤核对，适配主线无 RN",
+      "validation/test_classify_change_types.py": "分类、汇总及反例"
+    }
+  },
+  "environment": {
+    "python": "3.13.0",
+    "git": "git version 2.56.1.windows.2",
+    "jdk": "17.0.21.1",
+    "gradleWrapper": "8.13",
+    "androidCompileSdk": "36",
+    "node": "v26.13.1",
+    "os": "Windows-11-10.0.26300-SP0",
+    "gradle": "8.13",
+    "buildTools": "35.0.0",
+    "targetSdk": "35",
+    "androidPlugin": "8.13.2",
+    "localCompile": {
+      "python": "3.13.0",
+      "git": "git version 2.56.1.windows.2",
+      "jdk": "17.0.21.1",
+      "gradleWrapper": "9.4.1",
+      "androidCompileSdk": "37",
+      "node": "v26.13.1"
+    }
+  },
+  "commands": [
+    "gradlew.bat --offline --no-daemon --max-workers=1 --console=plain \"-Dorg.gradle.jvmargs=-Xmx1300m -XX:+UseSerialGC -Dfile.encoding=UTF-8\" -Pkotlin.compiler.execution.strategy=in-process -PlocalReaderQa -PtargetAbi=x86_64 :app:compileDebugAndroidTestJavaWithJavac",
+    "python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "git ls-remote --symref origin HEAD refs/heads/main refs/heads/release-0.72.0-review",
+    "GET /repos/xiangjianwuyan/openleaf{, /branches/main, /branches/release-0.72.0-review, /pulls?state=all&per_page=100, /actions/runs?per_page=5, /commits/main/check-runs, /commits/release-0.72.0-review/check-runs, /branches/main/protection, /actions/variables/OPENLEAF_GATE_SHADOW, /rules/branches/main} and PR #1 head check-runs",
+    "git merge-base origin/main origin/release-0.72.0-review",
+    "git diff --name-status origin/main review/s4-gates-20261228",
+    "git worktree add --detach <empty> bb031d8e3a9a619baad6a449a7eec4561b055bcc",
+    "python -B validation/classify_change_types.py --event pull_request --base 5c20309a4f14f6494ec878e772f74a740ec0f494 --head bb031d8e3a9a619baad6a449a7eec4561b055bcc --shadow",
+    "python -B validation/validate_archive.py build/change-gate/classification.json",
+    "bash -eo pipefail -c <jobs.build.steps[parser|features].run> (JDK 17, JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8)",
+    "gradle --no-daemon --max-workers=2 --console=plain \"-Dorg.gradle.jvmargs=-Xmx1750m -XX:+UseSerialGC -Dfile.encoding=UTF-8\" :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac :app:testDebugUnitTest :app:lintDebug",
+    "python -B validation/require_checks.py (CHECK_RESULTS synthetic matrix)",
+    "python -X utf8 -B build/s4-gate-20261228/rehearse.py",
+    "git diff --check origin/main review/s4-gates-20261228",
+    "git apply --check --whitespace=error <s4-gates.patch> (clean main)",
+    "validation/rotate-build-runs.ps1 -RunName s4-gate-20261228 -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "C1-LOCAL",
+      "name": "0.72.0 本地设备测试 Java 编译",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/c1-compile.log",
+        "build/s4-gate-20261228/workspace-manifest.json"
+      ],
+      "note": "Gradle 9.4.1，29 任务，Java 实编，Kotlin NO-SOURCE。",
+      "blockedReason": ""
+    },
+    {
+      "id": "C2-LOCAL",
+      "name": "分类和必需步骤回归",
+      "status": "PASS",
+      "passed": 27,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/c2-red.log",
+        "build/s4-gate-20261228/c2-green.log",
+        "build/s4-gate-20261228/changes.json"
+      ],
+      "note": "基线 26 项通过；新增反例先复现 3 次失败，修复后 27 项通过。",
+      "blockedReason": ""
+    },
+    {
+      "id": "C2-REPLAY",
+      "name": "本地历史分类对照",
+      "status": "PASS",
+      "passed": 9,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/replay.json"
+      ],
+      "note": "仅 0631c20、d453162 由 full 改为 docs；内容校验使用当前检出，时间收益未测。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R1-SCOPE",
+      "name": "共同祖先、候选边界与补丁",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/scope.csv",
+        "build/s4-gate-20261228/scope.json",
+        "build/s4-gate-20261228/ls-remote.txt",
+        "build/s4-gate-20261228/s4-gates.patch",
+        "build/s4-gate-20261228/changes.json"
+      ],
+      "note": "9 项纳入治理预览，其他 921 条差异路径不纳入。候选相对 main 0/1，补丁可干净应用。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R1-CLEAN",
+      "name": "干净检出与候选工作树输入比对",
+      "status": "PASS",
+      "passed": 499,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/candidate-manifest.json",
+        "build/s4-gate-20261228/gate-drill.json"
+      ],
+      "note": "同一 HEAD 的 499 个输入和另记的 9 个治理文件摘要一致，复验前后工作树干净。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R1-CI",
+      "name": "主线变更分类与任务自测",
+      "status": "PASS",
+      "passed": 17,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/candidate-classify.log",
+        "build/s4-gate-20261228/candidate-classification.json"
+      ],
+      "note": "以 main...候选 SHA 影子分类，建议 full，选择 full。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R1-JVM",
+      "name": "原 CI 的 7 个解析和 21 个功能测试",
+      "status": "PASS",
+      "passed": 28,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/jvm.json",
+        "build/s4-gate-20261228/verified-parser.log",
+        "build/s4-gate-20261228/verified-features.log",
+        "build/s4-gate-20261228/candidate-parser.log",
+        "build/s4-gate-20261228/candidate-features.log"
+      ],
+      "note": "原始命令 exit=0，外层 GBK 回显异常；改用 UTF-8 重跑两组 exit=0。不代表全部 core-tests。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R1-ANDROID",
+      "name": "主线 Debug、设备测试编译与 Lint",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/candidate-android.log",
+        "build/s4-gate-20261228/lint-results-debug.xml",
+        "build/s4-gate-20261228/sdk-packages.json"
+      ],
+      "note": "Gradle 8.13，42 任务；Lint 0 错误、178 警告。主线 debug 有 14 个 Java 文件，androidTest 无自有源码。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R1-UNIT",
+      "name": "主线 Android 单测",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "evidence": [
+        "build/s4-gate-20261228/candidate-android.log"
+      ],
+      "note": "testDebugUnitTest 任务返回 NO-SOURCE。",
+      "blockedReason": ""
+    },
+    {
+      "id": "C1-MAIN",
+      "name": "隔离反例阻断与恢复",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/main-compiler-probe.json",
+        "build/s4-gate-20261228/main-broken.log",
+        "build/s4-gate-20261228/main-repaired.log"
+      ],
+      "note": "在临时检出加入缺失类型，目标编译任务失败，改为 String 后生成测试类，临时源已移除。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R2-READ",
+      "name": "公开分支、PR 与实际 check-run 读取",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/remote.json",
+        "build/s4-gate-20261228/pr1-checks.json"
+      ],
+      "note": "两分支未保护，头部检查只有 build，无开放 PR。保护详情和变量接口返回 401。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R2-DRILL",
+      "name": "Required checks 本地结果模拟",
+      "status": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/gate-drill.json"
+      ],
+      "note": "两项合法样例通过；编译失败、取消、跳过、缺失及无归档步骤 5 项拒绝。",
+      "blockedReason": ""
+    },
+    {
+      "id": "R2-LIVE",
+      "name": "真实 PR 影子对照和主线保护",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "evidence": [
+        "build/s4-gate-20261228/remote.json"
+      ],
+      "note": "尚无真实 PR 汇总，gh 未登录，评审人和管理权限未确认，远端写入待单独确认。",
+      "blockedReason": "尚无真实 PR 汇总，gh 未登录，评审人和管理权限未确认，远端写入待单独确认。"
+    },
+    {
+      "id": "R3-ID",
+      "name": "同版本输入及同包记录失效演练",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/identity.json",
+        "build/s4-gate-20261228/rehearse.py"
+      ],
+      "note": "历史摘要正例、同版本换快照、换包、缺包摘要、换 ABI；没有重新安装或验证产品。",
+      "blockedReason": ""
+    },
+    {
+      "id": "ROTATE",
+      "name": "指定运行目录轮换",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/s4-gate-20261228/rotation.json"
+      ],
+      "note": "处理 2 项，释放 274438400 字节，失败 0 项。",
+      "blockedReason": ""
+    }
+  ],
+  "artifacts": [],
+  "fixtures": [],
+  "limitations": [
+    "未推送、未创建或修改 PR、未改变仓库规则和变量。",
+    "仅验证治理候选，本轮未打包、签名、安装、跑 RN 或 S5 产品全量；主线无 RN，设备证据不复用。",
+    "本地验证平台 Windows、Python 3.13，未在 GitHub Linux 和 Python 3.12 实跑。",
+    "R3 使用第二批已有台账与清单，原 APK 未留存；本轮未从二进制重算安装摘要。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "localWorkspace": {
+    "sourceSha": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "snapshotAt": "2026-12-28T17:54:39.500557+08:00",
+    "sourceBefore": "93e69ea5c7c27acb0f4fa1dcf53da265ce2fde5970875b9a1c8534779c59c926",
+    "sourceAfter": "d675b189ae69396131baf87cb34171eb0ce0af7a36b43399b8dce99f007dd871",
+    "observedInputChanges": [
+      "validation/classify_change_types.py",
+      "validation/test_classify_change_types.py",
+      "validation/validate_archive.py"
+    ],
+    "governance": {
+      "validation/classify_change_types.py": {
+        "before": "2bb07267825218fefaa4c6ab059161021ba09925af70fbb09d294ffc117551b7",
+        "after": "ca022d4d19f23d16c7946d8a9885fc8a6c59c9197563f6ad686f1423e4414bc8"
+      },
+      "validation/validate_archive.py": {
+        "before": "f23405170375f19d92008accb5cff009fc6044db568adbe186b27388b31988be",
+        "after": "0c3d6f3f12dfbfac4995d129e65aa468a1276383c49c8d0622501b28d54d91d8"
+      },
+      "validation/test_classify_change_types.py": {
+        "before": "bf03a18a83695f1e44ea3fd55654f1b1d137043d9ae0a6fece6d6de3ca038d7b",
+        "after": "007d4ccbdc41d6c3b51d55c7d0369186ff0c91a7a0c251a522273b85bba62732"
+      }
+    },
+    "patchSha256": "16577106462805488a76cd4fec12fdc12574d321e03a80d7e4b29eed612eb4f4"
+  }
+}

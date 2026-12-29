@@ -24,17 +24,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test classification and required checks
+      - name: Test classification, evidence, snapshots and APK checks
         id: self_test
-        run: python -m unittest discover -s validation -p 'test_classify_change_types.py'
+        run: python -B -m unittest discover -s validation -p 'test_*.py'
       - name: Select checks
         id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          # 首次接入默认影子全量，只有明确设置 false 才按路径减量。
-          OPENLEAF_GATE_SHADOW: ${{ vars.OPENLEAF_GATE_SHADOW != 'false' }}
+          OPENLEAF_GATE_SHADOW: ${{ vars.OPENLEAF_GATE_SHADOW }}
         run: python validation/classify_change_types.py
       - name: Validate changed archive documents and evidence
         id: archive
@@ -46,16 +45,16 @@ jobs:
           path: build/change-gate/classification.json
           if-no-files-found: error
 
-  build:
+  core:
+    name: JVM core tests
     needs: classify
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs') }}
-    outputs:
-      parser: ${{ steps.parser.outcome }}
-      features: ${{ steps.features.outcome }}
-      android_test: ${{ steps.android_test.outcome }}
-      gradle: ${{ steps.gradle.outcome }}
-      apk_upload: ${{ steps.apk_upload.outcome }}
+    if: >-
+      ${{ !cancelled() && (needs.classify.result != 'success' ||
+      !contains(fromJSON('["docs","android","rn+android"]'), needs.classify.outputs.mode)) }}
     runs-on: ubuntu-latest
+    outputs:
+      tests: ${{ steps.tests.outcome }}
+      core_upload: ${{ steps.core_upload.outcome }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,67 +63,88 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # DigestExportTest compiles NotePackage against org.json in android.jar.
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools'
-      - name: Install Android SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+          packages: 'platforms;android-37.0'
+      - name: Run shared core test discovery
+        id: tests
+        run: python validation/run-core-tests.py
+      - uses: actions/upload-artifact@v4
+        id: core_upload
+        if: always()
         with:
-          gradle-version: '8.13'
-      - name: Test parser (pure JVM core)
-        id: parser
+          name: core-test-evidence
+          path: |
+            build/core-baseline/results.json
+            build/core-baseline/logs/
+          if-no-files-found: error
+
+  app:
+    name: React Native and Android checks
+    needs: classify
+    if: >-
+      ${{ !cancelled() && (needs.classify.result != 'success' ||
+      !contains(fromJSON('["docs","core"]'), needs.classify.outputs.mode)) }}
+    runs-on: ubuntu-latest
+    env:
+      RUN_RN: ${{ needs.classify.result != 'success' || !contains(fromJSON('["android","core+android"]'), needs.classify.outputs.mode) }}
+    outputs:
+      rn: ${{ steps.rn.outcome }}
+      bundle: ${{ steps.bundle.outcome }}
+      gradle: ${{ steps.gradle.outcome }}
+      android_test: ${{ steps.android_test.outcome }}
+      apk_upload: ${{ steps.apk_upload.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '^22.13.0'
+          cache: npm
+      # 仅 Android 的任务仍需验证原始 bundle，不能先覆盖检出文件再比较。
+      - run: npm ci
+      - name: Test React Native and typecheck
+        id: rn
+        if: env.RUN_RN == 'true'
         run: |
-          mkdir -p core-tests/out
-          # 固定 JDK 17：JDK 27 的 XML 深度限制会让 BookParserTest 深度用例误报失败。
-          javac -encoding UTF-8 -d core-tests/out app/src/main/java/org/openleaf/reader/core/*.java \
-            core-tests/BookParserTest.java core-tests/BookSearchTest.java core-tests/TextChapterHeadingsTest.java \
-            core-tests/EpubTocTest.java core-tests/EpubIllustratedTest.java \
-            core-tests/EpubCfiTest.java core-tests/EpubCfiRenderTest.java
-          java -Xmx512m -cp core-tests/out BookParserTest
-          java -Xmx512m -cp core-tests/out BookSearchTest
-          java -Xmx512m -cp core-tests/out TextChapterHeadingsTest
-          java -Xmx512m -cp core-tests/out EpubTocTest
-          java -Xmx512m -cp core-tests/out EpubIllustratedTest
-          java -Xmx512m -cp core-tests/out EpubCfiTest
-          java -Xmx512m -cp core-tests/out EpubCfiRenderTest
-      - name: Test feature cores
-        id: features
-        run: |
-          mkdir -p core-tests/features
-          # 所有 core 类 + 纯 JVM 特性测试一起编译；依赖 Android 层的测试（如 CatalogProtocolTest）不在此组。
-          javac -encoding UTF-8 -d core-tests/features app/src/main/java/org/openleaf/reader/core/*.java \
-            core-tests/FuzzySearchTest.java core-tests/ReadingHabitTest.java core-tests/SpeechTextTest.java \
-            core-tests/AudioDspTest.java core-tests/OnlineLibraryTest.java core-tests/ComicFlowTest.java \
-            core-tests/ComicSlotsTest.java core-tests/PrefetchFollowTest.java core-tests/AutoReadTest.java \
-            core-tests/TextChapterIndexerTest.java core-tests/OnlineChapterTest.java \
-            core-tests/OnlineReparseTest.java core-tests/SourceRuleVersionTest.java core-tests/BackupManifestTest.java \
-            core-tests/DownloadResumeTest.java core-tests/ReadingLedgerTest.java core-tests/PlaybackQueueTest.java \
-            core-tests/ReadingPaceTest.java core-tests/AudioCapabilityTest.java core-tests/AudioSleepTimerTest.java \
-            core-tests/ThemeResolverTest.java
-          for t in FuzzySearchTest ReadingHabitTest SpeechTextTest AudioDspTest OnlineLibraryTest ComicFlowTest \
-                   ComicSlotsTest PrefetchFollowTest AutoReadTest TextChapterIndexerTest OnlineChapterTest \
-                   OnlineReparseTest SourceRuleVersionTest BackupManifestTest DownloadResumeTest ReadingLedgerTest \
-                   PlaybackQueueTest ReadingPaceTest AudioCapabilityTest AudioSleepTimerTest ThemeResolverTest; do
-            java -Xmx512m -cp core-tests/features "$t" || exit 1
-          done
-      # 现有探针位于 debug；预留的 androidTest 目录为空时，后一个任务可为 NO-SOURCE。
-      - name: Compile debug and instrumentation sources
+          npm test
+          npm run typecheck
+      - name: Compare an isolated RN rebuild with the checked-out bundle
+        id: bundle
+        run: python3 -B validation/check_rn_bundle.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;27.0.12077973 cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+      # 单独编译设备测试源码，让汇总可以识别意外跳过；不生成或安装测试 APK。
+      - name: Compile Android instrumentation sources
         id: android_test
-        run: gradle --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac --console=plain
-      - name: Build, test and lint
+        run: ./gradlew --no-daemon :app:compileDebugAndroidTestJavaWithJavac --console=plain
+      - name: Build Android, run unit tests and lint
         id: gradle
-        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+        run: |
+          test -s app/src/main/assets/index.android.bundle
+          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
+          python3 validation/check-rn-apk.py
       - uses: actions/upload-artifact@v4
         id: apk_upload
         with:
           name: openleaf-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
   required-checks:
     name: Required checks
-    needs: [classify, build]
+    needs: [classify, core, app]
     if: always()
     runs-on: ubuntu-latest
     steps:

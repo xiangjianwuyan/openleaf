@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-19",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "master=ad7247bc2a161f09a4ab76ebcd1480c4f6ba36cf; local-first-media-task3=1151bafa5338ed93af1bb023ab2f9c4ce3e63b28; dirty worktree"
+  },
+  "change": {
+    "goal": "定位书架状态栏裁切和未合并改动，核对现有修复是否进入 APK。",
+    "expected": "RN 书架避开系统状态栏、导航栏和刘海安全区；当前构建 APK 与设备安装包一致。",
+    "actual": "修复存在于未提交的 RnShellActivity.kt 工作区 diff，未包含在 master HEAD 或 local-first-media-task3 提交。现存 arm64 Debug APK 编入该修复，且 SHA-256 与 Android 17 设备安装包一致；修复后截图显示标题和导入按钮未被系统栏遮挡。",
+    "rootCauseEvidence": "附件画面与 build/diagnostics-display-crop-2026-12-19/user-baseline-home.png 一致。apkanalyzer 对本地 APK 的反编译结果包含 applySystemBarInsets、WindowInsetsCompat systemBars/displayCutout、根容器 setPadding 和 requestApplyInsets。设备安装包 SHA-256 与本地 APK 相同。",
+    "files": [
+      {
+        "path": "app/src/main/java/org/openleaf/reader/RnShellActivity.kt",
+        "role": "本轮发现的未提交 Insets 修复；本轮未编辑该源码。"
+      },
+      {
+        "path": "app/src/main/res/values-v35/styles.xml",
+        "role": "Android 15+ RN shell 的 edge-to-edge opt-out 配置。"
+      },
+      {
+        "path": "报告/系统栏裁切问题定位与构建核验报告-2026-12-19.md",
+        "role": "本轮定位和验证摘要。"
+      },
+      {
+        "path": "validation/evidence/system-bar-crop-2026-12-19.json",
+        "role": "本轮机器可读验证证据。"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows 11 10.0.26300",
+    "jdk": "27.0.1.1（本轮核验环境；未重新运行 Gradle 构建）",
+    "node": "v26.13.1",
+    "gradle": "Gradle 9.4.1 Wrapper",
+    "androidCompileSdk": "37; targetSdk 35",
+    "deviceModel": "25102RKBEC",
+    "androidApi": "37 / Android 17",
+    "adbSerial": "74e7d510"
+  },
+  "commands": [
+    "git rev-parse HEAD; git rev-list --left-right --count HEAD...local-first-media-task3; git diff -- app/src/main/java/org/openleaf/reader/RnShellActivity.kt",
+    "git ls-remote --heads origin",
+    "npm test",
+    "git diff --check",
+    "apkanalyzer dex code --class org.openleaf.reader.RnShellActivity app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+    "Get-FileHash -Algorithm SHA256 app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+    "adb -s 74e7d510 shell sha256sum /data/app/~~ga2sop11fAMO-JPg2yBrKg==/org.openleaf.reader.w05comparenew-_USigqOOIz8NbGSrmrEcFg==/base.apk",
+    "adb -s 74e7d510 shell dumpsys package org.openleaf.reader.w05comparenew"
+  ],
+  "checks": [
+    {
+      "id": "GIT-LOCAL",
+      "name": "本地分支差异及未提交 Insets 改动检查",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "master HEAD ad7247bc2a161f09a4ab76ebcd1480c4f6ba36cf",
+        "local-first-media-task3 1151bafa5338ed93af1bb023ab2f9c4ce3e63b28",
+        "两分支共同基线 963a3f2514b98c84d674bb6b675824fdb7bd8796",
+        "RnShellActivity.kt 包含未提交 Insets diff"
+      ]
+    },
+    {
+      "id": "REMOTE-HEADS",
+      "name": "读取 origin 远端分支",
+      "status": "BLOCKED",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "git ls-remote 因 Git TLS 信任证书路径错误退出；未据此推断远端合并状态。",
+      "evidence": [
+        "fatal: unable to access origin: error adding trust anchors from C:/Users/ŷ��/AppData/Local/Programs/Git/ucrt64/etc/ssl/certs/ca-bundle.crt"
+      ]
+    },
+    {
+      "id": "RN-TEST",
+      "name": "React Native 项目测试",
+      "status": "PASS",
+      "passed": 56,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "npm test 输出 tests=56, pass=56, fail=0"
+      ]
+    },
+    {
+      "id": "DIFF-CHECK",
+      "name": "Git whitespace/error 检查",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "git diff --check 无错误输出"
+      ]
+    },
+    {
+      "id": "APK-CODE",
+      "name": "确认系统栏 Insets 处理已编入本地 APK",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "apkanalyzer 输出 applySystemBarInsets 方法",
+        "代码包含 systemBars()、displayCutout()、setPadding() 和 requestApplyInsets()"
+      ]
+    },
+    {
+      "id": "DEVICE-APK",
+      "name": "核对 Android 17 设备安装包与本地 APK",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "设备包版本 0.72.0 / versionCode 84 / targetSdk 35",
+        "设备 base.apk SHA-256 与本地 APK 均为 6AF5367833FBC2AA2E20340E8E1FF8A38E383C384912247FE23F5CFCFBC857DB",
+        "设备型号 25102RKBEC，Android API 37，serial 74e7d510"
+      ]
+    },
+    {
+      "id": "VISUAL-REGRESSION",
+      "name": "对照归档修复前后书架截图",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/diagnostics-display-crop-2026-12-19/user-baseline-home.png：标题和导入按钮受状态栏遮挡",
+        "build/diagnostics-display-crop-2026-12-19/after-insets-w05comparenew.png：顶部标题和按钮完整可见",
+        "build/diagnostics-display-crop-2026-12-19/after-insets-shelf.png：书架修复后截图"
+      ]
+    },
+    {
+      "id": "ANDROID-15",
+      "name": "Android 15 / API 35 界面复测",
+      "status": "NOT RUN",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "本轮只核对 Android 17 / API 37 的现有设备包与修复后截图。",
+      "evidence": [
+        "adb 已连接 API 35 设备，但本轮未对其安装或执行 UI 验收。"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "6AF5367833FBC2AA2E20340E8E1FF8A38E383C384912247FE23F5CFCFBC857DB"
+    },
+    {
+      "path": "build/diagnostics-display-crop-2026-12-19/user-baseline-home.png",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": ""
+    },
+    {
+      "path": "build/diagnostics-display-crop-2026-12-19/after-insets-w05comparenew.png",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": ""
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "本轮复核的是工作区既有 APK 和归档截图，没有重新执行 Gradle 构建。",
+    "修复仍未提交；干净检出当前 master HEAD 不包含此 Insets 修复。",
+    "origin 远端分支查询因本机 Git TLS 信任配置错误受阻。",
+    "Android 15 / API 35 的窗口主题 opt-out 路径本轮未做真机界面验收。",
+    "截图与当前设备的关联未通过同轮日志记录 serial；本机设备安装包哈希与本地 APK 已直接核对一致。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

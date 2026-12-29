@@ -34,6 +34,7 @@ public final class EpubChapterIndexerTest {
         try {
             chapterParity();             // R1/R3/R4/R6
             chunkBoundaryParity();       // R2/R11
+            chapterBudgetGuard();        // book-wide EPUB output budget
             titleAndSurrogateParity();   // R11
             metadataContract();          // §2.2 + 量纲契约
             progressParity();            // R5
@@ -109,6 +110,20 @@ public final class EpubChapterIndexerTest {
         } finally {
             cleanup(epub, indexed);
         }
+    }
+
+    /** A spine's split output must fit the remaining book-wide chapter budget. */
+    private static void chapterBudgetGuard() throws Exception {
+        check(BookParser.MAX_EPUB_CHAPTERS == 20000, "EPUB chapter limit remains 20,000");
+        try {
+            BookParser.appendChaptersPublic(new ArrayList<BookParser.Chapter>(), "Long spine",
+                    "a".repeat(BookParser.MAX_CHAPTER_CHARS + 1), 0, 1);
+            throw new AssertionError("spine output exceeded remaining EPUB chapter budget");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains(String.valueOf(BookParser.MAX_EPUB_CHAPTERS)),
+                    "EPUB limit error reports the book-wide cap");
+        }
+        passed++;
     }
 
     /** §2.2 元数据契约：key 格式、ordinal 全局连续、两种字节量纲、重复索引确定性。 */
@@ -331,11 +346,11 @@ public final class EpubChapterIndexerTest {
         }
     }
 
-    /** S4-over：24MiB+ 单条目必须被 Archive 拒绝且不留缓存。 */
+    /** S4-over：超过独立资源读取预算时拒绝，且不留缓存。 */
     private static void largeSampleS4Over() throws Exception {
         File epub = dir.resolve("s4over.epub").toFile();
         EpubStreamingOomProbe.generate("s4over", epub);
-        expectIndexFailure(epub, "24MB");
+        expectIndexFailure(epub, "资源读取超过 " + (BookParser.MAX_EPUB_READ_BYTES / (1024 * 1024)) + "MB");
         passed++;
     }
 

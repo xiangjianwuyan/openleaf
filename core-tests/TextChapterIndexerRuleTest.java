@@ -20,6 +20,10 @@ public final class TextChapterIndexerRuleTest {
             test("保守档零回归：原重载与注入保守档逐字一致", TextChapterIndexerRuleTest::conservativeParity);
             test("档位改变章数/标题/chapterKey/sourceStart 且缓存 UTF-16LE 一致",
                     TextChapterIndexerRuleTest::tieredIndex);
+            test("组合规则自动识别连续编号、去重且预览与目录一致",
+                    TextChapterIndexerRuleTest::comboNumberedAndDuplicate);
+            test("标准正则不把章节指代句当目录标题",
+                    TextChapterIndexerRuleTest::chapterReferenceProse);
             test("LazyChapterBook 规则透传与目录 head 读取", TextChapterIndexerRuleTest::bookPassthrough);
             System.out.println("TextChapterIndexerRuleTest: " + passed + " checks passed");
         } finally {
@@ -113,6 +117,44 @@ public final class TextChapterIndexerRuleTest {
             check(conservativeBook.meta(0).sourceStart + "开头正文\n".length() == looseBook.meta(1).sourceStart,
                     "sourceStart 应与原文字符偏移一致");
         }
+    }
+
+    private static void comboNumberedAndDuplicate() throws Exception {
+        String numbered = "1. 起航…\n" + "正文".repeat(170) + "\n\n"
+                + "2. 重逢…\n" + "正文".repeat(170) + "\n\n"
+                + "3. 尾声\n正文\n";
+        ChapterRule combo = ChapterRule.combo(0, "");
+        ChapterRule.Preview preview = combo.preview(numbered, 500, 10);
+        equal(3, preview.totalMatches);
+        File numberedFile = writeText(numbered);
+        TextChapterIndexer.Result numberedResult = TextChapterIndexer.index(numberedFile, cacheDir(), combo);
+        try {
+            equal(3, numberedResult.chapters.size());
+            check(numberedResult.chapters.get(0).title.contains("起航"), "first numbered title missing");
+            check(numberedResult.chapters.get(1).title.contains("重逢"), "second numbered title missing");
+            check(numberedResult.chapters.get(2).title.contains("尾声"), "third numbered title missing");
+        } finally { numberedResult.cacheFile.delete(); }
+
+        String duplicate = "第一章 起航\n【第一章】起航\n第二章 归来\n第二章 归来\n正文\n";
+        File duplicateFile = writeText(duplicate);
+        ChapterRule.Preview duplicatePreview = ChapterRule.combo(ChapterRule.PRESETS_ALL, "")
+                .preview(duplicate, 100, 10);
+        equal(2, duplicatePreview.totalMatches);
+        TextChapterIndexer.Result duplicateResult = TextChapterIndexer.index(
+                duplicateFile, cacheDir(), ChapterRule.combo(ChapterRule.PRESETS_ALL, ""));
+        try {
+            equal(2, duplicateResult.chapters.size());
+            check(duplicateResult.chapters.get(0).title.contains("第一章"), "first heading changed");
+            check(duplicateResult.chapters.get(1).title.contains("第二章"), "second heading changed");
+        } finally { duplicateResult.cacheFile.delete(); }
+    }
+
+    private static void chapterReferenceProse() {
+        ChapterRule standard = ChapterRule.of(ChapterRule.Mode.STANDARD, "");
+        check(!standard.isHeading("第一章讲述了昨天的故事。", true),
+                "chapter reference sentence misclassified");
+        check(!standard.isHeading("第二章中提到他回家了。", false),
+                "inline chapter reference misclassified");
     }
 
     private static File writeText(String content) throws Exception {

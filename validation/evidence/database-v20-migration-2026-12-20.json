@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-20",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "working tree; pre-existing unrelated changes retained"
+  },
+  "change": {
+    "goal": "将书库数据库从 v19 升到 v20，并提供 v19→v20 的幂等迁移。",
+    "expected": "新库和旧 v19 库都创建七张统一媒体库表；旧 media_items 表和数据保留；应用版本保持 0.72.0 / versionCode 84。",
+    "actual": "LibraryDatabase 已声明 DATABASE_VERSION=20，在 onCreate/onUpgrade 共用七张媒体库表及索引的 DDL；新增隔离数据库 instrumentation 入口。",
+    "rootCauseEvidence": "原源码 DATABASE_VERSION=19，设备记录显示已有数据库版本 20；迁移计划要求 v19→v20 创建七张媒体库表。",
+    "files": [
+      {
+        "path": "app/src/main/java/org/openleaf/reader/LibraryDatabase.java",
+        "role": "数据库版本和 v20 DDL/升级入口"
+      },
+      {
+        "path": "app/src/androidTest/java/org/openleaf/reader/MediaLibraryDatabaseInstrumentation.java",
+        "role": "内存 SQLite 新建、升级和旧影子表保留验收"
+      },
+      {
+        "path": "app/src/androidTest/AndroidManifest.xml",
+        "role": "注册数据库 instrumentation"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "27.0.1.1",
+    "node": "",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "python validation/build-android-windows.py",
+      "result": "BUILD SUCCESSFUL; assembleDebug, testDebugUnitTest, lintDebug"
+    },
+    {
+      "command": "python validation/run-core-tests.py --output-dir build/schema20-core",
+      "result": "PASS=153 FAIL=0 TOTAL=153"
+    },
+    {
+      "command": "adb -s 39e2e16f shell ...",
+      "result": "BLOCKED: ADB server on port 5037 failed to start/connect; no device data was changed"
+    }
+  ],
+  "checks": [
+    {
+      "id": "DB-SCHEMA-001",
+      "name": "源码数据库版本为 20",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "app/src/main/java/org/openleaf/reader/LibraryDatabase.java:16"
+      ]
+    },
+    {
+      "id": "DB-SCHEMA-002",
+      "name": "Android 编译、单元测试和 lint",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "python validation/build-android-windows.py"
+      ]
+    },
+    {
+      "id": "DB-SCHEMA-003",
+      "name": "core 回归",
+      "status": "PASS",
+      "passed": 153,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/schema20-core"
+      ]
+    },
+    {
+      "id": "DB-DEVICE-001",
+      "name": "设备现有 v20 数据库结构比对和实际启动",
+      "status": "BLOCKED",
+      "passed": 0,
+      "failed": 0,
+      "blockedReason": "ADB 5037 服务无法连接；未安装、覆盖、清除或降级设备数据。",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "E862435137EDA205F8629A1C573058B81D8B7653A40E20C4375A97B879E5D130"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "设备侧 v20 数据库未能在本轮重新导出并比对，原因是 ADB 服务不可用。",
+    "新增 MediaLibraryDatabaseInstrumentation 已注册，但本轮未在设备上执行。",
+    "备份清单 v6→v7 未改动；本轮只完成数据库 schema v19→v20。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": true,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

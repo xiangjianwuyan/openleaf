@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-29",
+  "workspace": {
+    "path": "OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "ccd0a44a4582f47d24de4bc58ba2dec429358a2e41f6d982dbdb7d7ef6735c68",
+    "snapshotAt": "2026-12-29T09:43:12.084347+08:00",
+    "checkedAt": "2026-12-29T09:43:12.084347+08:00"
+  },
+  "candidate": {
+    "sourceRef": "master",
+    "sourceSha": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "workspaceSnapshotId": "ccd0a44a4582f47d24de4bc58ba2dec429358a2e41f6d982dbdb7d7ef6735c68",
+    "packageName": "",
+    "versionName": "0.72.0",
+    "versionCode": "84",
+    "abi": "",
+    "bundleSha256": "da88390e581e3c7e446307ae277fe91e69deff5e9c5a691db411d99064b91133",
+    "apkSha256": "",
+    "samePackageDeviceEvidence": ""
+  },
+  "change": {
+    "goal": "B 首批：固定基线，阻止搜索后提交隐藏书",
+    "expected": "换范围退出多选，移除不足不能报成功",
+    "actual": "改前保留 A，改后无选中项，重新选 B 仅提交 B，0/1 提示差额",
+    "rootCauseEvidence": "旧查询只重置显示数量，删除端忽略实际数量",
+    "files": [
+      "app/src/main/assets/index.android.bundle",
+      "rn-shell/__tests__/shelfSelection.test.cjs",
+      "rn-shell/src/screens/ShelfScreen.tsx"
+    ]
+  },
+  "environment": {
+    "python": "3.13.0",
+    "git": "git version 2.56.1.windows.2",
+    "jdk": "17.0.21.1",
+    "gradleWrapper": "9.4.1",
+    "androidCompileSdk": "37",
+    "node": "v26.13.1"
+  },
+  "commands": [
+    "python -B -X utf8 validation/workspace_manifest.py capture --run b-stage1-20261229-0940 --abi x86_64",
+    "node --test build/b-stage1-20261229-0940/baseline/rn-shell/__tests__/shelfSelection.test.cjs",
+    "npm.cmd test",
+    "npm.cmd run typecheck",
+    "npm.cmd run bundle:android",
+    "python -X utf8 -B validation/check_rn_bundle.py",
+    "validation/rotate-build-runs.ps1 -RunName b-stage1-20261229-0940 -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "B-00",
+      "name": "基线内容核验",
+      "status": "PASS",
+      "passed": 901,
+      "failed": 0,
+      "evidence": [
+        "build/b-stage1-20261229-0940/backup.json"
+      ],
+      "blockedReason": ""
+    },
+    {
+      "id": "B-01-RED",
+      "name": "改前复现",
+      "status": "FAIL",
+      "passed": 0,
+      "failed": 1,
+      "evidence": [
+        "build/b-stage1-20261229-0940/red.log"
+      ],
+      "blockedReason": ""
+    },
+    {
+      "id": "B-01",
+      "name": "RN含原场景回归",
+      "status": "PASS",
+      "passed": 62,
+      "failed": 0,
+      "evidence": [
+        "build/b-stage1-20261229-0940/rn.log"
+      ],
+      "blockedReason": ""
+    },
+    {
+      "id": "B-02",
+      "name": "类型检查",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/b-stage1-20261229-0940/typecheck.log"
+      ],
+      "blockedReason": ""
+    },
+    {
+      "id": "B-03",
+      "name": "独立重打比对",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "evidence": [
+        "build/b-stage1-20261229-0940/verify.log"
+      ],
+      "blockedReason": ""
+    },
+    {
+      "id": "B-04",
+      "name": "隔离设备",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "evidence": [],
+      "blockedReason": ""
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "",
+      "packageName": "",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": ""
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "模拟 hooks 和桥，未操作用户书库，未运行设备测试；原生分项回执仍待做。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "baseline": {
+    "file": "build/backup-b-stage1-20261229/inputs-46747583c69ee5fb.zip",
+    "sha256": "b1c0bdc3336db919f60ccc7369d7bf064f61b670b22035a1bc52d5602c6afd6b",
+    "verified": 901,
+    "workflowSha256": "108d6f4c73e946afcb134526e394576378c20dd255a78f7a333a2a3a9c2432d6",
+    "snapshotId": "46747583c69ee5fb3e59bdb33d38fc6e15c45bd5274a5f1014bf9b5630146317"
+  }
+}

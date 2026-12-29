@@ -63,6 +63,24 @@ final class BookMetadataStore {
         books = new BookStore(app);
     }
 
+    /** 只切换收藏位：单条 UPDATE，不重写书名/标签/封面，避免与标签写入竞态。 */
+    void setFavorite(String id, boolean favorite) throws IOException {
+        SQLiteDatabase db = helper.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            requireBook(db, id);
+            ContentValues row = new ContentValues();
+            row.put("favorite", favorite ? 1 : 0);
+            if (db.update("book_metadata", row, "book_id=?", new String[]{id}) == 0) {
+                row.put("book_id", id);
+                if (db.insert("book_metadata", null, row) < 0) throw new IOException("无法保存收藏状态");
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     void setCover(String id, String coverName) throws IOException {
         if (coverName == null || !COVER_NAME.matcher(coverName).matches())
             throw new IOException("封面文件名无效");
@@ -72,7 +90,7 @@ final class BookMetadataStore {
         row.put("cover_name", coverName);
         if (db.update("book_metadata", row, "book_id=?", new String[]{id}) == 0) {
             row.put("book_id", id);
-            db.insert("book_metadata", null, row);
+            if (db.insert("book_metadata", null, row) < 0) throw new IOException("无法保存封面");
         }
     }
 

@@ -1,13 +1,16 @@
 package org.openleaf.reader;
 
+import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.pdf.PdfDocument;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 
 import org.openleaf.reader.core.PageCrop;
 import org.openleaf.reader.core.PdfViewOptions;
@@ -29,6 +32,8 @@ public final class PdfInstrumentation extends Instrumentation {
     private int passed;
     private String testBookId;
     private File fixture;
+    private Boolean einkBefore, nightBefore, fitBefore;
+    private boolean readerPrefsPrepared;
 
     private interface Check { void run() throws Exception; }
 
@@ -37,10 +42,18 @@ public final class PdfInstrumentation extends Instrumentation {
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            ReaderDeviceTestSupport.foreground(this);
             check("synthetic one-page PDF renders on device", this::rendersPage);
             check("crop finds the drawn rectangle on a real rendered page", this::cropsRealPage);
             check("zoom levels and invert matrix stay bounded", this::viewOptions);
-            check("PdfActivity opens the PDF and records its page count", this::opensActivity);
+            check("PDF bookmarks persist, jump and delete", this::bookmarks);
+            check("PDF text search jumps to matching page or explains OS requirement", this::search);
+            if (android.os.Build.VERSION.SDK_INT >= 35
+                    && "org.openleaf.reader.localreaderqa".equals(getTargetContext().getPackageName())) {
+                check("W15 system text, coordinates and raster boundary", () -> record(PdfCapabilityProbe.run(getTargetContext())));
+            } else {
+                record("W15 capability probe not run (requires API 35+ and isolated QA)");
+            }
             result.putString("stream", "\nPASS: " + passed + " pdf rendering checks\n" + report);
             result.putInt("passed", passed);
             finish(-1, result);
@@ -64,7 +77,7 @@ public final class PdfInstrumentation extends Instrumentation {
     }
 
     /** 一页 300×400 的白底 PDF，中间画一个黑色矩形，方便验证白边检测。 */
-    private static byte[] minimalPdf() {
+    static byte[] minimalPdf() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         List<Integer> offsets = new ArrayList<>();
         append(out, "%PDF-1.4\n");
@@ -136,17 +149,45 @@ public final class PdfInstrumentation extends Instrumentation {
         record("levels=" + PdfViewOptions.ZOOM_LEVELS.length);
     }
 
+    private PdfActivity activeReader;
+
     private void opensActivity() throws Exception {
         Context ctx = getTargetContext();
         File pack = new File(ctx.getCacheDir(), "pdf-render-check/book.olbook");
+        File multi = new File(pack.getParentFile(), "three-pages.pdf");
+        PdfDocument document = new PdfDocument();
+        try (FileOutputStream out = new FileOutputStream(multi)) {
+            android.graphics.Paint ink = new android.graphics.Paint();
+            ink.setTextSize(32);
+            String fixtureToken = java.util.UUID.randomUUID().toString();
+            for (int i = 1; i <= 3; i++) {
+                PdfDocument.Page page = document.startPage(new PdfDocument.PageInfo.Builder(300, 400, i).create());
+                page.getCanvas().drawText("Page " + i, 40, 80, ink);
+                page.getCanvas().drawText(fixtureToken, 40, 140, ink);
+                document.finishPage(page);
+            }
+            document.writeTo(out);
+        } finally {
+            document.close();
+        }
         try (FileOutputStream out = new FileOutputStream(pack)) {
-            TaggedBookPackage.write(out, pdfFixture(), "PDF渲染测试", "pdf", java.util.Collections.emptyList());
+            TaggedBookPackage.write(out, multi, "PDF渲染测试", "pdf", java.util.Collections.emptyList());
+        } finally {
+            multi.delete();
         }
         BookStore store = new BookStore(ctx);
         BookStore.ImportResult imported = store.importTagged(Uri.fromFile(pack), null);
         require(imported != null && imported.book != null, "PDF 书包导入失败");
         testBookId = imported.book.id;
-        ctx.startActivity(new Intent(ctx, PdfActivity.class)
+        android.content.SharedPreferences prefs = ctx.getSharedPreferences("reader", 0);
+        einkBefore = prefs.contains("readerEinkMode") ? prefs.getBoolean("readerEinkMode", false) : null;
+        nightBefore = prefs.contains("pdf_night") ? prefs.getBoolean("pdf_night", false) : null;
+        readerPrefsPrepared = true;
+        fitBefore = prefs.contains("pdf_fit_page") ? prefs.getBoolean("pdf_fit_page", false) : null;
+        require(prefs.edit().putBoolean("readerEinkMode", false).putBoolean("pdf_night", false)
+                        .putBoolean("pdf_fit_page", false).commit(),
+                "无法初始化 PDF 测试偏好");
+        Activity opened = ReaderDeviceTestSupport.start(this, new Intent(ctx, PdfActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("bookId", testBookId)
                 .putExtra("title", "PDF渲染测试"));
@@ -159,6 +200,242 @@ public final class PdfInstrumentation extends Instrumentation {
         }
         require(count > 0, "PdfActivity 没有成功渲染并记录页数");
         record("pageCount=" + count);
+        activeReader = (PdfActivity) opened;
+        final PdfActivity reader = activeReader;
+        java.lang.reflect.Field einkField = PdfActivity.class.getDeclaredField("einkMode");
+        einkField.setAccessible(true);
+        waitForIdleSync();
+        java.lang.reflect.Field imageField = PdfActivity.class.getDeclaredField("imageView");
+        imageField.setAccessible(true);
+        android.widget.ImageView image = (android.widget.ImageView) imageField.get(reader);
+        require(image != null && image.getColorFilter() == null, "墨水屏关闭时不应有颜色滤镜");
+        long deadline2 = System.currentTimeMillis() + 8_000L;
+        while (System.currentTimeMillis() < deadline2 && !(boolean) einkField.get(reader)) {
+            // 用真实 View 层级点击比无障碍节点可靠：调试包内按钮有时没有被 UIA 暴露为可点击。
+            final boolean[] clicked = new boolean[1];
+            runOnMainSync(() -> {
+                android.view.View target = findViewByText(reader.getWindow().getDecorView(), "墨水屏：关");
+                if (target != null && target.performClick()) clicked[0] = true;
+            });
+            if (clicked[0]) break;
+            try { Thread.sleep(200L); } catch (InterruptedException interrupted) { break; }
+        }
+        require((boolean) einkField.get(reader), "墨水屏按钮没有切换 PdfActivity 状态");
+        waitForIdleSync();
+        SystemClock.sleep(300L);
+        android.widget.ImageView filtered = (android.widget.ImageView) imageField.get(reader);
+        require(filtered.getColorFilter() != null, "墨水屏开启后应给页面加灰度滤镜");
+        require(ctx.getSharedPreferences("reader", 0).getBoolean("readerEinkMode", false), "墨水屏开关未持久化");
+        record("eink=true filter=" + filtered.getColorFilter());
+        long layoutDeadline = SystemClock.uptimeMillis() + 8_000L;
+        while (filtered.getDrawable() == null && SystemClock.uptimeMillis() < layoutDeadline) SystemClock.sleep(100);
+        require(filtered.getDrawable() != null, "整页适配测试缺少页面位图");
+        runOnMainSync(() -> {
+            android.view.View layout = findViewByText(reader.getWindow().getDecorView(), "宽度／缩放");
+            require(layout != null, "缺少整页适配按钮");
+            int width = filtered.getLayoutParams().width, height = filtered.getLayoutParams().height;
+            android.widget.ScrollView viewport = (android.widget.ScrollView) filtered.getParent().getParent();
+            require(layout.performClick(), "整页适配按钮不可操作");
+            require(prefs.getBoolean("pdf_fit_page", false) && filtered.getLayoutParams().width <= viewport.getWidth()
+                    && filtered.getLayoutParams().height <= viewport.getHeight(), "整页未适配双轴视口");
+            require(layout.performClick(), "无法切回原缩放档");
+            require(!prefs.getBoolean("pdf_fit_page", true) && filtered.getLayoutParams().width == width
+                    && filtered.getLayoutParams().height == height, "未恢复旧缩放尺寸");
+        });
+        record("fit page bounded by viewport and original zoom restored");
+    }
+
+    private void bookmarks() throws Exception {
+        opensActivity();
+        waitForPage(0);
+        clickReader("下一页");
+        waitForPage(1);
+        openBookmarks(2);
+        clickDialog("bookmarksDialog", android.app.AlertDialog.BUTTON_POSITIVE, "添加当前页");
+        android.content.SharedPreferences prefs = getTargetContext().getSharedPreferences("reader", 0);
+        String key = PdfActivity.BOOKMARK_PREFIX + testBookId;
+        require("[1]".equals(prefs.getString(key, "")), "第 2 页书签未保存");
+        clickDialog("bookmarksDialog", android.app.AlertDialog.BUTTON_NEGATIVE, "关闭");
+        clickReader("下一页");
+        waitForPage(2);
+        runOnMainSync(activeReader::finish);
+        waitForIdleSync();
+        activeReader = (PdfActivity) ReaderDeviceTestSupport.start(this,
+                new Intent(getTargetContext(), PdfActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra("bookId", testBookId).putExtra("title", "PDF渲染测试"));
+        waitForPage(2);
+        openBookmarks(3);
+        clickBookmarkRow();
+        clickDialog("bookmarksDialog", android.app.AlertDialog.BUTTON_POSITIVE, "跳转");
+        waitForPage(1);
+        openBookmarks(2);
+        runOnMainSync(() -> require(dialog("bookmarksDialog").getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                .getVisibility() != android.view.View.VISIBLE, "同一页不可重复添加书签"));
+        clickBookmarkRow();
+        clickDialog("bookmarksDialog", android.app.AlertDialog.BUTTON_NEUTRAL, "删除书签");
+        require(!prefs.contains(key), "最后一条书签未删除");
+        clickDialog("bookmarksDialog", android.app.AlertDialog.BUTTON_NEGATIVE, "关闭");
+        waitForPage(1);
+        runOnMainSync(activeReader::finish);
+        waitForIdleSync();
+        record("rendered page 2 bookmarked, reopened on page 3, jumped to page 2, removed");
+    }
+
+    private void search() throws Exception {
+        activeReader = (PdfActivity) ReaderDeviceTestSupport.start(this,
+                new Intent(getTargetContext(), PdfActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra("bookId", testBookId).putExtra("title", "PDF渲染测试"));
+        waitForPage(1);
+        openSearch(2);
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            awaitSearchMessage("PDF 文字查找需要 Android 15 或更新版本。当前版本仍可按页码或书签跳转。");
+            clickDialog("searchDialog", android.app.AlertDialog.BUTTON_POSITIVE, "关闭");
+            waitForPage(1);
+            return;
+        }
+        submitSearch("unmatched-qax-zxy");
+        awaitSearchMessage("未找到关键词。扫描件可能没有可搜索的文字层。");
+        clickDialog("searchDialog", android.app.AlertDialog.BUTTON_NEGATIVE, "关闭");
+        waitForPage(1);
+        openSearch(2);
+        submitSearch("Page 3");
+        awaitSearchState(null);
+        runOnMainSync(() -> {
+            android.widget.ListView list = dialog("searchDialog").getListView();
+            require(list.getCount() == 1 && "第 3 页".equals(list.getAdapter().getItem(0)), "命中页不正确");
+            require(list.performItemClick(list.getChildAt(0), 0, list.getItemIdAtPosition(0)), "无法点击命中页");
+        });
+        waitForPage(2);
+    }
+
+    private void openSearch(int current) {
+        clickReader("查找文字");
+    }
+
+    private void submitSearch(String text) {
+        runOnMainSync(() -> {
+            android.view.View field = findViewByText(dialog("searchDialog").getWindow().getDecorView(), "PDF 搜索关键词");
+            require(field instanceof android.widget.EditText, "找不到搜索框");
+            ((android.widget.EditText) field).setText(text);
+        });
+        clickDialog("searchDialog", android.app.AlertDialog.BUTTON_POSITIVE, "搜索");
+    }
+
+    private void awaitSearchMessage(String message) {
+        awaitSearchState(message);
+    }
+
+    private void awaitSearchState(String message) {
+        long deadline = SystemClock.uptimeMillis() + 8000;
+        boolean[] done = {false};
+        String[] state = {"unobserved"};
+        while (!done[0] && SystemClock.uptimeMillis() < deadline) {
+            runOnMainSync(() -> {
+                android.app.AlertDialog shown = lookupDialog("searchDialog");
+                if (shown == null || !shown.isShowing()) {
+                    state[0] = shown == null ? "null" : "closed";
+                    return;
+                }
+                android.widget.TextView msg = shown.findViewById(android.R.id.message);
+                state[0] = msg == null ? "no message" : msg.getText().toString();
+                done[0] = message == null ? shown.getListView() != null && shown.getListView().getChildCount() > 0
+                        : message.equals(state[0]);
+            });
+            if (!done[0]) SystemClock.sleep(100);
+        }
+        require(done[0], "搜索未展示预期结果，observed=" + state[0]);
+    }
+
+    private void waitForPage(int page) throws Exception {
+        java.lang.reflect.Field field = PdfActivity.class.getDeclaredField("displayedPage");
+        field.setAccessible(true);
+        long deadline = SystemClock.uptimeMillis() + 8000;
+        while (SystemClock.uptimeMillis() < deadline) {
+            int[] actual = {-1};
+            runOnMainSync(() -> {
+                try { actual[0] = field.getInt(activeReader); }
+                catch (IllegalAccessException e) { throw new AssertionError(e); }
+            });
+            if (actual[0] == page) return;
+            SystemClock.sleep(50);
+        }
+        throw new AssertionError("PDF did not render page " + (page + 1));
+    }
+
+    private void clickReader(String label) {
+        runOnMainSync(() -> {
+            android.view.View button = findViewByText(activeReader.getWindow().getDecorView(), label);
+            require(button != null && button.isEnabled() && button.performClick(), "缺少操作：" + label);
+        });
+        waitForIdleSync();
+    }
+
+    private void openBookmarks(int current) {
+        clickReader("第 " + current + " / 3 页 · 跳转");
+        clickDialog("jumpDialog", android.app.AlertDialog.BUTTON_NEUTRAL, "书签");
+    }
+
+    private android.app.AlertDialog dialog(String fieldName) {
+        android.app.AlertDialog result = lookupDialog(fieldName);
+        require(result != null && result.isShowing(), "PDF dialog not showing: " + fieldName);
+        return result;
+    }
+
+    private android.app.AlertDialog lookupDialog(String fieldName) {
+        try {
+            java.lang.reflect.Field field = PdfActivity.class.getDeclaredField(fieldName);
+            field.setAccessible(true);
+            return (android.app.AlertDialog) field.get(activeReader);
+        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+    }
+
+    private void clickDialog(String fieldName, int which, String label) {
+        runOnMainSync(() -> {
+            android.widget.Button button = dialog(fieldName).getButton(which);
+            require(button != null && button.isShown() && label.contentEquals(button.getText())
+                    && button.performClick(), "缺少对话框操作：" + label);
+        });
+        waitForIdleSync();
+    }
+
+    private void clickBookmarkRow() {
+        runOnMainSync(() -> {
+            android.widget.ListView list = dialog("bookmarksDialog").getListView();
+            require(list != null && list.getCount() == 1 && "第 2 页".equals(list.getItemAtPosition(0)),
+                    "书签列表不是唯一的第 2 页");
+            require(list.performItemClick(list.getChildAt(0), 0, list.getItemIdAtPosition(0)), "无法打开书签");
+        });
+        waitForIdleSync();
+    }
+
+    private static android.view.View findViewByText(android.view.View root, String label) {
+        if (label.contentEquals(String.valueOf(root.getContentDescription()))) return root;
+        if (root instanceof android.widget.TextView) {
+            android.widget.TextView text = (android.widget.TextView) root;
+            if (label.contentEquals(String.valueOf(text.getText())) && text.isShown() && text.isClickable()) return text;
+        }
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                android.view.View match = findViewByText(group.getChildAt(i), label);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private static boolean clickNodeText(android.view.accessibility.AccessibilityNodeInfo node, String label) {
+        if (label.contentEquals(String.valueOf(node.getText()))
+                || label.contentEquals(String.valueOf(node.getContentDescription()))) {
+            if (node.isVisibleToUser() && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+                return true;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            android.view.accessibility.AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try { if (clickNodeText(child, label)) return true; } finally { child.recycle(); }
+        }
+        return false;
     }
 
     private void cleanup() {
@@ -171,13 +448,23 @@ public final class PdfInstrumentation extends Instrumentation {
             try {
                 getTargetContext().getSharedPreferences("reader", 0).edit()
                         .remove("pdf_page_" + testBookId).remove("pdf_count_" + testBookId)
-                        .remove("pdf_zoom").remove("pdf_night").remove("pdf_crop").apply();
+                        .remove(PdfActivity.BOOKMARK_PREFIX + testBookId).apply();
             } catch (RuntimeException ignored) { }
         }
         if (fixture != null) {
             File pack = new File(fixture.getParentFile(), "book.olbook");
             pack.delete();
             fixture.delete();
+        }
+        if (readerPrefsPrepared) {
+            android.content.SharedPreferences.Editor edit = getTargetContext().getSharedPreferences("reader", 0).edit();
+            if (einkBefore == null) edit.remove("readerEinkMode");
+            else edit.putBoolean("readerEinkMode", einkBefore);
+            if (nightBefore == null) edit.remove("pdf_night");
+            else edit.putBoolean("pdf_night", nightBefore);
+            if (fitBefore == null) edit.remove("pdf_fit_page");
+            else edit.putBoolean("pdf_fit_page", fitBefore);
+            edit.commit();
         }
     }
 

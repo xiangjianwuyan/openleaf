@@ -1,0 +1,11 @@
+INSTRUMENTATION_RESULT: stream=
+pause while buffering pos=0 play=false speed=1.0
+read failure pos=3600000 play=false speed=1.0
+retry pos=3600000 play=false speed=1.0
+retry after paused seek pos=3600000 play=false speed=1.0
+full failure 1 pos=5400000 play=true speed=1.0
+full failure 2 pos=5400000 play=true speed=1.0
+full recovered pos=5400365 play=true speed=1.0
+PASS retry
+
+INSTRUMENTATION_CODE: -1

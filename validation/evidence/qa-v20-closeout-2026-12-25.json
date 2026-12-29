@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-25",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + pre-existing working-tree changes retained"
+  },
+  "change": {
+    "goal": "在已恢复的隔离 QA 构建和设备连接上闭合当前阅读器、音频及数据库 v20 自动化门禁。",
+    "expected": "当前工作树构建的 QA 与 AndroidTest APK 通过构建检查，并在明确的 QA serial 上通过音频生命周期、阅读器输入/视口和数据库 v20 instrumentation。",
+    "actual": "RN、TypeScript、core、bundle、APK 构建及 APK 内容检查通过；音频生命周期 instrumentation 通过，NativeReaderInput 15 项通过，ReaderViewport 18 项通过，数据库 v20 2 项通过。未清除应用数据。",
+    "rootCauseEvidence": "数据库测试 manifest 将 MediaLibraryDatabaseInstrumentation 注册在 org.openleaf.reader.localreaderqa.test；首次调用遗漏 .test target package，设备返回 Unable to find instrumentation info。使用已安装 instrumentation 清单中的真实 component 重跑后通过。",
+    "files": [
+      {
+        "path": "app/src/debug/java/org/openleaf/reader/AudioLifecycleInstrumentation.java",
+        "role": "此前工作树已有的当前音频生命周期设备回归实现；本轮以当前 APK 执行验证，没有在本轮继续修改源码。"
+      },
+      {
+        "path": "app/src/debug/java/org/openleaf/reader/NativeReaderInputInstrumentation.java",
+        "role": "当前 QA 包上的原生阅读器输入设备回归。"
+      },
+      {
+        "path": "app/src/debug/java/org/openleaf/reader/ReaderViewportInstrumentation.java",
+        "role": "当前 QA 包上的阅读视口设备回归。"
+      },
+      {
+        "path": "app/src/androidTest/java/org/openleaf/reader/MediaLibraryDatabaseInstrumentation.java",
+        "role": "内存数据库新建、v19 到 v20 升级、重复迁移及旧数据保留检查。"
+      }
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "",
+    "node": "",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "24117RK2CC",
+    "androidApi": "37",
+    "adbSerial": "39e2e16f"
+  },
+  "commands": [
+    {
+      "command": "npm test",
+      "result": "PASS: 61/61 tests"
+    },
+    {
+      "command": "npm run typecheck",
+      "result": "PASS"
+    },
+    {
+      "command": "python validation/run-core-tests.py",
+      "result": "PASS: 157/157"
+    },
+    {
+      "command": "npm run bundle:android",
+      "result": "PASS: Android bundle generated from current working tree"
+    },
+    {
+      "command": "python validation/build-android-windows.py --qa --android-test",
+      "result": "PASS: current QA and AndroidTest APKs built"
+    },
+    {
+      "command": "python validation/check-rn-apk.py app/build/outputs/apk/debug",
+      "result": "PASS: APK bundle and all four Android ABIs verified"
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.MediaLibraryDatabaseInstrumentation",
+      "result": "NOT RUN successfully: Android reported no instrumentation info because the component used the target app package instead of the registered .test package."
+    },
+    {
+      "command": "adb -s 39e2e16f shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.MediaLibraryDatabaseInstrumentation",
+      "result": "PASS: failed=0, passed=2; v20 create + genuine v19->v20 upgrade + repeated migration; legacy row preserved"
+    },
+    {
+      "command": "git diff --check",
+      "result": "Reports two trailing-whitespace lines in pre-existing changes in app/src/main/java/org/openleaf/reader/OpenLeafNativeModule.kt and rn-shell/src/specs/OpenLeafNativeModule.ts; scoped check of AudioLifecycleInstrumentation.java passes."
+    }
+  ],
+  "checks": [
+    {
+      "id": "QA-CURRENT-AUTOMATION-001",
+      "name": "React Native, TypeScript and core automated baseline",
+      "status": "PASS",
+      "passed": 218,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "npm test: 61/61",
+        "npm run typecheck",
+        "python validation/run-core-tests.py: 157/157"
+      ]
+    },
+    {
+      "id": "QA-APK-001",
+      "name": "Android bundle, QA and AndroidTest packaging and APK validation",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "app/build/outputs/apk/debug/app-debug.apk",
+        "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+        "python validation/check-rn-apk.py app/build/outputs/apk/debug"
+      ]
+    },
+    {
+      "id": "QA-AUDIO-DEVICE-001",
+      "name": "Audio lifecycle and Media3 service instrumentation",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "Device 39e2e16f; current QA APK; PCM spectrum, WAV playback, Media3 service/controller, lyrics ticker, background/foreground, seek/pause, audio focus, sleep timer, track change and cleanup scenarios."
+      ]
+    },
+    {
+      "id": "QA-READER-INPUT-001",
+      "name": "NativeReaderInputInstrumentation",
+      "status": "PASS",
+      "passed": 15,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "Device 39e2e16f; isolated package org.openleaf.reader.localreaderqa."
+      ]
+    },
+    {
+      "id": "QA-READER-VIEWPORT-001",
+      "name": "ReaderViewportInstrumentation",
+      "status": "PASS",
+      "passed": 18,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "Device 39e2e16f; isolated package org.openleaf.reader.localreaderqa."
+      ]
+    },
+    {
+      "id": "QA-DB-V20-001",
+      "name": "New database v20 creation, v19 migration and idempotence",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "Device 39e2e16f; org.openleaf.reader.localreaderqa.test/org.openleaf.reader.MediaLibraryDatabaseInstrumentation",
+        "Instrumentation output: PASS v20 create + genuine v19->v20 upgrade + repeated migration; legacy row preserved"
+      ]
+    },
+    {
+      "id": "QA-WORKTREE-CHECK-001",
+      "name": "Working-tree whitespace check",
+      "status": "FAIL",
+      "passed": 0,
+      "failed": 2,
+      "blockedReason": "Whole-tree git diff --check reports two trailing-whitespace lines in unrelated pre-existing modified files; the scoped check for AudioLifecycleInstrumentation.java passes.",
+      "evidence": [
+        "app/src/main/java/org/openleaf/reader/OpenLeafNativeModule.kt:681",
+        "rn-shell/src/specs/OpenLeafNativeModule.ts:65",
+        "git diff --check -- app/src/debug/java/org/openleaf/reader/AudioLifecycleInstrumentation.java: PASS"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "D64CB6CD0168A36075CB17D41727C2EBEDAAF6832D2A01FE2E69BA22DD4FE98B"
+    },
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "",
+      "sha256": "22E3E7FAAE251450C075E4BABB538C9F6D97DBE9E06D8513BABA119AEC898B7F"
+    }
+  ],
+  "fixtures": [],
+  "limitations": [
+    "数据库 instrumentation 使用内存 SQLite，验证迁移实现及旧 media_items 行保留，不代表对设备用户数据库执行了升级。",
+    "本轮没有清除应用数据；设备测试仅针对隔离 QA 包和 serial 39e2e16f。",
+    "工作树存在其他预先未提交改动；本轮保留这些改动，没有将全局 whitespace 检查中的两处问题归到本轮源码变更。",
+    "本轮未执行发布、签名或版本变更。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

@@ -22,14 +22,17 @@ import org.openleaf.reader.core.ReadingLedger;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
@@ -60,11 +63,23 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
 
     private interface Check { void run() throws Exception; }
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private boolean capacityOnly;
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        capacityOnly = args != null && "true".equals(args.getString("capacity"));
+        start();
+    }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            if (capacityOnly) {
+                check("4999/5000 entries roundtrip, 5001 rejected before writing", this::capacityRoundtrip);
+                result.putString("stream", "\nPASS capacity\n" + report);
+                result.putInt("passed", passed);
+                finish(-1, result);
+                return;
+            }
             prepare();
             check("export manifest declares " + BackupManifest.DATA_SECTIONS.length
                     + " sections at version " + BackupManifest.SCHEMA_VERSION, this::manifestShape);
@@ -74,6 +89,8 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
             check("restoring the same backup twice keeps totals stable", this::idempotentRestore);
             check("corrupted payload is rejected before commit", this::corruptRejected);
             check("SAF-referenced book bytes survive export/restore", this::safReferencedBookRoundtrip);
+            check("large SAF reference exports with bounded-memory streaming", this::largeSafReferenceExport);
+            check("native delete receipts keep referenced originals and retry only failures", this::deleteReceipts);
             result.putString("stream", "\nPASS: " + passed + " backup roundtrip checks\n" + report);
             result.putInt("passed", passed);
             finish(-1, result);
@@ -83,6 +100,102 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
             result.putString("failure", error.toString());
             finish(1, result);
         }
+    }
+
+    /** 合成独立源库，跨过实际清单边界。每次均恢复到全新目录，避免已有书掩盖漏写。 */
+    private void capacityRoundtrip() throws Exception {
+        require("org.openleaf.reader.localreaderqa".equals(getTargetContext().getPackageName()), "QA only");
+        FixtureContext origin = new FixtureContext(getTargetContext());
+        try {
+            BookStore.Book seed = new BookStore(origin).importPastedText("容量样书", "第一章 正文内容用于往返校验。");
+            origin.getSharedPreferences("reader", 0).edit().putInt("offset_" + seed.id, 5).commit();
+            new AnnotationStore(origin).insert(seed.id, new AnnotationStore.Anchor(0, 1, 5, -1, -1, "正文"), AnnotationStore.TYPE_HIGHLIGHT,
+                    AnnotationStore.COLORS[0], "容量标注", AnnotationStore.STYLE_HIGHLIGHT);
+            SQLiteDatabase db = LibraryDatabase.get(origin).getWritableDatabase();
+            int total = 1;
+            for (int size : new int[]{4999, 5000, 5001}) {
+                int books = size - BackupManifest.DATA_SECTIONS.length - 1;
+                db.beginTransaction();
+                try {
+                    while (total < books) {
+                        String id = "capacity-" + total++;
+                        byte[] text = id.getBytes(StandardCharsets.UTF_8);
+                        java.nio.file.Files.write(new File(origin.getFilesDir(), "books/" + id + ".txt").toPath(), text);
+                        var row = LibraryDatabase.values(id, id, "txt", id + ".txt", SEGMENT, ContentContracts.hashHex(text));
+                        row.put("order_index", total);
+                        db.insertOrThrow("books", null, row);
+                    }
+                    db.setTransactionSuccessful();
+                } finally { db.endTransaction(); }
+                var writer = new LibraryBackup(origin, null);
+                var out = new ByteArrayOutputStream();
+                try {
+                    int actual = writer.export(out, EnumSet.allOf(BackupManifest.Part.class));
+                    eq(size, actual + 1, "条目数含清单");
+                    require(size <= 5000, "超限导出被接受");
+                } catch (IOException error) {
+                    if (size != 5001 || !error.getMessage().contains("条目过多")) throw error;
+                    eq(0, out.size(), "拒绝前不能写入目标");
+                    record("5001 rejected with 0 target bytes");
+                    continue;
+                }
+                FixtureContext fresh = new FixtureContext(getTargetContext());
+                var restore = new LibraryRestore(fresh, null);
+                try (var plan = restore.preflight(new ByteArrayInputStream(out.toByteArray()))) {
+                    require(plan.ok(), "预检失败");
+                    eq(books, restore.commitTracked(plan), "书籍数");
+                    String id = plan.bookIdMap.get(seed.id);
+                    eq(5, fresh.getSharedPreferences("reader", 0).getInt("offset_" + id, -1), "阅读进度");
+                    eq(1, new AnnotationStore(fresh).list(id).size(), "标注");
+                    var store = new BookStore(fresh);
+                    try (BookAccess access = store.open(store.find(id))) {
+                        require(access.file.length() > 0, "无法打开样书");
+                    }
+                    record(size + " entries, " + books + " books, progress + annotation + open OK");
+                } finally { fresh.deleteOwnedData(); }
+            }
+        } finally { origin.deleteOwnedData(); }
+    }
+
+    /** 复用导出用的隔离库和提供器；强制一次数据库删除失败，核对原件、副本与逐项回执。 */
+    private void deleteReceipts() throws Exception {
+        require("org.openleaf.reader.localreaderqa".equals(getTargetContext().getPackageName()), "QA only");
+        BookStore store = new BookStore(source);
+        var copy = store.importPastedText("删除副本", "独立的删除样本");
+        var failed = store.importPastedText("失败重试", "独立的重试样本");
+        File local = store.file(copy), retained = store.file(failed);
+        var db = LibraryDatabase.get(source).getWritableDatabase();
+        var react = new com.facebook.react.bridge.BridgeReactContext(source);
+        require(react.getApplicationContext() == source, "must use isolated fixture");
+        var module = new OpenLeafNativeModule(react);
+        db.execSQL("CREATE TEMP TRIGGER block_fixture BEFORE DELETE ON books WHEN OLD.id='" + failed.id
+                + "' BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+        try {
+            var receipt = delete(module, SAF_BOOK_ID, failed.id, "missing", copy.id, copy.id);
+            require(Arrays.asList(SAF_BOOK_ID, copy.id).equals(receipt.get("removedIds")), "removed IDs");
+            require(Arrays.asList("missing").equals(receipt.get("missingIds")), "missing ID");
+            require(Arrays.asList(failed.id).equals(receipt.get("failedIds")), "failed ID");
+            require(!local.exists() && retained.exists() && store.find(failed.id) != null, "local file or row mismatch");
+            Uri uri = DocumentsContract.buildDocumentUri(BulkFixtureProvider.AUTHORITY, SAF_DOCUMENT_ID);
+            try (InputStream in = source.getContentResolver().openInputStream(uri)) {
+                require(Arrays.equals(safExpectedBytes, readAllBytes(in)), "SAF original changed");
+            }
+        } finally { db.execSQL("DROP TRIGGER block_fixture"); }
+        require(Arrays.asList(failed.id).equals(delete(module, failed.id).get("removedIds")) && !retained.exists(),
+                "retry failed item");
+    }
+
+    private static java.util.Map<String, Object> delete(OpenLeafNativeModule module, Object... ids) throws Exception {
+        var result = new java.util.concurrent.CompletableFuture<com.facebook.react.bridge.ReadableMap>();
+        Class<?> promise = com.facebook.react.bridge.Promise.class;
+        module.deleteBooks(com.facebook.react.bridge.JavaOnlyArray.of(ids), (com.facebook.react.bridge.Promise)
+                java.lang.reflect.Proxy.newProxyInstance(promise.getClassLoader(), new Class<?>[]{promise},
+                        (proxy, method, args) -> {
+                            if ("resolve".equals(method.getName())) result.complete((com.facebook.react.bridge.ReadableMap) args[0]);
+                            else result.completeExceptionally(new AssertionError("bridge rejected batch"));
+                            return null;
+                        }));
+        return result.get(10, java.util.concurrent.TimeUnit.SECONDS).toHashMap();
     }
 
     private void prepare() throws Exception {
@@ -118,6 +231,7 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
         stats.addMediaSeconds(ReadingLedger.Kind.COMIC, MEDIA_KEY, "备份漫画", 60, SEGMENT + 1);
 
         prepareSafReferencedBook();
+        preparePdfBookmark(store);
         prepareFolderFixture();
 
         // SAF 书与本地书放进同一个包：保留原 6 个 check 的目标书不变，同时让 SAF 书走真实导出路径。
@@ -162,6 +276,118 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
         record("saf sha=" + safExpectedSha.substring(0, 12) + " size=" + safExpectedBytes.length);
     }
 
+    /** A larger synthetic provider file exercises streaming without touching the installed library. */
+    private void largeSafReferenceExport() throws Exception {
+        Context base = getTargetContext();
+        FixtureContext fixture = new FixtureContext(base);
+        String bookId = "stream-" + UUID.randomUUID().toString().replace("-", "");
+        String documentId = "backup-stream/" + bookId + ".txt";
+        Uri uri = DocumentsContract.buildDocumentUri(BulkFixtureProvider.AUTHORITY, documentId);
+        File providerFile = BulkFixtureProvider.fixtureFile(base, documentId);
+        File archive = File.createTempFile("backup-stream-qa-", ".zip", base.getCacheDir());
+        final long expectedSize = 32L * 1024 * 1024;
+        String expectedSha;
+        try {
+            File parent = providerFile.getParentFile();
+            if (!parent.isDirectory() && !parent.mkdirs())
+                throw new IOException("cannot create synthetic provider directory");
+            byte[] block = new byte[64 * 1024];
+            for (int i = 0; i < block.length; i++) block[i] = (byte) (i * 31 + 17);
+            try (FileOutputStream out = new FileOutputStream(providerFile)) {
+                long remaining = expectedSize;
+                while (remaining > 0) {
+                    int count = (int) Math.min(block.length, remaining);
+                    out.write(block, 0, count);
+                    remaining -= count;
+                }
+            }
+            try (InputStream in = new FileInputStream(providerFile)) {
+                expectedSha = ContentContracts.hashHex(in);
+            }
+
+            SQLiteDatabase db = LibraryDatabase.get(fixture).getWritableDatabase();
+            android.content.ContentValues book = new android.content.ContentValues();
+            book.put("id", bookId);
+            book.put("title", "大文件流式备份.txt");
+            book.put("format", "txt");
+            book.put("file", "");
+            book.put("added", System.currentTimeMillis());
+            book.put("sha256", expectedSha);
+            book.put("order_index", 1);
+            require(db.insert("books", null, book) != -1, "large SAF fixture book insert failed");
+            android.content.ContentValues ref = new android.content.ContentValues();
+            ref.put("book_id", bookId);
+            ref.put("source_uri", uri.toString());
+            require(db.insert("book_references", null, ref) != -1, "large SAF reference insert failed");
+
+            LibraryBackup writer = new LibraryBackup(fixture, null);
+            try (FileOutputStream out = new FileOutputStream(archive)) {
+                writer.export(out, EnumSet.allOf(BackupManifest.Part.class));
+            }
+            require(writer.missingFiles().isEmpty(), "large synthetic SAF file was reported missing");
+
+            // 真实大文件恢复：流式预检、写入、读回内容一致；另在首块后取消并核对回滚。
+            FixtureContext fresh = new FixtureContext(getTargetContext());
+            try {
+                var interrupted = new LibraryRestore(fresh, label -> {
+                    if ("正在写入恢复书籍文件".equals(label)) Thread.currentThread().interrupt();
+                });
+                try (var in = new FileInputStream(archive); var plan = interrupted.preflight(in)) {
+                    require(plan.ok(), "大文件预检失败");
+                    try { interrupted.commit(plan); throw new AssertionError("取消未中断写入"); }
+                    catch (java.io.InterruptedIOException expected) { /* 取消必须回滚本次写入。 */ }
+                    finally { Thread.interrupted(); }
+                    String[] names = new File(fresh.getFilesDir(), "books").list();
+                    require(names != null && names.length == 0, "中断后遗留文件");
+                }
+                var restore = new LibraryRestore(fresh, null);
+                try (var in = new FileInputStream(archive); var plan = restore.preflight(in)) {
+                    eq(1, restore.commitTracked(plan), "大文件恢复数量");
+                    BookStore restored = new BookStore(fresh);
+                    try (var access = restored.open(restored.find(plan.bookIdMap.get(bookId)));
+                         var input = new FileInputStream(access.file)) {
+                        eq(expectedSha, ContentContracts.hashHex(input), "大文件恢复摘要");
+                    }
+                }
+            } finally { fresh.deleteOwnedData(); }
+            String entryPath = "files/" + bookId + ".txt";
+            try (ZipFile zip = new ZipFile(archive)) {
+                ZipEntry entry = zip.getEntry(entryPath);
+                require(entry != null, "large SAF entry is missing from backup");
+                eq(expectedSize, entry.getSize(), "large SAF entry size differs");
+                String actualSha;
+                try (InputStream in = zip.getInputStream(entry)) {
+                    actualSha = ContentContracts.hashHex(in);
+                }
+                eq(expectedSha, actualSha, "large SAF entry SHA differs");
+
+                JSONObject manifest = new JSONObject(new String(
+                        readAllBytes(zip.getInputStream(zip.getEntry("manifest.json"))),
+                        StandardCharsets.UTF_8));
+                JSONArray entries = manifest.optJSONArray("entries");
+                boolean declared = false;
+                if (entries != null) {
+                    for (int i = 0; i < entries.length(); i++) {
+                        JSONObject item = entries.getJSONObject(i);
+                        if (entryPath.equals(item.optString("path"))) {
+                            declared = expectedSha.equals(item.optString("sha256"))
+                                    && expectedSize == item.optLong("size", -1);
+                            break;
+                        }
+                    }
+                }
+                require(declared, "manifest does not declare the streamed entry hash and size");
+            }
+            record("size=" + expectedSize + " sha=" + expectedSha.substring(0, 12));
+        } finally {
+            if (archive.exists() && !archive.delete())
+                android.util.Log.w("BackupRoundtrip", "Could not remove large QA backup archive");
+            if (providerFile.exists() && !providerFile.delete())
+                android.util.Log.w("BackupRoundtrip", "Could not remove large QA provider fixture");
+            fixture.deleteOwnedData();
+        }
+    }
+
     /** 最小手工文件夹夹具：让 folderIdMap 修复有可验证的行（source_tree/relative_path 导出时会剥离）。 */
     private void prepareFolderFixture() {
         android.content.ContentValues folder = new android.content.ContentValues();
@@ -173,10 +399,29 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
                 .insert("folders", null, folder) != -1, "文件夹夹具插入失败");
     }
 
+    private String sourcePdfId;
+
+    private void preparePdfBookmark(BookStore store) throws Exception {
+        File pdf = new File(source.getCacheDir(), "backup-bookmark.pdf");
+        java.nio.file.Files.write(pdf.toPath(), PdfInstrumentation.minimalPdf());
+        File pack = new File(source.getCacheDir(), "backup-bookmark.olbook");
+        try (FileOutputStream out = new FileOutputStream(pack)) {
+            TaggedBookPackage.write(out, pdf, "PDF 书签备份样书", "pdf", java.util.Collections.emptyList());
+        }
+        BookStore.ImportResult imported = store.importTagged(Uri.fromFile(pack), null);
+        require(imported != null && imported.book != null, "PDF 样书导入失败");
+        sourcePdfId = imported.book.id;
+        source.getSharedPreferences("reader", 0).edit()
+                .putString(PdfActivity.BOOKMARK_PREFIX + sourcePdfId, "[0]").apply();
+    }
+
     private void manifestShape() throws Exception {
         JSONObject manifest = new JSONObject(new String(readEntry(backup, "manifest.json"), StandardCharsets.UTF_8));
         eq(BackupManifest.SCHEMA_VERSION, manifest.optInt("schemaVersion"),
                 "清单版本应为 " + BackupManifest.SCHEMA_VERSION);
+        String installed = getTargetContext().getPackageManager()
+                .getPackageInfo(getTargetContext().getPackageName(), 0).versionName;
+        eq("OpenLeaf/" + installed, manifest.optString("app"), "备份来源应与已安装版本一致");
         JSONArray entries = manifest.optJSONArray("entries");
         require(entries != null, "清单缺少 entries");
         int dataCount = 0;
@@ -197,7 +442,11 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
     }
 
     private void libraryRoundtrip() throws Exception {
-        restoreIntoFreshTarget();
+        LibraryRestore.Preflight plan = restoreIntoFreshTarget();
+        String pdfTarget = plan.bookIdMap.get(sourcePdfId);
+        require(pdfTarget != null && !pdfTarget.equals(sourcePdfId), "PDF 书籍 ID 没有重映射");
+        require("[0]".equals(target.getSharedPreferences("reader", 0)
+                .getString(PdfActivity.BOOKMARK_PREFIX + pdfTarget, null)), "PDF 书签未随备份恢复");
         BookStore store = new BookStore(target);
         BookStore.Book restored = store.find(targetBookId);
         require(restored != null, "恢复后找不到书");
@@ -229,7 +478,7 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
         LibraryRestore restore = new LibraryRestore(target, null);
         LibraryRestore.Preflight plan = restore.preflight(new ByteArrayInputStream(backup));
         require(plan.ok(), "重复恢复的预检应通过");
-        restore.commit(plan);
+        try (plan) { restore.commit(plan); }
         long after = scalar(LibraryDatabase.get(target).getReadableDatabase(),
                 "SELECT COALESCE(SUM(seconds),0) FROM reading_time WHERE book_id=?", targetBookId);
         eq(before, after, "重复恢复不应让时长翻倍");
@@ -242,6 +491,7 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
         FixtureContext clean = new FixtureContext(getTargetContext());
         LibraryRestore.Preflight plan = new LibraryRestore(clean, null)
                 .preflight(new ByteArrayInputStream(tampered));
+        plan.close();
         require(!plan.ok(), "载荷被篡改后预检必须失败");
         boolean fatal = false;
         for (BackupManifest.Issue issue : plan.issues) fatal |= issue.fatal;
@@ -355,7 +605,7 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
         require(plan.ok(), "预检失败：" + plan.issues);
         String mapped = plan.bookIdMap.get(sourceBookId);
         targetBookId = mapped == null ? sourceBookId : mapped;
-        require(restore.commit(plan) >= 1, "恢复的书籍数应至少为 1");
+        try (plan) { require(restore.commit(plan) >= 1, "恢复的书籍数应至少为 1"); }
         return plan;
     }
 
@@ -486,6 +736,23 @@ public final class BackupRoundtripInstrumentation extends Instrumentation {
         }
         @Override public SharedPreferences getSharedPreferences(String name, int mode) {
             return getBaseContext().getSharedPreferences(prefix + "-" + name, mode);
+        }
+
+        void deleteOwnedData() throws IOException {
+            LibraryDatabase.get(this).close();
+            getBaseContext().getSharedPreferences(prefix + "-reader", Context.MODE_PRIVATE)
+                    .edit().clear().commit();
+            deleteTree(root);
+        }
+
+        private static void deleteTree(File file) throws IOException {
+            if (!file.exists()) return;
+            if (file.isDirectory()) {
+                File[] children = file.listFiles();
+                if (children == null) throw new IOException("cannot enumerate isolated fixture directory");
+                for (File child : children) deleteTree(child);
+            }
+            if (!file.delete()) throw new IOException("cannot remove isolated fixture path");
         }
     }
 }

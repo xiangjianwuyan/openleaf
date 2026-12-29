@@ -1,0 +1,204 @@
+﻿# 文件名：build-current-ascii-android.ps1
+# 模块：Android QA 构建辅助
+# 职责：用 git worktree 把当前工作树（含未提交修改/未跟踪文件）快照到 ASCII 路径，
+#       联接 node_modules 复用依赖，按目标 ABI 构建隔离 QA APK 并校验原生库。
+
+param(
+    # 本地 QA 目标 ABI：模拟器用 x86_64，真机用 arm64-v8a。
+    [ValidateSet('x86_64', 'arm64-v8a', 'armeabi-v7a', 'x86')]
+    [string]$TargetAbi = 'x86_64',
+    # 成功后移除 worktree（用于临时验证）；默认保留供安装 APK 与排查。
+    [switch]$CleanupOnSuccess,
+    # 构建前目标盘（暂存目录与 Gradle 缓存所在盘）最小可用空间门槛，低于该值拒绝启动。
+    [int]$MinFreeGB = 15
+)
+
+$ErrorActionPreference = 'Stop'
+
+# 统一封装 git 调用：保留退出码与输出，避免 native stderr 在 ErrorActionPreference=Stop 时抛异常。
+function Invoke-Git {
+    param([string[]]$Arguments)
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $out = @(& git.exe @Arguments 2>&1 | ForEach-Object { $_.ToString() })
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $old
+    [pscustomobject]@{ ExitCode = $code; Output = @($out) }
+}
+
+# 安全删除目录树：重解析点（如 node_modules 联接）只删链接本身，不跟随目标；支持长路径与只读文件。
+function Remove-PathSafely {
+    param([string]$Path)
+    $full = [IO.Path]::GetFullPath($Path)
+    $lp = if ($full.StartsWith('\\?\')) { $full } elseif ($full.StartsWith('\\')) { '\\?\UNC\' + $full.Substring(2) } else { '\\?\' + $full }
+    $attr = [IO.File]::GetAttributes($lp)
+    if ($attr -band [IO.FileAttributes]::ReparsePoint) {
+        if ($attr -band [IO.FileAttributes]::Directory) { [IO.Directory]::Delete($lp, $false) } else { [IO.File]::Delete($lp) }
+        return
+    }
+    if ($attr -band [IO.FileAttributes]::Directory) {
+        foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($lp)) { Remove-PathSafely $entry }
+        [IO.Directory]::Delete($lp, $false)
+    } else {
+        [IO.File]::SetAttributes($lp, [IO.FileAttributes]::Normal)
+        [IO.File]::Delete($lp)
+    }
+}
+
+$source = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$sdk = 'C:\dev\android-sdk'
+$javaHome = 'C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot'
+$gradleHome = 'C:\dev\ol-gradle-cache'
+$androidUserHome = 'C:\dev\android-user-home-local'
+$tempRoot = 'C:\olj\tmp'
+$destination = 'C:\dev\openleaf-ascii-qa-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+
+$requiredPaths = @(
+    (Join-Path $sdk 'platforms\android-37.0\android.jar'),
+    (Join-Path $sdk 'build-tools\37.0.0\aapt2.exe'),
+    (Join-Path $sdk 'ndk\27.0.12077973'),
+    (Join-Path $sdk 'cmake\3.22.1\bin\cmake.exe'),
+    (Join-Path $javaHome 'bin\java.exe'),
+    $gradleHome,
+    $androidUserHome,
+    $tempRoot,
+    (Join-Path $source 'gradlew.bat'),
+    (Join-Path $source 'node_modules')
+)
+$missingPaths = @($requiredPaths | Where-Object { -not (Test-Path -LiteralPath $_) })
+if ($missingPaths.Count -gt 0) {
+    throw "Android ASCII build configuration is incomplete:`n$($missingPaths -join "`n")"
+}
+
+if (Test-Path -LiteralPath $destination) {
+    throw "Refusing to overwrite an existing staging directory: $destination"
+}
+
+# 构建前磁盘余量门槛：暂存目录与 Gradle 缓存所在盘都必须有足够空间，避免把盘写满。
+foreach ($probePath in @($destination, $gradleHome)) {
+    $driveLetter = ([IO.Path]::GetPathRoot($probePath)).TrimEnd('\').TrimEnd(':')
+    $driveInfo = Get-PSDrive -Name $driveLetter -ErrorAction SilentlyContinue
+    if ($null -ne $driveInfo -and $driveInfo.Free -lt ([int64]$MinFreeGB * 1GB)) {
+        $freeGB = [math]::Round($driveInfo.Free / 1GB, 2)
+        throw ("磁盘 {0}: 可用 {1} GB 低于构建门槛 {2} GB；请先运行 validation/rotate-build-runs.ps1 清理空闲 run/QA 副本后再启动。" -f $driveLetter, $freeGB, $MinFreeGB)
+    }
+}
+
+$head = Invoke-Git @('-C', $source, 'rev-parse', '--verify', 'HEAD')
+$baseCommit = if ($head.Output.Count -gt 0) { ([string]$head.Output[0]).Trim() } else { '' }
+if ($head.ExitCode -ne 0 -or -not $baseCommit) {
+    throw "Cannot resolve Git HEAD for the current working tree: $source"
+}
+
+# 1) 建独立 worktree（共享对象库，仅检出源码，不再整份复制 .tools/.superpowers/node_modules）。
+$addResult = Invoke-Git @('-C', $source, 'worktree', 'add', '--detach', $destination, $baseCommit)
+if ($addResult.ExitCode -ne 0) {
+    throw "git worktree add failed (exit $($addResult.ExitCode)): $destination`n$($addResult.Output -join "`n")"
+}
+$worktreeCreated = $true
+
+try {
+    # 2) 把主工作区的未提交修改（含暂存/未暂存、二进制 diff）应用到 worktree。
+    $patchFile = Join-Path $tempRoot ('openleaf-qa-' + [Guid]::NewGuid().ToString('N') + '.patch')
+    $diffResult = Invoke-Git @('-C', $source, 'diff', 'HEAD', '--binary', "--output=$patchFile")
+    if ($diffResult.ExitCode -ne 0) { throw "git diff HEAD failed while snapshotting the working tree.`n$($diffResult.Output -join "`n")" }
+    if ((Test-Path -LiteralPath $patchFile) -and (Get-Item -LiteralPath $patchFile).Length -gt 0) {
+        $applyResult = Invoke-Git @('-C', $destination, 'apply', '--binary', '--whitespace=nowarn', $patchFile)
+        if ($applyResult.ExitCode -ne 0) { throw "git apply failed: cannot apply working-tree changes to $destination`n$($applyResult.Output -join "`n")" }
+    }
+    if (Test-Path -LiteralPath $patchFile) { [IO.File]::Delete($patchFile) }
+
+    # 3) 复制未跟踪且未被忽略的源文件（排除会重复/巨大的生成目录）。
+    $excludePrefixes = @(
+        '.gradle-task-home/', '.android-task-home/', '.tools/', '.superpowers/',
+        '.gradle/', '.kotlin/', '.workbuddy/', 'node_modules/', 'build/', 'app/build/', '.idea/'
+    )
+    $lsResult = Invoke-Git @('-c', 'core.quotepath=false', '-C', $source, 'ls-files', '--others', '--exclude-standard')
+    if ($lsResult.ExitCode -ne 0) { throw "git ls-files --others failed while snapshotting untracked files.`n$($lsResult.Output -join "`n")" }
+    $untracked = @($lsResult.Output | Where-Object { $_ -and $_.Trim() })
+    $copiedUntracked = 0
+    foreach ($rel in $untracked) {
+        $norm = $rel -replace '\\', '/'
+        $skip = $false
+        foreach ($prefix in $excludePrefixes) {
+            if ($norm.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $skip = $true; break }
+        }
+        if (-not $skip -and ($norm -eq 'local.properties' -or $norm -match '(^|/)hs_err_pid.*\.log$')) { $skip = $true }
+        if ($skip) { continue }
+        $srcFile = Join-Path $source $rel
+        if (-not (Test-Path -LiteralPath $srcFile -PathType Leaf)) { continue }
+        $dstFile = Join-Path $destination $rel
+        $dstDir = Split-Path -Path $dstFile -Parent
+        if (-not (Test-Path -LiteralPath $dstDir)) { $null = New-Item -ItemType Directory -Path $dstDir -Force }
+        Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
+        $copiedUntracked++
+    }
+
+    # 4) node_modules 用联接复用主工作区依赖，避免每次复制约 180 MB。
+    $null = New-Item -ItemType Junction -Path (Join-Path $destination 'node_modules') -Target (Join-Path $source 'node_modules')
+
+    $env:JAVA_HOME = $javaHome
+    $env:ANDROID_HOME = $sdk
+    $env:ANDROID_SDK_ROOT = $sdk
+    $env:GRADLE_USER_HOME = $gradleHome
+    $env:ANDROID_USER_HOME = $androidUserHome
+    $env:TEMP = $tempRoot
+    $env:TMP = $tempRoot
+
+    Write-Output "QA worktree ready: $destination (base $baseCommit, untracked synced: $copiedUntracked, target ABI: $TargetAbi)"
+
+    Push-Location $destination
+    try {
+        # PS 5.1 下 native stderr 在 ErrorActionPreference=Stop 时会被当作终止错误；构建与校验期间临时放宽。
+        $oldEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & .\gradlew.bat --no-daemon --stacktrace -PlocalReaderQa "-PtargetAbi=$TargetAbi" `
+                :app:assembleDebug :app:assembleDebugAndroidTest `
+                --max-workers=2 --console=plain 2>&1 | ForEach-Object { Write-Output ([string]$_) }
+            $gradleExit = $LASTEXITCODE
+            if ($gradleExit -ne 0) {
+                throw "Gradle QA build failed with exit code $gradleExit. Staged source: $destination"
+            }
+
+            & python validation/check-rn-apk.py app/build/outputs/apk/debug --abi $TargetAbi 2>&1 | ForEach-Object { Write-Output ([string]$_) }
+            $checkExit = $LASTEXITCODE
+            if ($checkExit -ne 0) {
+                throw "QA APK validation failed. Staged source: $destination"
+            }
+        }
+        finally {
+            $ErrorActionPreference = $oldEap
+        }
+
+        Write-Output "QA build and native-library validation passed (target ABI: $TargetAbi)."
+        Write-Output "Staged source and APK outputs: $destination"
+    }
+    finally {
+        Pop-Location
+    }
+}
+catch {
+    if ($worktreeCreated) {
+        Write-Output "QA build failed; worktree kept for diagnosis: $destination"
+    }
+    throw
+}
+
+if ($CleanupOnSuccess) {
+    # 先摘掉 node_modules 联接，避免 git worktree remove 留下联接目录。
+    $nmPath = Join-Path $destination 'node_modules'
+    $nmItem = Get-Item -LiteralPath $nmPath -Force -ErrorAction SilentlyContinue
+    if ($null -ne $nmItem -and ($nmItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        [IO.Directory]::Delete($nmPath, $false)
+    }
+    $removeResult = Invoke-Git @('-C', $source, 'worktree', 'remove', '--force', $destination)
+    if ($removeResult.ExitCode -ne 0) {
+        Write-Warning "Worktree cleanup failed; run 'git worktree prune' after removing $destination"
+    }
+    else {
+        if (Test-Path -LiteralPath $destination) { Remove-PathSafely $destination }
+        $null = Invoke-Git @('-C', $source, 'worktree', 'prune')
+        Write-Output "Worktree removed: $destination"
+    }
+}

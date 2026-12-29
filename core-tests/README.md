@@ -1,11 +1,12 @@
 # BookParser 核心测试
 
-在 `openleaf` 目录用 JDK 17 运行，无需 Android SDK、Gradle、JUnit 或外部依赖：
+在仓库根目录运行下列独立 JVM 回归（JDK 17+、Bash；Windows 可用 Git Bash）。不调用 Android SDK、Gradle、adb 或 JUnit；使用仓库已有的 RE2/J jar：
 
 ```sh
-javac -encoding UTF-8 --release 17 -d core-tests/build app/src/main/java/org/openleaf/reader/core/BookParser.java core-tests/BookParserTest.java
-java -Xmx512m -cp core-tests/build BookParserTest
+bash validation/run-import-compat-tests.sh
 ```
+
+脚本编译全部 core 与导入相关测试，输出到独立的 `build/import-compat-tests`，每套日志写入 `validation/import-compat-logs`。普通套件堆上限为 768 MiB，`TextChapterIndexerBoundsTest` 单独使用 32 MiB 堆实际索引 48 MiB 单行、验证源偏移/代理对边界，并验证 5071/50,000 章 TXT 导入、索引、目录构建与搜索，以及 50,001 章拒绝和失败缓存清理；EPUB 的 spine/输出章节上限为 20,000，20,001 章拒绝。JDK 27 比 Android/JDK 17 额外施加更低的 XML 默认限额，脚本仅在 JVM 测试进程设置 `jdk.xml.maxElementDepth=512`、`jdk.xml.maxGeneralEntitySizeLimit=0`，以验证产品自身的深度 256、资源读取和修复输出预算；不关闭产品限制、外部实体/DTD 禁用或 DRM 校验。
 
 测试生成临时 TXT / EPUB ZIP 样本并在结束时删除，任何 EPUB 条目均不会解压到磁盘。断言始终启用，不依赖 `-ea`。
 
@@ -26,14 +27,14 @@ for (BookParser.Chapter chapter : book.chapters) {
 
 ## 行为及上限
 
-- TXT：严格 UTF-8 解码；无 BOM 的 UTF-8 解码失败时严格尝试 GB18030。支持 UTF-8、UTF-16LE、UTF-16BE BOM；BOM 声明的编码不合法则报错，不悄悄回退。中文章节标题及序章、尾声等单独分章；标题保留在正文，前言文字独立保留，换行统一成 LF。
-- EPUB：读取 `META-INF/container.xml` 定位 OPF，读取 metadata 首个 title，按 spine 的 itemref 顺序读取 manifest 正文；包括 `linear="no"` 项。正文支持 XML 格式正确的 XHTML / text/html；选取首个正文标题、head/title 或自动标题作为章名。忽略 head、script、style；段落双换行，br 单换行，表格仅保留文本。
-- 路径：ZIP 区分大小写；本地 URI 支持 UTF-8 百分号转义及片段号；允许不越过 ZIP 根的 `../`。拒绝绝对路径、反斜杠、盘符、外部 URI、查询参数、越界路径以及含 `.` / `..` 的 ZIP 实体条目名称。全部读取在内存中完成。
+- TXT：导入、全量解析与惰性索引共用编码探测。BOM 声明具有优先权，非法 BOM 内容仍报错；无 BOM 时先识别有充分零字节分布证据的 UTF-16LE/BE，再严格尝试 UTF-8、GB18030 / Big5（中文常见字得分仅在 Big5 显著更合理时选它）。全部严格候选失败后，仅容忍至少 100 字符、最多 4096 个且比例不超过 1% 的稀疏坏字节，异常控制字符不超过 0.5%，用替代字符保留位置并写诊断；随机短字节不因此变成可导入文本。自动探测无法消除编码歧义，阅读编码覆盖仍可手动指定。中文章节标题及序章、尾声等单独分章；标题保留在正文，前言文字独立保留，换行统一成 LF。
+- EPUB：读取 `META-INF/container.xml` 定位 OPF，读取 metadata 首个 title，按 spine 的 itemref 顺序读取 manifest 正文；包括 `linear="no"` 项。缺失 manifest ID 时，仅在 OPF 子目录中按 ID 与 HTML 文件名/不含扩展名的文件名精确匹配，且候选唯一时恢复；无法唯一恢复时立即报错并保留原始 ID，不删除任何 spine 项。恢复生成的 href 会编码字面 `#` / `?` / `%`，ZIP 查找键仍保留原文。完全相同的 manifest 重复 ID 可合并；href、正文类型或 properties 冲突仍报错。校验、全量、惰性索引与图文入口共用恢复和正文目标检查：路径须为安全本地路径，目标必须存在、非目录，流式实测大小不得超过 32 MiB；通常导入阶段不解码正文，只有下述孤立加密声明兼容路径会逐章预检全部 spine。正文支持 XHTML / text/html 的有界兼容修复；选取首个正文标题、head/title 或自动标题作为章名。忽略 head、script、style；段落双换行，br 单换行，表格仅保留文本。
+- 路径：ZIP 区分大小写；本地 URI 支持 UTF-8 百分号转义及片段号；允许不越过 ZIP 根的 `../` 引用。ZIP 实体条目的 `.` / 重复分隔符可规范化，字面星号、竖线、名字内冒号及点可保留；原始 href 的空格/竖线作等价 URI 转义，其余已有百分号转义仍只解码一次；规范化后重名拒绝。仍拒绝实体条目的完整 `..` 段、绝对路径、反斜杠、盘符、外部 URI、查询参数、控制字符与根目录越界。全条目验证流式进行，实际使用的资源才按有界读取预算载入内存。
 - 安全 XML：SAX、禁用外部实体和外部 DTD、拒绝实体解析器；解析前在注释/CDATA/处理指令之外拒绝 DTD 和 ENTITY 声明。允许 `<!DOCTYPE html>`；对精确识别的 W3C XHTML 1.0/1.1 标准 PUBLIC/SYSTEM DTD 标识符直接移除声明而不访问网络。拒绝其余 DTD、所有内部子集及实体声明。注释和 CDATA 内的字面内容不会被 HTML 实体预处理改写。XML 深度上限 256。
 - HTML 实体：五个 XML 内置实体、数字实体及一组常用 HTML 实体（nbsp、ldquo、rdquo、mdash、hellip、copy 等）；并非完整 HTML5 实体集合。未知命名实体或不完整 HTML 报错，不执行 HTML5 容错修复。
-- DRM：`META-INF/rights.xml`、`META-INF/license.lcpl` 或不支持的 encryption.xml 加密算法返回中文 DRM 错误。不解密；仅 IDPF / Adobe 字体混淆标识可忽略，因为不读取字体。不是完整 DRM 识别引擎。
-- 所有容量单位均为二进制 MiB（错误提示写 MB）：导入文件 512 MiB，TXT/MD 同为 512 MiB（>32 MiB 走流式逐行校验，不整本解码），EPUB 全部条目实际展开总和 512 MiB，每条目 24 MiB，ZIP 条目 30000，输出章节及 spine 项 5000。即便未引用的图片也会计入展开预算；重复 spine 引用另计独立读取预算 512 MiB。预算依据实际流读取，不仅依赖 ZIP 声明大小。因 512 MiB 预算下制造真实越界数据成本过高，总展开与重复引用的预算用例改为验证常量自洽性。
-- 每个输出章节最多 20000 个 UTF-16 代码单元，优先在段落/换行/空格处切割，避免切开代理对；分片章名加序号。切割边界的空白会修剪。EPUB 书名及所有章节标题过长时截为 200 个代码单元左右加省略号。
+- DRM：`META-INF/rights.xml`、`META-INF/license.lcpl` 仍立即拒绝；不解密。IDPF / Adobe 字体混淆维持原有兼容。其他算法仅在全部 CipherReference 安全且目标在 ZIP 根、OPF 相对目录、META-INF 相对目录及大小写/百分号/同名叶子别名中均不存在时，作为孤立声明兼容。必须逐项核对中央目录与本地文件头，无加密位、ZIP64、多卷或不确定布局；全部 spine 逐章严格解码并检查 HTML/body，预检独立受 512 MiB 累计读取预算约束，任何失败发生于章节输出之前。可接受结构严格受限的 EncryptedKey 元数据和指向同文档唯一 Id 的 RetrievalMethod，仅检查结构关联，不解码密钥、不访问外部引用、不执行解密。实际目标存在、rights/license、非法/模糊路径、未知结构或无法证明安全时仍拒绝。不是完整 DRM 识别引擎。
+- 所有容量单位均为二进制 MiB（错误提示写 MB）：导入文件 512 MiB，TXT/MD 同为 512 MiB（>4 MiB 走流式校验，不整本解码）；EPUB 全部条目实际展开总和 512 MiB，每条目流式验证 128 MiB，实际 XML / 显示资源读取 32 MiB，HTML 修复输出仍独立限为 48 Mi 个 UTF-16 代码单元，ZIP 条目 30,000，EPUB 输出章节及 spine 项 20,000。即便未引用的字体/图片也计入展开预算；重复 spine 引用另计独立读取预算 512 MiB。预算依据实际流读取，不仅依赖 ZIP 声明大小。新导入回归通过流式 fixture 实际验证单项 128 MiB+、伪造 ZIP 声明大小和累计展开 512 MiB+ 拒绝；旧重复引用预算用例仍验证常量自洽性。大于 32 MiB 的 spine 正文在导入前即拒绝，避免导入成功后无法打开；未引用的大资源仍按 128 MiB 条目预算验证。TXT/MD 惰性索引以 16 Ki 字符读取、8 Ki 行片段写入，单章不超过 20,000 字符且不切开代理对，源偏移沿归一化换行后的 UTF-16 坐标累计；超过行片段的长行保留为正文而非章节标题。目录仅持有标题/节点/映射，ListView 复用可见行；TXT/MD 50,000 章、EPUB 20,000 章仍为有界元数据，正文按章从缓存读取；MOBI 保持 10,000 章上限。容量上限不是设备堆内存保证。
+- 每个输出章节最多 20000 个 UTF-16 代码单元并避免切开代理对。全量解析优先在段落/换行/空格处切割，分片章名加序号，切割边界空白会修剪；TXT/MD 惰性索引按有界片段保留原始空白及标题，不额外插入片段换行。EPUB 书名及所有章节标题过长时截为 200 个代码单元左右加省略号。
 - 空白 TXT、所有正文均为空的 EPUB 报中文空书错误。仅有章节标题的书仍算有文本。
 
 ## 明确局限
@@ -109,7 +110,7 @@ javac -encoding UTF-8 --release 17 -cp core-tests/t02build -d core-tests/build17
   app/src/main/java/org/openleaf/reader/core/LazyChapterBook.java \
   core-tests/EpubStreamingOomProbe.java core-tests/EpubChapterIndexerTest.java
 
-# 样本生成（正常堆）：S2≈30MiB 展开 / 30 spine；S4≈23MiB 单条目；S4over>24MiB；S6=UTF-16LE BOM
+# 样本生成（正常堆）：S2≈30MiB 展开 / 30 spine；S4≈23MiB 单条目；S4over>32MiB 资源读取预算；S6=UTF-16LE BOM
 java -Xmx512m -cp core-tests/build17 EpubStreamingOomProbe gen s2 /tmp/s2.epub
 java -Xmx512m -cp core-tests/build17 EpubStreamingOomProbe gen s4 /tmp/s4.epub
 java -Xmx512m -cp core-tests/build17 EpubStreamingOomProbe gen s4over /tmp/s4over.epub
@@ -121,7 +122,7 @@ java -Xmx64m -cp core-tests/build17 EpubStreamingOomProbe new /tmp/s2.epub -Xmx6
 # 档 2（边界）：-Xmx192m + S4 —— new 可通过；S4 在 -Xmx64m 下连 new 也会 OOM
 java -Xmx192m -cp core-tests/build17 EpubStreamingOomProbe new /tmp/s4.epub -Xmx192m
 java -Xmx64m  -cp core-tests/build17 EpubStreamingOomProbe new /tmp/s4.epub -Xmx64m
-# 档 3（负向）：单条目 24MiB+ 被 Archive 拒绝，且无缓存残留
+# 档 3（负向）：单条目 32MiB+ 超过资源读取预算被拒绝，且无缓存残留
 java -Xmx192m -cp core-tests/build17 EpubStreamingOomProbe new /tmp/s4over.epub -Xmx192m
 ```
 

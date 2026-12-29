@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="1120" viewBox="0 0 1440 1120" font-family="Microsoft YaHei, Noto Sans SC, sans-serif" fill="#172F2A">
+ <title>青简 · 视频播放器排版确认图 B</title>
+ <desc>竖屏、横屏、内嵌和拖动的设计示意。相同的 16:9 山水样片以完整模式展示。界面图并非设备截图。</desc>
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#648D94"/><stop offset=".48" stop-color="#FFDCAB"/><stop offset="1" stop-color="#89A79E"/></linearGradient>
+  <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#CCBE99"/><stop offset=".55" stop-color="#668E89"/><stop offset="1" stop-color="#254F51"/></linearGradient>
+  <linearGradient id="shade" x2="0" y2="1"><stop stop-opacity=".82"/><stop offset=".28" stop-opacity="0"/><stop offset=".55" stop-opacity="0"/><stop offset=".79" stop-opacity=".85"/><stop offset="1" stop-opacity=".94"/></linearGradient>
+  <g id="frame16x9">
+   <path d="M0 0H640V360H0Z" fill="url(#sky)"/>
+   <circle cx="436" cy="106" r="32" fill="#FFF1BE"/>
+   <path d="M0 131L58 103 97 118 157 80 236 136 260 126 312 149 376 119 461 167 543 103 581 112 640 70V225H0Z" fill="#A4ACA0"/>
+   <path d="M0 68L54 83 156 154 206 133 285 173 347 147 463 202 512 148 542 152 640 94V220H0Z" fill="#748F8B"/>
+   <path d="M0 111Q87 119 155 175L219 166 333 220H0ZM640 132L579 152 556 146 417 206 353 220H640Z" fill="#426F70"/>
+   <path d="M0 210H640V360H0Z" fill="url(#lake)"/>
+   <path d="M0 138L77 176 99 177 160 210 231 221H0ZM640 156L514 209 456 215H640Z" fill="#214D4E"/>
+   <g fill="none" stroke="#F8DCAB" stroke-linecap="round" opacity=".64">
+    <path d="M372 224h89m-63 6h76m-51 10h44m-95 9h72m-61 16h94m-66 9h41m-50 19h90m-139 23h114M97 238h157m-29 17h64m-134 35h81M495 272h68m-81 36h97"/>
+    <path d="M425 223h22m-45 13h35m-11 18h21m-41 9h22m-6 21h31m-55 17h42" stroke-width="3"/>
+   </g>
+   <g transform="translate(228 226)" fill="#142E30"><path d="M-30 24Q-2 28 32 22L22 31H-19Z"/><path d="M-2 22V-30L-24 22ZM1 22H20L1-13Z" fill="#FFF2CD"/><path d="M-2-31V26" stroke="#162D2F" stroke-width="1.8"/></g>
+   <path d="M95 65q8-2 13 3 3-7 11-7M128 52q7-1 10 3 4-6 10-6M157 60q4-1 8 2 3-5 7-5" fill="none" stroke="#355350" stroke-width="2"/>
+  </g>
+  <g id="back" fill="none" stroke="#F0EDDF" stroke-linecap="round" stroke-width="2.3"><path d="M4-9L-5 0 4 9"/></g>
+  <g id="pip" fill="none" stroke="#F0EDDF" stroke-width="1.7" stroke-linejoin="round"><rect x="-11" y="-8" width="22" height="16" rx="2"/><rect x="-1" y="-1" width="8.5" height="6" fill="#F0EDDF" stroke="none"/></g>
+  <g id="lock" fill="none" stroke="#F0EDDF" stroke-width="1.85"><rect x="-8" y="-2" width="16" height="12" rx="2"/><path d="M-5-2V-6a5 5 0 0 1 10 0v4M0 2v4"/></g>
+  <g id="more" fill="#F0EDDF"><circle cx="-7" r="1.8"/><circle r="1.8"/><circle cx="7" r="1.8"/></g>
+  <g id="rotate" fill="none" stroke="#F0EDDF" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="-5" y="-8.5" width="10" height="17" rx="1.5" transform="rotate(-45)"/><path d="M0-11Q9-11 10-3l-3-2m3 2 2-3M0 11Q-9 11-10 3l3 2m-3-2-2 3"/></g>
+  <g id="cc" fill="none" stroke="#F0EDDF" stroke-width="1.65" stroke-linejoin="round"><rect x="-11" y="-8" width="22" height="16" rx="2"/><path d="M-8 0h5m2 0h9M-8 4h9m2 0h5"/></g>
+  <path id="expand" d="M-10-3v-6h6m8 0h6v6m0 6v6h-6m-8 0h-6v-6" fill="none" stroke="#F0EDDF" stroke-width="2.1"/>
+  <g id="transport" text-anchor="middle" font-size="14" fill="#FFF" font-weight="bold">
+   <circle r="30" fill="#101D1E" fill-opacity=".78"/><rect x="-9" y="-11" rx="1" width="6" height="22"/><rect x="3" y="-11" rx="1" width="6" height="22"/>
+   <g transform="translate(-84 0)"><circle r="23" fill="#101D1E" fill-opacity=".7"/><text y="5">−10</text></g>
+   <g transform="translate(84 0)"><circle r="23" fill="#101D1E" fill-opacity=".7"/><text y="5">+10</text></g>
+  </g>
+  <g id="header-actions"><use xlink:href="#pip" x="-96"/><use xlink:href="#lock" x="-48"/><use xlink:href="#more"/></g>
+  <g id="footer-actions" fill="#F0EDDF" font-size="14" text-anchor="middle"><text x="-144" y="5">1.0×</text><text x="-96" y="5">完整</text><use xlink:href="#cc" x="-48"/><use xlink:href="#rotate"/></g>
+  <g id="rail-short">
+   <rect width="328" height="4" rx="2" y="-2" fill="#89938D"/><rect width="196" height="4" rx="2" y="-2" fill="#BBC5C0"/><rect width="118" height="4" rx="2" y="-2" fill="#DDC497"/>
+   <circle cx="118" r="7" fill="#FFF9E9" stroke="#2A312C" stroke-width="1.5"/>
+  </g>
+ </defs>
+ <rect width="1440" height="1120" fill="#F6F5EF"/>
+ <text x="72" y="53" font-weight="bold" font-size="15" letter-spacing="3" fill="#387467">青简  /  OPENLEAF</text>
+ <text x="72" y="108" font-size="38" font-weight="bold">视频播放器 · 排版确认稿</text>
+ <text x="1368" y="65" text-anchor="end" font-size="17" font-weight="bold">方案 B　 /　完整画面优先</text>
+ <text x="1368" y="101" text-anchor="end" font-size="16" fill="#46635C">同一段 16:9 示意画面　·　非设备截图</text>
+ <g id="portrait" transform="translate(72 190)">
+  <text y="-25" font-size="19" font-weight="bold">01　竖屏全屏</text>
+  <text x="360" y="-25" font-size="15" fill="#517067" text-anchor="end">360 × 800 dp</text>
+  <rect width="360" height="800" rx="18" fill="#060808"/>
+  <use xlink:href="#frame16x9" transform="translate(0 298.75) scale(.5625)"/>
+  <use xlink:href="#back" x="32" y="43"/>
+  <text x="60" y="48" font-size="16" fill="#F0EDDF">山间来信</text>
+  <use xlink:href="#header-actions" x="328" y="43"/>
+  <use xlink:href="#transport" x="180" y="400"/>
+  <text x="180" y="531" fill="#F0EDDF" text-anchor="middle" font-size="15">风轻轻吹过水面。</text>
+  <g id="turn-tip" transform="translate(107 637)"><rect width="146" height="42" rx="21" fill="#29322B"/><use xlink:href="#rotate" x="25" y="21"/><text x="47" y="26" font-size="14" fill="#F0EDDF">横屏看更大</text></g>
+  <use xlink:href="#rail-short" x="16" y="710"/>
+  <text x="16" y="763" font-size="13" fill="#F0EDDF">12:36 / 35:00</text>
+  <use xlink:href="#footer-actions" x="328" y="758"/>
+ </g>
+ <g id="landscape" transform="translate(568 190)">
+  <text y="-25" font-size="19" font-weight="bold">02　横屏全屏</text>
+  <text x="800" y="-25" font-size="15" fill="#517067" text-anchor="end">800 × 360 dp</text>
+  <rect width="800" height="360" rx="18" fill="#060808"/>
+  <use xlink:href="#frame16x9" x="80"/>
+  <rect width="800" height="360" rx="18" fill="url(#shade)"/>
+  <use xlink:href="#back" x="40" y="33"/>
+  <text x="72" y="38" font-size="16" fill="#F0EDDF">山间来信</text>
+  <use xlink:href="#header-actions" x="760" y="33"/>
+  <use xlink:href="#transport" x="400" y="165"/>
+  <text x="400" y="233" fill="#FFF" text-anchor="middle" font-size="16" font-weight="bold" stroke="#222" stroke-width="3" paint-order="stroke">风轻轻吹过水面。</text>
+  <g transform="translate(24 268)">
+   <rect y="-2" width="752" height="4" rx="2" fill="#89938D"/><rect y="-2" width="450" height="4" rx="2" fill="#BBC5C0"/><rect y="-2" width="271" height="4" rx="2" fill="#DDC497"/>
+   <circle cx="271" r="7" fill="#FFF9E9" stroke="#2A312C" stroke-width="1.5"/>
+  </g>
+  <text x="24" y="321" font-size="14" fill="#F0EDDF">12:36 / 35:00</text>
+  <use xlink:href="#footer-actions" x="760" y="316"/>
+ </g>
+ <text x="72" y="1024" font-size="16" fill="#416056">完整保留画幅，横片首次提示转屏。</text>
+ <text x="568" y="584" font-size="16" fill="#416056">画面由 360 × 203 放大到 640 × 360，保留两侧窄边。转屏不裁掉上下内容。</text>
+ <g id="inline" transform="translate(568 680)">
+  <text y="-23" font-size="19" font-weight="bold">03　媒体页内嵌</text>
+  <rect width="360" height="310" rx="12" fill="#121A18"/>
+  <use xlink:href="#frame16x9" transform="scale(.5625)"/>
+  <use xlink:href="#transport" x="180" y="101"/>
+  <use xlink:href="#rail-short" x="16" y="230"/>
+  <text x="16" y="283" font-size="13" fill="#F0EDDF">12:36 / 35:00</text>
+  <text x="184" y="283" font-size="14" fill="#F0EDDF" text-anchor="middle">1.0×</text>
+  <text x="232" y="283" font-size="14" fill="#F0EDDF" text-anchor="middle">完整</text>
+  <use xlink:href="#cc" x="280" y="278"/>
+  <use xlink:href="#expand" x="328" y="278"/>
+  <text y="344" font-size="16" fill="#416056">保留进度条，右下角进入全屏。</text>
+ </g>
+ <g id="scrubbing" transform="translate(968 680)">
+  <text y="-23" font-size="19" font-weight="bold">04　拖动进度</text>
+  <rect width="400" height="310" rx="12" fill="#121A18"/>
+  <text x="24" y="39" font-size="15" fill="#C0C6B7">预览位置</text>
+  <rect x="132" y="65" width="136" height="72" rx="12" fill="#29322B"/>
+  <text x="200" y="97" font-size="23" text-anchor="middle" fill="#F0EDDF" font-weight="bold">17:30</text>
+  <text x="200" y="122" font-size="14" text-anchor="middle" fill="#DDC497">+ 04:54</text>
+  <rect x="20" y="163" width="360" height="48" rx="5" fill="#202B27" stroke="#91B1A1" stroke-dasharray="5 5"/>
+  <path d="M36 187H364" stroke="#89938D" stroke-width="4" stroke-linecap="round"/>
+  <path d="M36 187H238" stroke="#BBC5C0" stroke-width="4"/>
+  <path d="M36 187H200" stroke="#DDC497" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="200" cy="187" r="10" fill="#FFF9E9" stroke="#2A312C" stroke-width="1.5"/>
+  <text x="24" y="242" font-size="14" fill="#C0C6B7">12:36　→　17:30</text>
+  <text x="376" y="242" font-size="14" text-anchor="end" fill="#C0C6B7">35:00</text>
+  <text x="24" y="286" font-size="15" fill="#F0EDDF">松手跳转　·　取消后继续原进度</text>
+  <text y="344" font-size="16" fill="#416056">虚线表示 48 dp 触控区，实际不绘制。</text>
+ </g>
+ <path d="M72 1056H1368" stroke="#C9D4CB"/>
+ <text x="72" y="1092" font-size="16" fill="#416056">顶部　返回 / 标题 / 画中画 / 防误触锁 / 更多</text>
+ <text x="1368" y="1092" font-size="16" fill="#416056" text-anchor="end">底部　时间 / 倍速 / 画面 / 音轨与字幕 / 转向（内嵌时为全屏）</text>
+</svg>

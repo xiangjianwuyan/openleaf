@@ -13,6 +13,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.openleaf.reader.core.StatsExport;
+import org.openleaf.reader.core.UiTokens;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -20,92 +26,207 @@ import java.util.Map;
 
 /** 阅读统计页：今日/累计/连续天数 + 近 7 日柱状 + 近 12 周热力图 + 书籍时长榜。 */
 public final class StatsActivity extends Activity {
+    private static final int EXPORT_MARKDOWN = 421;
+    private static final int EXPORT_CSV = 422;
     private ReadingStatsStore stats;
+    private boolean exporting;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         stats = new ReadingStatsStore(this);
         LinearLayout root = Ui.column(this);
-        Ui.mount(this, root);
+        Ui.mount(this, root, Ui.color(this, UiTokens.Role.BACKGROUND));
+        LinearLayout header = Ui.row(this);
+        header.addView(Ui.iconButton(this, "‹", this::finish, "返回上一页"));
+        header.addView(Ui.sectionTitle(this, "阅读记录"), Ui.weight());
+        header.setBackgroundColor(Ui.color(this, UiTokens.Role.SURFACE));
+        root.addView(header);
+        root.addView(Ui.rule(this));
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = Ui.column(this);
         Ui.pad(body, 20);
-        body.addView(Ui.title(this, "阅读记录", 22));
-        body.addView(Ui.text(this, "数据仅保存在本机", 12, Ui.MUTED));
+        body.addView(Ui.hero(this, "阅读概览"));
         Ui.gap(body, 16);
-
-        // 为你推荐：只读本机数据，不新增表、不新增 Activity（设计 §2 / Q3）
-        addRecommendations(body);
 
         long total = stats.totalSeconds();
         long today = stats.todaySeconds();
         int streak = stats.streakDays();
         int activeDays = stats.activeDays();
-        body.addView(Ui.text(this, "累计阅读  " + duration(total), 18, Ui.INK));
-        body.addView(Ui.text(this, "今日阅读  " + duration(today), 16, Ui.GREEN));
-        body.addView(Ui.text(this, "连续 " + streak + " 天  ·  累计阅读 " + activeDays + " 天", 14, Ui.MUTED));
-
-        // 分列口径：文本 / 漫画 / 音视频，各自独立，不再混为一个总数
-        java.util.Map<org.openleaf.reader.core.ReadingLedger.Kind, Long> byKind = stats.totalsByKind();
-        StringBuilder split = new StringBuilder("分列统计  ");
-        for (org.openleaf.reader.core.ReadingLedger.Kind kind : org.openleaf.reader.core.ReadingLedger.Kind.values()) {
-            long value = byKind.get(kind) == null ? 0L : byKind.get(kind);
-            split.append(kind.label()).append(' ').append(duration(value)).append("   ");
-        }
-        body.addView(Ui.text(this, split.toString(), 13, Ui.MUTED));
-        // 0.22.0：漫画与本地音频按文件的稳定指纹归属，写独立媒体表，和书库阅读一起计入三列。
-        body.addView(Ui.text(this, "漫画与本地音频按文件归属计入分列；同一媒体跨设备恢复后独立累计。", 12, Ui.MUTED));
-        // 每日目标（借鉴 Shelf：以「页」为统一货币，streak 由日期分桶派生）
         int goal = getSharedPreferences("shelf", 0).getInt("daily_goal_pages", 20);
         int todayPages = org.openleaf.reader.core.ReadingHabit.secondsToPages(today);
-        // 剩余时间：以今日目标进度估算，明确标注"估算"而非精确值
         float todayProgress = goal > 0 ? Math.min(1f, (float) todayPages / goal) : 0f;
         long estimated = org.openleaf.reader.core.ReadingLedger.estimateRemainingSeconds(today, todayProgress);
-        body.addView(Ui.text(this, org.openleaf.reader.core.ReadingLedger.estimatedLabel(estimated), 12, Ui.MUTED));
         org.openleaf.reader.core.ReadingHabit.State habitState = new org.openleaf.reader.core.ReadingHabit.State(goal);
         java.util.Map<String, Long> recent = stats.dailyTotals(400);
         for (java.util.Map.Entry<String, Long> entry : recent.entrySet())
             habitState.addPages(java.time.LocalDate.parse(entry.getKey()),
                     org.openleaf.reader.core.ReadingHabit.secondsToPages(entry.getValue()));
         org.openleaf.reader.core.ReadingHabit.Habit habit = org.openleaf.reader.core.ReadingHabit.habitOf(habitState, java.time.LocalDate.now());
-        body.addView(Ui.text(this, "今日目标  " + todayPages + " / " + (goal > 0 ? goal + " 页" : "未设置")
-                + (habit.done ? "  ✓ 已达标" : ""), 14, habit.done ? Ui.GREEN : Ui.MUTED));
-        body.addView(Ui.button(this, "设置每日目标（当前 " + goal + " 页）", () -> showGoalDialog(goal)));
-        Ui.gap(body, 20);
 
-        body.addView(Ui.title(this, "最近 7 天", 16));
+        LinearLayout overview = Ui.column(this);
+        overview.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
+                Ui.color(this, UiTokens.Role.DIVIDER), 18));
+        Ui.pad(overview, 18);
+        LinearLayout todayHead = Ui.row(this);
+        todayHead.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        todayHead.addView(Ui.subtitle(this, "今日阅读与听读"), Ui.weight());
+        TextView goalBadge = Ui.text(this,
+                "目标 " + todayPages + "/" + (goal > 0 ? goal + "页" : "未设") + (habit.done ? " ✓" : ""),
+                12, habit.done ? Ui.color(this, UiTokens.Role.ACCENT) : Ui.color(this, UiTokens.Role.SECONDARY));
+        goalBadge.setBackground(Ui.pill(this, Ui.color(this, habit.done ? UiTokens.Role.ACCENT_SOFT : UiTokens.Role.SOFT)));
+        goalBadge.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        goalBadge.setOnClickListener(v -> showGoalDialog(goal));
+        goalBadge.setContentDescription("设置每日阅读目标，当前 " + goal + " 页");
+        todayHead.addView(goalBadge);
+        overview.addView(todayHead);
+        overview.addView(Ui.hero(this, duration(today)));
+        Ui.gap(overview, 12);
+        overview.addView(Ui.rule(this));
+        Ui.gap(overview, 12);
+        LinearLayout metrics = Ui.row(this);
+        metrics.addView(statMetric("累计时长", duration(total)), Ui.weight());
+        metrics.addView(statMetric("连续阅读", streak + " 天"), Ui.weight());
+        metrics.addView(statMetric("活跃天数", activeDays + " 天"), Ui.weight());
+        overview.addView(metrics);
+        Ui.gap(overview, 10);
+        // 汇总为各媒介之和，不是去重后的实际经过时长。
+        java.util.Map<org.openleaf.reader.core.ReadingLedger.Kind, Long> byKind = stats.totalsByKind();
+        StringBuilder split = new StringBuilder("各媒介分别累计；边读边听时两项均计。  ");
+        for (org.openleaf.reader.core.ReadingLedger.Kind kind : org.openleaf.reader.core.ReadingLedger.Kind.values()) {
+            long value = byKind.get(kind) == null ? 0L : byKind.get(kind);
+            split.append(kind.label()).append(' ').append(duration(value)).append("  ");
+        }
+        overview.addView(Ui.micro(this, split.toString().trim()));
+        overview.addView(Ui.micro(this, org.openleaf.reader.core.ReadingLedger.estimatedLabel(estimated)));
+        body.addView(overview);
+        Ui.gap(body, 18);
+
+        body.addView(Ui.sectionTitle(this, "阅读热力图（近 12 周）"));
+        Ui.gap(body, 8);
+        LinearLayout heatCard = Ui.column(this);
+        heatCard.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
+                Ui.color(this, UiTokens.Role.DIVIDER), 18));
+        Ui.pad(heatCard, 16);
+        heatCard.addView(Ui.micro(this, "每格一天，颜色越深读得越久，点击格点查看当日时长"));
+        Ui.gap(heatCard, 6);
+        addDailyHeatmap(heatCard, stats.dailyTotals(StatsExport.DAYS));
+        Ui.gap(heatCard, 6);
+        heatCard.addView(Ui.linkButton(this, "导出近 12 周记录（Markdown / CSV）", this::chooseExportFormat, "导出近 12 周阅读记录"));
+        body.addView(heatCard);
+        Ui.gap(body, 18);
+
+        body.addView(Ui.sectionTitle(this, "最近 7 天"));
+        Ui.gap(body, 8);
+        LinearLayout barCard = Ui.column(this);
+        barCard.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
+                Ui.color(this, UiTokens.Role.DIVIDER), 18));
+        Ui.pad(barCard, 16);
         Map<String, Long> last7 = stats.dailyTotals(7);
-        body.addView(new BarChart(this, last7));
+        barCard.addView(new BarChart(this, last7));
+        body.addView(barCard);
         Ui.gap(body, 18);
 
-        body.addView(Ui.title(this, "近 12 周", 16));
-        body.addView(Ui.text(this, "每格一天，颜色越深读得越久", 12, Ui.MUTED));
-        body.addView(new Heatmap(this, stats.dailyTotals(84)));
-        Ui.gap(body, 18);
-
-        body.addView(Ui.title(this, "书籍时长榜", 16));
+        body.addView(Ui.sectionTitle(this, "读得最多"));
+        Ui.gap(body, 8);
+        LinearLayout rankCard = Ui.column(this);
+        rankCard.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
+                Ui.color(this, UiTokens.Role.DIVIDER), 18));
+        Ui.pad(rankCard, 16);
         List<ReadingStatsStore.BookTime> ranking = stats.bookRanking(10);
         if (ranking.isEmpty()) {
-            body.addView(Ui.text(this, "还没有阅读记录", 13, Ui.MUTED));
+            rankCard.addView(Ui.subtitle(this, "还没有阅读记录"));
         } else {
             for (int i = 0; i < ranking.size(); i++) {
+                if (i > 0) rankCard.addView(Ui.rule(this));
                 ReadingStatsStore.BookTime item = ranking.get(i);
-                body.addView(Ui.text(this, (i + 1) + ". " + item.title + "  ·  " + duration(item.seconds),
-                        13, Ui.INK));
+                LinearLayout row = Ui.row(this);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+                TextView titleView = Ui.text(this, (i + 1) + ". " + item.title, 14, Ui.color(this, UiTokens.Role.PRIMARY));
+                titleView.setSingleLine(true);
+                titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(titleView, Ui.weight());
+                TextView durView = Ui.text(this, duration(item.seconds), 13, Ui.color(this, UiTokens.Role.SECONDARY));
+                durView.setPadding(Ui.dp(this, 12), 0, 0, 0);
+                row.addView(durView);
+                rankCard.addView(row);
             }
         }
+        body.addView(rankCard);
         Ui.gap(body, 20);
-        body.addView(Ui.button(this, "清空统计", () -> {
+        addRecommendations(body);
+        Ui.gap(body, 16);
+        body.addView(Ui.secondaryToken(this, "清空统计", () -> {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("清空阅读记录")
                     .setMessage("将删除本机所有阅读时长统计，不影响书籍与标注。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("清空", (d, w) -> { stats.clearAll(); recreate(); })
                     .show();
-        }));
-        body.addView(Ui.button(this, "返回书架", this::finish));
+        }, "清空本机阅读统计"));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private LinearLayout statMetric(String label, String value) {
+        LinearLayout col = Ui.column(this);
+        col.addView(Ui.micro(this, label));
+        Ui.gap(col, 2);
+        TextView v = Ui.text(this, value, 16, Ui.color(this, UiTokens.Role.PRIMARY));
+        v.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        col.addView(v);
+        return col;
+    }
+
+    private void chooseExportFormat() {
+        if (exporting) return;
+        new android.app.AlertDialog.Builder(this).setTitle("导出格式")
+                .setItems(new String[]{"Markdown (.md)", "CSV (.csv)"}, (dialog, which) -> {
+                    StatsExport format = which == 0 ? StatsExport.MARKDOWN : StatsExport.CSV;
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType(format.mimeType)
+                            .putExtra(Intent.EXTRA_TITLE, "openleaf-reading-" + LocalDate.now() + format.extension);
+                    try {
+                        startActivityForResult(intent, which == 0 ? EXPORT_MARKDOWN : EXPORT_CSV);
+                    } catch (android.content.ActivityNotFoundException error) {
+                        showExportStatus("没有可用的系统文件保存界面");
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if ((request != EXPORT_MARKDOWN && request != EXPORT_CSV) || result != RESULT_OK) return;
+        android.net.Uri uri = data == null ? null : data.getData();
+        if (uri == null) {
+            showExportStatus("未取得保存位置");
+            return;
+        }
+        StatsExport format = request == EXPORT_MARKDOWN ? StatsExport.MARKDOWN : StatsExport.CSV;
+        exporting = true;
+        new Thread(() -> {
+            String status;
+            try {
+                byte[] bytes = format.render(stats.dailyTotals(StatsExport.DAYS)).getBytes(StandardCharsets.UTF_8);
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new IOException("No output stream");
+                    out.write(bytes);
+                }
+                status = "阅读记录已导出";
+            } catch (IOException | RuntimeException error) {
+                android.util.Log.w("OpenLeafStats", "Could not export reading statistics", error);
+                status = "导出失败，未能保存阅读记录";
+            }
+            String message = status;
+            runOnUiThread(() -> {
+                exporting = false;
+                showExportStatus(message);
+            });
+        }, "openleaf-stats-export").start();
+    }
+
+    private void showExportStatus(String message) {
+        android.widget.Toast.makeText(getApplicationContext(), message, android.widget.Toast.LENGTH_SHORT).show();
     }
 
     /**
@@ -236,38 +357,95 @@ public final class StatsActivity extends Activity {
         }
     }
 
-    /** 12 周 × 7 天热力图：按当天秒数映射主题色透明度。 */
+    private void addDailyHeatmap(LinearLayout body, Map<String, Long> data) {
+        LocalDate today = LocalDate.now();
+        LocalDate first = today.minusDays(StatsExport.DAYS - 1L);
+        LinearLayout card = Ui.tokenCard(this, UiTokens.Role.SURFACE, UiTokens.Radius.CARD);
+        Ui.pad(card, 12);
+        Heatmap heatmap = new Heatmap(this, first, data);
+        card.addView(heatmap, new LinearLayout.LayoutParams(-1, Ui.dp(this, 142)));
+        LinearLayout row = Ui.row(this);
+        TextView details = Ui.text(this, "", 14, Ui.color(this, UiTokens.Role.PRIMARY));
+        details.setGravity(android.view.Gravity.CENTER);
+        details.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        android.widget.Button prev = Ui.iconButton(this, "‹", () -> heatmap.select(heatmap.selected - 1), "前一天");
+        android.widget.Button next = Ui.iconButton(this, "›", () -> heatmap.select(heatmap.selected + 1), "后一天");
+        row.addView(prev);
+        row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(next);
+        card.addView(row);
+        heatmap.onChanged = () -> {
+            LocalDate day = first.plusDays(heatmap.selected);
+            long seconds = heatmap.seconds[heatmap.selected];
+            details.setText((today.equals(day) ? "今天 · " : "") + day + "\n" + (seconds == 0 ? "未阅读" : duration(seconds)));
+            prev.setEnabled(heatmap.selected > 0);
+            next.setEnabled(heatmap.selected < StatsExport.DAYS - 1);
+        };
+        heatmap.select(StatsExport.DAYS - 1);
+        body.addView(card);
+    }
+
+    /** 84 天与导出同口径；实际周一对齐，前后空格不可选。 */
     private static final class Heatmap extends View {
-        private final Map<String, Long> data;
+        private final long[] seconds = new long[StatsExport.DAYS];
+        private final int leading, weeks;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Heatmap(Context c, Map<String, Long> data) {
+        private int selected;
+        private Runnable onChanged;
+
+        Heatmap(Context c, LocalDate first, Map<String, Long> data) {
             super(c);
-            this.data = data;
-            setMinimumHeight(Ui.dp(c, 130));
+            leading = first.getDayOfWeek().getValue() - 1;
+            weeks = (leading + seconds.length + 6) / 7;
+            for (int i = 0; i < seconds.length; i++) seconds[i] = data.getOrDefault(first.plusDays(i).toString(), 0L);
+            // 上一日/下一日提供完整的键盘和读屏操作路径。
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
+
+        void select(int day) {
+            if (day < 0 || day >= seconds.length) return;
+            selected = day;
+            invalidate();
+            if (onChanged != null) onChanged.run();
+        }
+
+        private float step() { return Math.min(getWidth() / (float) weeks, getHeight() / 7f); }
+        private float insetX(float step) { return (getWidth() - step * weeks) / 2f; }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            int cell = Ui.dp(getContext(), 12);
-            int gap = Ui.dp(getContext(), 2);
-            LocalDate start = LocalDate.now().minusDays(83);
-            for (int week = 0; week < 12; week++) {
-                for (int dow = 0; dow < 7; dow++) {
-                    LocalDate day = start.plusDays(week * 7L + dow);
-                    long seconds = 0;
-                    Long value = data.get(day.toString());
-                    if (value != null) seconds = value;
-                    int alpha;
-                    if (seconds <= 0) alpha = 0x14;
-                    else if (seconds < 60) alpha = 0x55;
-                    else if (seconds < 600) alpha = 0x99;
-                    else alpha = 0xFF;
-                    paint.setColor(Color.argb(alpha, 0x4A, 0x7A, 0x5A));
-                    float x = week * (cell + gap);
-                    float y = dow * (cell + gap);
-                    canvas.drawRoundRect(x, y, x + cell, y + cell, Ui.dp(getContext(), 2),
-                            Ui.dp(getContext(), 2), paint);
+            float step = step();
+            if (step <= 0) return;
+            float gap = Math.min(Ui.dp(getContext(), 2), step / 5);
+            int accent = Ui.color(getContext(), UiTokens.Role.ACCENT);
+            for (int i = 0; i < seconds.length; i++) {
+                int slot = i + leading;
+                float x = insetX(step) + (slot / 7) * step;
+                float y = (slot % 7) * step;
+                long value = seconds[i];
+                paint.setColor((accent & 0x00ffffff) | ((value <= 0 ? 0x22 : value < 60 ? 0x55 : value < 600 ? 0x99 : 0xff) << 24));
+                canvas.drawRoundRect(x + gap, y + gap, x + step - gap, y + step - gap, gap, gap, paint);
+                if (selected == i) {
+                    paint.setColor(Ui.color(getContext(), UiTokens.Role.PRIMARY));
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(gap);
+                    canvas.drawRoundRect(x + gap, y + gap, x + step - gap, y + step - gap, gap, gap, paint);
+                    paint.setStyle(Paint.Style.FILL);
                 }
             }
         }
+
+        @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                float step = step();
+                float x = event.getX() - insetX(step), y = event.getY();
+                if (step > 0 && x >= 0 && x < weeks * step && y >= 0 && y < 7 * step) {
+                    performClick();
+                    select((int)(x / step) * 7 + (int)(y / step) - leading);
+                }
+            }
+            return true;
+        }
+
+        @Override public boolean performClick() { super.performClick(); return true; }
     }
 }

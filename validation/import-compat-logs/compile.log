@@ -1,0 +1,263 @@
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:3: error: package org.jsoup.nodes does not exist
+import org.jsoup.nodes.Element;
+                      ^
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:4: error: package org.jsoup.nodes does not exist
+import org.jsoup.nodes.Node;
+                      ^
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:5: error: package org.jsoup.nodes does not exist
+import org.jsoup.nodes.TextNode;
+                      ^
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:6: error: package org.jsoup.select does not exist
+import org.jsoup.select.NodeTraversor;
+                       ^
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:7: error: package org.jsoup.select does not exist
+import org.jsoup.select.NodeVisitor;
+                       ^
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:29: error: cannot find symbol
+    public static int colorize(Element root) {
+                               ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:65: error: cannot find symbol
+    private static void saveGroup(List<List<TextNode>> groups, List<TextNode> current) {
+                                            ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:65: error: cannot find symbol
+    private static void saveGroup(List<List<TextNode>> groups, List<TextNode> current) {
+                                                                    ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:71: error: cannot find symbol
+    private static boolean skippedElement(Element element) {
+                                          ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:80: error: cannot find symbol
+    private static boolean skippedParent(Element parent) {
+                                         ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:88: error: cannot find symbol
+    private static Element nearestBlock(Element element, Element root) {
+                                        ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:88: error: cannot find symbol
+    private static Element nearestBlock(Element element, Element root) {
+                                                         ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:88: error: cannot find symbol
+    private static Element nearestBlock(Element element, Element root) {
+                   ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:100: error: cannot find symbol
+    private static int colorizeGroup(List<TextNode> nodes) {
+                                          ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+core-tests\EpubCfiRenderTest.java:3: error: package org.jsoup does not exist
+import org.jsoup.Jsoup;
+                ^
+core-tests\EpubCfiRenderTest.java:4: error: package org.jsoup.nodes does not exist
+import org.jsoup.nodes.Document;
+                      ^
+core-tests\EpubCfiRenderTest.java:5: error: package org.jsoup.nodes does not exist
+import org.jsoup.nodes.Element;
+                      ^
+core-tests\EpubCfiRenderTest.java:71: error: cannot find symbol
+    static java.util.List<String> cfiAnchors(Element root) {
+                                             ^
+  symbol:   class Element
+  location: class EpubCfiRenderTest
+core-tests\EpubCfiRenderTest.java:77: error: cannot find symbol
+    static String allText(Element root) {
+                          ^
+  symbol:   class Element
+  location: class EpubCfiRenderTest
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:31: error: cannot find symbol
+        final List<TextNode> group = new ArrayList<TextNode>();
+                   ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:31: error: cannot find symbol
+        final List<TextNode> group = new ArrayList<TextNode>();
+                                                   ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:32: error: cannot find symbol
+        final List<List<TextNode>> groups = new ArrayList<List<TextNode>>();
+                        ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:32: error: cannot find symbol
+        final List<List<TextNode>> groups = new ArrayList<List<TextNode>>();
+                                                               ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:33: error: cannot find symbol
+        final Element[] currentBlock = new Element[1];
+              ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:33: error: cannot find symbol
+        final Element[] currentBlock = new Element[1];
+                                           ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:34: error: cannot find symbol
+        NodeTraversor.traverse(new NodeVisitor() {
+                                   ^
+  symbol:   class NodeVisitor
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:35: error: cannot find symbol
+            @Override public void head(Node node, int depth) {
+                                       ^
+  symbol: class Node
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:57: error: cannot find symbol
+            @Override public void tail(Node node, int depth) { }
+                                       ^
+  symbol: class Node
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:35: error: method does not override or implement a method from a supertype
+            @Override public void head(Node node, int depth) {
+            ^
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:36: error: cannot find symbol
+                if (node instanceof Element && skippedElement((Element) node)) {
+                                    ^
+  symbol: class Element
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:36: error: cannot find symbol
+                if (node instanceof Element && skippedElement((Element) node)) {
+                                                               ^
+  symbol: class Element
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:41: error: cannot find symbol
+                if (!(node instanceof TextNode)) return;
+                                      ^
+  symbol: class TextNode
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:42: error: cannot find symbol
+                TextNode text = (TextNode) node;
+                ^
+  symbol: class TextNode
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:42: error: cannot find symbol
+                TextNode text = (TextNode) node;
+                                 ^
+  symbol: class TextNode
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:43: error: cannot find symbol
+                Element parent = text.parent();
+                ^
+  symbol: class Element
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:49: error: cannot find symbol
+                Element block = nearestBlock(parent, root);
+                ^
+  symbol: class Element
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:57: error: method does not override or implement a method from a supertype
+            @Override public void tail(Node node, int depth) { }
+            ^
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:34: error: cannot find symbol
+        NodeTraversor.traverse(new NodeVisitor() {
+        ^
+  symbol:   variable NodeTraversor
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:61: error: cannot find symbol
+        for (List<TextNode> textNodes : groups) wrapped += colorizeGroup(textNodes);
+                  ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:67: error: cannot find symbol
+        groups.add(new ArrayList<TextNode>(current));
+                                 ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:81: error: cannot find symbol
+        for (Element current = parent; current != null; current = current.parent()) {
+             ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:89: error: cannot find symbol
+        for (Element current = element; current != null; current = current.parent()) {
+             ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:111: error: cannot find symbol
+            TextNode node = nodes.get(nodeIndex);
+            ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:114: error: cannot find symbol
+            List<Node> replacements = new ArrayList<Node>();
+                 ^
+  symbol:   class Node
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:114: error: cannot find symbol
+            List<Node> replacements = new ArrayList<Node>();
+                                                    ^
+  symbol:   class Node
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:123: error: cannot find symbol
+                    replacements.add(new TextNode(part));
+                                         ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:125: error: cannot find symbol
+                    Element span = new Element("span")
+                    ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:125: error: cannot find symbol
+                    Element span = new Element("span")
+                                       ^
+  symbol:   class Element
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:127: error: cannot find symbol
+                    span.appendChild(new TextNode(part));
+                                         ^
+  symbol:   class TextNode
+  location: class EpubDialogueColorizer
+app\src\main\java\org\openleaf\reader\core\EpubDialogueColorizer.java:135: error: cannot find symbol
+                for (Node replacement : replacements) node.before(replacement);
+                     ^
+  symbol:   class Node
+  location: class EpubDialogueColorizer
+core-tests\EpubCfiRenderTest.java:58: error: cannot find symbol
+            Document dialogue = Jsoup.parseBodyFragment(withCss);
+            ^
+  symbol:   class Document
+  location: class EpubCfiRenderTest
+core-tests\EpubCfiRenderTest.java:58: error: cannot find symbol
+            Document dialogue = Jsoup.parseBodyFragment(withCss);
+                                ^
+  symbol:   variable Jsoup
+  location: class EpubCfiRenderTest
+core-tests\EpubCfiRenderTest.java:73: error: cannot find symbol
+        for (Element element : root.select("[data-cfi]")) values.add(element.attr("data-cfi"));
+             ^
+  symbol:   class Element
+  location: class EpubCfiRenderTest
+core-tests\EpubCfiRenderTest.java:79: error: package org.jsoup.select does not exist
+        org.jsoup.select.NodeTraversor.traverse(new org.jsoup.select.NodeVisitor() {
+                                                                    ^
+core-tests\EpubCfiRenderTest.java:80: error: package org.jsoup.nodes does not exist
+            @Override public void head(org.jsoup.nodes.Node node, int depth) {
+                                                      ^
+core-tests\EpubCfiRenderTest.java:84: error: package org.jsoup.nodes does not exist
+            @Override public void tail(org.jsoup.nodes.Node node, int depth) { }
+                                                      ^
+core-tests\EpubCfiRenderTest.java:80: error: method does not override or implement a method from a supertype
+            @Override public void head(org.jsoup.nodes.Node node, int depth) {
+            ^
+core-tests\EpubCfiRenderTest.java:81: error: package org.jsoup.nodes does not exist
+                if (node instanceof org.jsoup.nodes.TextNode)
+                                                   ^
+core-tests\EpubCfiRenderTest.java:82: error: package org.jsoup.nodes does not exist
+                    text.append(((org.jsoup.nodes.TextNode) node).getWholeText());
+                                                 ^
+core-tests\EpubCfiRenderTest.java:84: error: method does not override or implement a method from a supertype
+            @Override public void tail(org.jsoup.nodes.Node node, int depth) { }
+            ^
+core-tests\EpubCfiRenderTest.java:79: error: package org.jsoup.select does not exist
+        org.jsoup.select.NodeTraversor.traverse(new org.jsoup.select.NodeVisitor() {
+                        ^
+Note: app\src\main\java\org\openleaf\reader\core\BookSearch.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+61 errors

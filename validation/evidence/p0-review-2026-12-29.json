@@ -1,0 +1,383 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-29",
+  "workspace": {
+    "path": "OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "44d14dfe79d253d71c4edbfa9fc5fb8859ae5727",
+    "snapshotAt": "2026-12-29T10:21:40.215556+08:00",
+    "checkedAt": "2026-12-29T10:22:21.961854+08:00"
+  },
+  "candidate": {
+    "sourceRef": "master",
+    "sourceSha": "44d14dfe79d253d71c4edbfa9fc5fb8859ae5727",
+    "workspaceSnapshotId": "8582dcb2c157b87ff5198b1e96af0a65d665bdab3149aefd9389b2b9b35ad57a",
+    "packageName": "org.openleaf.reader.localreaderqa",
+    "versionName": "0.72.0",
+    "versionCode": "84",
+    "abi": "x86_64",
+    "bundleSha256": "6b911789d18be5d29ea11c8c0a9a53ae2e41dad3e69866a9df45f612cbf08ecf",
+    "apkSha256": "9cc1459af0e5a7e5ad3c5cdafcb66666216b6efbb2a126b59097c2de4f04f84d",
+    "samePackageDeviceEvidence": "build/p0-review-1229/qa3-epub.log"
+  },
+  "change": {
+    "goal": "原生分项删除、逐次确认 AI 正文、备份容量对称",
+    "expected": "只重试失败项；确认前不入队；能导出则同版可通过容量预检",
+    "actual": "隔离环境三项通过，见 checks 与限制",
+    "rootCauseEvidence": "删除只返回数量，首次翻译自动入队，原导出漏算清单。见 shelf-red.log、baseline-ai.log 和 build/assessment-20261229-0917/backup-probe.txt",
+    "files": [
+      "app/src/androidTest/java/org/openleaf/reader/AiReaderCancellationInstrumentation.java",
+      "app/src/androidTest/java/org/openleaf/reader/BackupReadbackInstrumentation.java",
+      "app/src/debug/java/org/openleaf/reader/BackupRoundtripInstrumentation.java",
+      "app/src/debug/java/org/openleaf/reader/EpubReaderInstrumentation.java",
+      "app/src/main/assets/index.android.bundle",
+      "app/src/main/java/org/openleaf/reader/AiClient.java",
+      "app/src/main/java/org/openleaf/reader/AiSendConfirmation.java",
+      "app/src/main/java/org/openleaf/reader/BackupActivity.java",
+      "app/src/main/java/org/openleaf/reader/BookStore.java",
+      "app/src/main/java/org/openleaf/reader/EpubActivity.java",
+      "app/src/main/java/org/openleaf/reader/ExtensionScreen.java",
+      "app/src/main/java/org/openleaf/reader/LibraryBackup.java",
+      "app/src/main/java/org/openleaf/reader/LibraryRestore.java",
+      "app/src/main/java/org/openleaf/reader/OpenLeafNativeModule.kt",
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+      "app/src/main/java/org/openleaf/reader/TextCleanerActivity.java",
+      "app/src/main/java/org/openleaf/reader/core/AiAssist.java",
+      "app/src/main/java/org/openleaf/reader/core/BackupCapacity.java",
+      "app/src/main/java/org/openleaf/reader/core/BackupManifest.java",
+      "app/src/main/java/org/openleaf/reader/core/BackupStage.java",
+      "core-tests/AiAssistTest.java",
+      "core-tests/BackupCapacityTest.java",
+      "rn-shell/__tests__/shelfSelection.test.cjs",
+      "rn-shell/src/screens/ShelfScreen.tsx",
+      "rn-shell/src/specs/OpenLeafNativeModule.ts",
+      "报告/OpenLeaf技术栈评估与优化方案-2026-12-29.md"
+    ]
+  },
+  "environment": {
+    "os": "Windows",
+    "jdk": "17.0.21.1",
+    "node": "v26.13.1",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "OpenLeafDocuments (read-only AVD)",
+    "androidApi": "37",
+    "adbSerial": "emulator-5580",
+    "python": "3.13.0",
+    "git": "git version 2.56.1.windows.2",
+    "gradleWrapper": "9.4.1"
+  },
+  "commands": [
+    "npm.cmd test",
+    "npm.cmd run typecheck",
+    "npm.cmd run bundle:android",
+    "python -B -X utf8 validation/check_rn_bundle.py",
+    "python -B -X utf8 validation/run-core-tests.py --output-dir build/p0-review-1229/core",
+    "java -Xmx24m -Djava.io.tmpdir=build/p0-review-1229/core/tmp -cp build/p0-review-1229/core/classes BackupCapacityTest",
+    "./validation/build-current-ascii-android.ps1 -TargetAbi x86_64 -RequireMobi",
+    "./build/p0-review-1229/recheck.ps1 qa2",
+    "./build/p0-review-1229/checks.ps1 qa2",
+    "./build/p0-review-1229/device.ps1 qa2 @('epub','ai','backup','readback','capacity','restart','mobi')",
+    "./build/p0-review-1229/recheck.ps1 qa3",
+    "./build/p0-review-1229/device.ps1 qa3 @('epub')",
+    "./validation/rotate-build-runs.ps1 -RunName <run> -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "RN",
+      "name": "书架及 RN 回归",
+      "status": "PASS",
+      "passed": 63,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/rn.log"
+      ]
+    },
+    {
+      "id": "TS",
+      "name": "类型及独立 bundle 比对",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/typecheck.log",
+        "build/p0-review-1229/verify.log"
+      ]
+    },
+    {
+      "id": "CORE",
+      "name": "自动发现 JVM 回归",
+      "status": "PASS",
+      "passed": 169,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/core/results.json"
+      ]
+    },
+    {
+      "id": "HEAP",
+      "name": "24 MiB 堆搬运 64 MiB、低空间模拟与取消",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/heap.log"
+      ]
+    },
+    {
+      "id": "UNIT",
+      "name": "Android 单测",
+      "status": "PASS",
+      "passed": 84,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/unit-summary.json"
+      ]
+    },
+    {
+      "id": "LINT",
+      "name": "Android Lint（0 错误、304 警告）",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/qa2-checks.log",
+        "build/p0-review-1229/lint-summary.log"
+      ]
+    },
+    {
+      "id": "AI",
+      "name": "受控 HTTP 拦截 6 组正文与 4 组 UI 取消",
+      "status": "PASS",
+      "passed": 10,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/qa2-ai.log"
+      ]
+    },
+    {
+      "id": "DEL-ZIP",
+      "name": "原生桥回执、SAF 原件与副本、32 MiB 取消和恢复、备份往返",
+      "status": "PASS",
+      "passed": 9,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/qa2-backup.log"
+      ]
+    },
+    {
+      "id": "ZIP-READ",
+      "name": "界面回读、损坏拒绝、事务与进度保护",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/qa2-readback.log"
+      ]
+    },
+    {
+      "id": "ZIP-LIMIT",
+      "name": "4999/5000 条恢复通过；5001 条拒绝，目标写入 0 字节",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/qa2-capacity.log"
+      ]
+    },
+    {
+      "id": "RESTART",
+      "name": "恢复中断后新进程核对",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/qa2-inspect-during-write.log",
+        "build/p0-review-1229/qa2-inspect-before-commit.log",
+        "build/p0-review-1229/qa2-retry-after-kill.log",
+        "build/p0-review-1229/qa2-retry-split-prefs.log"
+      ]
+    },
+    {
+      "id": "MOBI",
+      "name": "MOBI JNI 样本",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/qa2-mobi.log"
+      ]
+    },
+    {
+      "id": "EPUB",
+      "name": "打开、跨章搜索、字号重排书签定位",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/p0-review-1229/qa3-epub.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "bytes": 286154,
+      "sha256": "96a5003c4a28bcbf9d7d516030b13acc329b0bfc8395b6081e47ced48a14f392",
+      "run": "qa2",
+      "snapshotId": "17046eacc9ce17a19ff3dfe0900c0b2236bb8cb5a8975a1e6a8fc86a2dbb6f4d",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionCode": "84",
+      "versionName": "0.72.0"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "bytes": 48338524,
+      "sha256": "0c1d66d898aa1afd3258cdc976a694766b8995cf68c630954206d8d1fcfabb1b",
+      "run": "qa2",
+      "snapshotId": "17046eacc9ce17a19ff3dfe0900c0b2236bb8cb5a8975a1e6a8fc86a2dbb6f4d",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionCode": "84",
+      "versionName": "0.72.0"
+    },
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "bytes": 286154,
+      "sha256": "96a5003c4a28bcbf9d7d516030b13acc329b0bfc8395b6081e47ced48a14f392",
+      "run": "qa3",
+      "snapshotId": "8582dcb2c157b87ff5198b1e96af0a65d665bdab3149aefd9389b2b9b35ad57a",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionCode": "84",
+      "versionName": "0.72.0"
+    },
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "bytes": 48338503,
+      "sha256": "9cc1459af0e5a7e5ad3c5cdafcb66666216b6efbb2a126b59097c2de4f04f84d",
+      "run": "qa3",
+      "snapshotId": "8582dcb2c157b87ff5198b1e96af0a65d665bdab3149aefd9389b2b9b35ad57a",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionCode": "84",
+      "versionName": "0.72.0"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "app/src/main/cpp/libmobi/tests/samples/sample-ncx.mobi",
+      "sha256": "bb33217f3369d8ca6c5a373ca8e21a151be5494f5de6623aa9e7f42fb5fed743"
+    },
+    {
+      "path": "app/src/main/cpp/libmobi/tests/samples/sample-cp1252.mobi",
+      "sha256": "e77aa8f99d65f12bc7b5d71f272a2a4a8f36fe6d5c00e9b95c8a926b145ad088"
+    },
+    {
+      "path": "app/src/main/cpp/libmobi/tests/samples/sample-unicode-uncompressed.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "path": "app/src/main/cpp/libmobi/tests/samples/sample-textread.mobi",
+      "sha256": "151c8169b2933b1aafa60df3fd4a50c222952e891adf58d5a797a27270c23371"
+    },
+    {
+      "path": "validation/fixtures/backup/corrupt-backup.zip",
+      "sha256": "6027acfaf6d4148acb0429b9b815e6e9310955f8a297eb028ab09efe00948522"
+    },
+    {
+      "path": "validation/fixtures/backup/corrupt-bad-hash.zip",
+      "sha256": "a4dc741dc9efddb7fbbf72e3ebd38b361d51c9dd6ca37d11ad3dfd83ffeac2cc"
+    },
+    {
+      "path": "validation/fixtures/backup/corrupt-bad-json.zip",
+      "sha256": "ec63599debed4f53a6dcc9e36eac84c081aee6337384b1ac937d01c045134af5"
+    },
+    {
+      "path": "validation/fixtures/backup/corrupt-truncated.zip",
+      "sha256": "3bb55f60c59b826fc0b5f5f45a87302c2437176a0761169ba3caf7e6dc131751"
+    },
+    {
+      "path": "validation/fixtures/backup/current-v6-valid.zip",
+      "sha256": "b4390a69db4f295c27af1e7d0c312a3aa452379f9dc031c5e247f81072a9b149"
+    },
+    {
+      "path": "validation/fixtures/backup/historical-v4-synthetic.zip",
+      "sha256": "4c53584985c9870bef760c31c327f1abea8349393af705880b9ace6232cd4b63"
+    },
+    {
+      "path": "validation/fixtures/backup/historical-v5-synthetic.zip",
+      "sha256": "8389d586e743b7044e330bf77e35dde023d4f23ac87d8981e94e5f36b97b769e"
+    }
+  ],
+  "limitations": [
+    "QA2 为三项功能验收包；QA3 仅修改 EPUB 调试测试字号入口，复核 905 项输入，产品代码一致。",
+    "CatalogProtocolTest.java：依赖 Android 运行时和 org.json，按 core runner 默认排除。",
+    "隔离模拟器与合成夹具；AI 请求由测试进程内 OkHttp 拦截，无外部服务或真实凭据；低空间为策略模拟，未填满设备。",
+    "不包含生产发布、个人书库或真实历史备份迁移保证。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "rotation": [
+    {
+      "file": "rotation-openleaf-ascii-qa-20261229-095603-110.json",
+      "failed": 0,
+      "removed": 0
+    },
+    {
+      "file": "rotation-openleaf-ascii-qa-20261229-100932-229.json",
+      "failed": 0,
+      "removed": 0
+    },
+    {
+      "file": "rotation-p0-1229-qa1.json",
+      "failed": 0,
+      "removed": 0
+    },
+    {
+      "file": "rotation-p0-1229-qa2.json",
+      "failed": 0,
+      "removed": 0
+    },
+    {
+      "file": "rotation-p0-1229-qa3.json",
+      "failed": 0,
+      "removed": 0
+    },
+    {
+      "file": "rotation-p0-review-1229.json",
+      "failed": 0,
+      "removed": 0
+    }
+  ],
+  "baseline": {
+    "commit": "d77489d",
+    "preexisting": "b71f739",
+    "evidence": [
+      "build/p0-review-1229/baseline-install.log",
+      "build/p0-review-1229/baseline-ai.log",
+      "build/p0-review-1229/baseline-backup.log",
+      "build/p0-review-1229/shelf-red.log",
+      "build/p0-review-1229/candidate-build.log",
+      "build/p0-review-1229/baseline2-epub.log",
+      "build/p0-review-1229/qa1-epub.log",
+      "build/p0-review-1229/qa2-epub.log"
+    ]
+  }
+}

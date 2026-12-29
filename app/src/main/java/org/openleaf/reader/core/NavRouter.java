@@ -7,9 +7,7 @@ package org.openleaf.reader.core;
  * 唯一真源。每条 {@link Route} 都带 {@code explanation}：旧入口必须给出可解释的
  * 跳转说明，绝不静默丢失。
  *
- * <p>边界：本轮 I3 只建立「扩展」一级目的地并以真实边界文案承载；
- * 旧「关于 → 应用插件」不直接跳转 PluginActivity（P1-A 才填真实内容），
- * 因此该路由的 {@code targetActivity} 为 null。
+ * <p>扩展一级页承载真实「已安装」列表和发现边界；扩展包兼容入口由一级页承载。
  */
 public final class NavRouter {
 
@@ -65,7 +63,7 @@ public final class NavRouter {
                 return route(NavDestination.SHELF, null, "旧「书库 tab=0」直达书库");
             case 1:
                 return route(NavDestination.MEDIA, null,
-                        "旧「发现 tab=1」的来源入口已迁到「媒体」；插件发现请到「扩展」");
+                        "旧「发现 tab=1」的来源入口已迁到「媒体」；扩展包发现请到「扩展包」");
             case 2:
                 return route(NavDestination.MINE, null,
                         "旧「关于 tab=2」已归入「我的 → 数据与设置」");
@@ -79,6 +77,13 @@ public final class NavRouter {
                 return route(NavDestination.SHELF, null,
                         "未知旧 tab=" + legacyTab + "，已安全回落到书库");
         }
+    }
+
+    /** Named legacy entry wins over the numeric fallback; null means no legacy request. */
+    public static Route fromLegacyIntent(String entry, Integer legacyTab) {
+        if (entry != null && !entry.trim().isEmpty()) return fromLegacyEntry(entry);
+        if (legacyTab != null) return fromLegacyTab(legacyTab);
+        return entry == null ? null : fromLegacyEntry(entry);
     }
 
     /**
@@ -96,9 +101,11 @@ public final class NavRouter {
                 || contains(lower, "导入") || contains(lower, "folderimport")) {
             return route(NavDestination.SHELF, null, "旧「" + key + "」直达书库导入");
         }
+        // 旧入口 key 必须识别历史字面量，不能随 UI 文案改名（保持向后兼容）
         if (contains(lower, "插件") || contains(lower, "plugin") || contains(lower, "text-audit")) {
+            String section = contains(lower, "发现") || contains(lower, "discover") ? "发现" : "已安装";
             return route(NavDestination.EXTENSIONS, null,
-                    "旧「" + key + "」指向「扩展」一级目的地；本轮只呈现真实边界，不直接跳转插件管理");
+                    "旧「" + key + "」已迁到「扩展包 → " + section + "」");
         }
         if (contains(lower, "发现") || contains(lower, "legado") || contains(lower, "catalog")
                 || contains(lower, "opds") || contains(lower, "mediasource")
@@ -127,11 +134,22 @@ public final class NavRouter {
         return NavDestination.fromId(id);
     }
 
-    /** 按显示顺序返回四个目的地，供底栏与宽屏侧栏共用单一真源。 */
+    /** 按历史顺序返回全部内部目的地。可见导航使用 primaryDestinations。 */
     public static NavDestination[] destinations() {
         NavDestination[] ordered = new NavDestination[NavDestination.count()];
         for (NavDestination d : NavDestination.values()) ordered[d.displayOrder()] = d;
         return ordered;
+    }
+
+    /** Shared display order for the bottom navigation and the wide-screen sidebar. */
+    public static NavDestination[] primaryDestinations() {
+        return new NavDestination[]{NavDestination.SHELF, NavDestination.EXPLORE,
+                NavDestination.MEDIA, NavDestination.MINE};
+    }
+
+    /** The extension page is an internal route under Mine, not a separate visible tab. */
+    public static NavDestination primarySelection(NavDestination destination) {
+        return destination == NavDestination.EXTENSIONS ? NavDestination.MINE : destination;
     }
 
     private static boolean contains(String haystack, String needle) {
