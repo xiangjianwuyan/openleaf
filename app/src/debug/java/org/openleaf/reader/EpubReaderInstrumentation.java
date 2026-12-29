@@ -220,11 +220,13 @@ public final class EpubReaderInstrumentation extends Instrumentation {
             if (!ready.get()) SystemClock.sleep(50);
         }
         require(ready.get(), "one case-insensitive hit");
+        // 跨章跳转先异步采集原页 CFI；旧页仍可处于 ready，必须等新一代页面完成加载。
+        int searchGeneration = intField("generation");
         runOnMainSync(() -> {
             android.widget.ListView list = (android.widget.ListView) dialog.getWindow().getDecorView().findViewWithTag("epub-search-results");
             list.performItemClick(list.getChildAt(0), 0, list.getItemIdAtPosition(0));
         });
-        require(awaitReady(8000) && intField("chapter") == 1, "original chapter 2 opens");
+        require(awaitReload(searchGeneration, 8000) && intField("chapter") == 1, "original chapter 2 opens");
         require(intField("pageIndex") > 0, "hit must not land on the first page");
         require("true".equals(evaluate("(() => {const e=Array.from(document.querySelectorAll('p')).find(x=>x.textContent.includes('anchor chapter 2.'));return Array.from(e.getClientRects()).some(r=>r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight)})()")), "matching paragraph visible");
     }
@@ -245,15 +247,16 @@ public final class EpubReaderInstrumentation extends Instrumentation {
         invoke("load", 0, 0);
         require(awaitReady(8000) && intField("chapter") == 0, "moved away from bookmark");
         int newFont = oldFont <= 22 ? 32 : 14;
-        setIntField("font", newFont);
+        // 共享排版设置是重排时的字号来源；仅反射改字段会被旧偏好覆盖。
         int generation = intField("generation");
-        invoke("reloadCurrent");
+        invoke("changeFont", newFont - oldFont, null);
         require(awaitReload(generation, 15000), "font reflow ready");
         assertRenderedFont(newFont);
         invoke("showBookmarks");
         clickContentsNode(label);
+        int bookmarkGeneration = intField("generation");
         clickContentsNode("跳转");
-        require(awaitReady(8000) && intField("chapter") == 1, "bookmark chapter reopened");
+        require(awaitReload(bookmarkGeneration, 8000) && intField("chapter") == 1, "bookmark chapter reopened");
         int newPage = intField("pageIndex");
         require(newPage != page, "fixture must distinguish new layout from the saved page number");
         require("true".equals(evaluate("(() => {const e=document.querySelector('[data-cfi=\"" + loc.pathString()                + "\"]'); if(!e)return false; const w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);"
