@@ -95,7 +95,7 @@ Android 宿主读取 APK 内的 `app/src/main/assets/index.android.bundle`，Gra
 
 ## 参与贡献
 
-提交问题请写明应用版本、Android 版本、设备型号、复现步骤、预期与实际结果；附带的故障文件请使用可公开授权的最小样本，不要上传私人书库、签名或密钥。Pull Request 请说明改动范围、验证证据与回退方式，并先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+有问题或建议请到 [GitHub Issues](https://github.com/xiangjianwuyan/openleaf/issues) 反馈：提交问题请写明应用版本、Android 版本、设备型号、复现步骤、预期与实际结果；附带的故障文件请使用可公开授权的最小样本，不要上传私人书库、签名或密钥。Pull Request 请说明改动范围、验证证据与回退方式，并先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 致谢与许可
 
