@@ -10,7 +10,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.openleaf.reader.core.BackupBookFiles;
 import org.openleaf.reader.core.BackupManifest;
-import org.openleaf.reader.core.BookParser;
+import org.openleaf.reader.core.BackupCapacity;
+import org.openleaf.reader.core.BackupStage;
 import org.openleaf.reader.core.ContentContracts;
 
 import java.io.BufferedInputStream;
@@ -25,7 +26,6 @@ import java.security.NoSuchAlgorithmException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,7 +46,6 @@ import java.util.zip.ZipOutputStream;
 public final class LibraryBackup {
     private static final String MANIFEST = "manifest.json";
     private static final int BUFFER = 64 * 1024;
-    private static final long MAX_BOOK_BYTES = BookParser.MAX_IMPORT_BYTES;
 
     /** 参与备份的数据表（顺序即恢复写入顺序，保证外键先行）。 */
     private static final String[] TABLES = {
@@ -75,11 +74,51 @@ public final class LibraryBackup {
 
     /** 导出到输出流；parts 决定包含哪些能力段。返回生成的清单条目数。 */
     public int export(OutputStream out, Set<BackupManifest.Part> parts) throws Exception {
+        try (Prepared prepared = prepare(parts)) { return prepared.writeTo(out); }
+    }
+
+    /** 先在私有缓存中生成可恢复的完整快照，直到容量与清单通过才允许创建外部文档。 */
+    Prepared prepare(Set<BackupManifest.Part> parts) throws Exception {
         missingFiles.clear();
-        ZipOutputStream zip = new ZipOutputStream(out);
-        zip.setLevel(6);
+        BackupStage stage = new BackupStage(context.getCacheDir());
+        try {
+            // ZIP 关闭时释放压缩器，但保留暂存文件供系统选择保存位置后使用。
+            int count;
+            try (ZipOutputStream zip = new ZipOutputStream(new java.io.BufferedOutputStream(stage, BUFFER) {
+                @Override public void close() throws IOException { flush(); }
+            })) {
+                zip.setLevel(6);
+                count = buildArchive(zip, parts);
+            }
+            return new Prepared(stage, count, missingFiles());
+        } catch (Exception | Error failure) {
+            try { stage.close(); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
+        }
+    }
+
+    /** 选择器返回时复制同一份已校验的归档，避免预检与实际导出使用不同的书库快照。 */
+    static final class Prepared implements AutoCloseable {
+        private final BackupStage stage;
+        private final int count;
+        final List<String> missing;
+        Prepared(BackupStage stage, int count, List<String> missing) {
+            this.stage = stage;
+            this.count = count;
+            this.missing = missing;
+        }
+        int writeTo(OutputStream out) throws IOException {
+            stage.copy(0, stage.size(), out);
+            out.flush();
+            return count;
+        }
+        @Override public void close() throws IOException { stage.close(); }
+    }
+
+    private int buildArchive(ZipOutputStream zip, Set<BackupManifest.Part> parts) throws Exception {
+        BackupCapacity budget = new BackupCapacity();
+        budget.begin(MANIFEST);
         List<BackupManifest.Entry> entries = new ArrayList<>();
-        Map<String, byte[]> dataPayloads = new LinkedHashMap<>();
 
         SQLiteDatabase db = database.getReadableDatabase();
         db.beginTransaction();
@@ -91,7 +130,9 @@ public final class LibraryBackup {
                 byte[] payload = exportTable(db, table);
                 if (payload == null) continue;
                 String path = "data/" + table + ".json";
-                dataPayloads.put(path, payload);
+                budget.begin(path);
+                budget.add(payload.length);
+                writeEntry(zip, path, payload);
                 entries.add(new BackupManifest.Entry(path, BackupManifest.EntryKind.DATA,
                         sha(payload), payload.length, part.name()));
             }
@@ -106,7 +147,9 @@ public final class LibraryBackup {
             byte[] payload = exportReaderPrefs();
             if (payload != null && payload.length > 2) {
                 String path = "data/reader_prefs.json";
-                dataPayloads.put(path, payload);
+                budget.begin(path);
+                budget.add(payload.length);
+                writeEntry(zip, path, payload);
                 entries.add(new BackupManifest.Entry(path, BackupManifest.EntryKind.DATA,
                         sha(payload), payload.length, BackupManifest.Part.LIBRARY.name()));
             }
@@ -122,7 +165,7 @@ public final class LibraryBackup {
                         // 本地书：路径、哈希、字节数、条目顺序、进度文案全部保持原样
                         stage("正在打包书文件 " + record.title);
                         String path = "files/" + record.id + extensionOf(record.file);
-                        entries.add(writeFileEntry(zip, path, file));
+                        entries.add(writeFileEntry(zip, budget, path, file));
                         continue;
                     } else {
                         // 本地副本不可用（SAF 引用书的 file 为空，或本地文件被删）：
@@ -141,7 +184,7 @@ public final class LibraryBackup {
                             stage("正在打包书文件 " + record.title);
                             String path = "files/" + record.id + BackupBookFiles.extensionFor(
                                     record.file, record.format, record.title);
-                            entries.add(writeFileEntry(zip, path, staged));
+                            entries.add(writeFileEntry(zip, budget, path, staged));
                         } finally {
                             if (staged.exists() && !staged.delete())
                                 android.util.Log.w("LibraryBackup", "Could not remove staged SAF backup file");
@@ -150,10 +193,6 @@ public final class LibraryBackup {
                 }
             }
         }
-
-        // 数据段写入
-        for (Map.Entry<String, byte[]> data : dataPayloads.entrySet())
-            writeEntry(zip, data.getKey(), data.getValue());
 
         List<BackupManifest.Issue> issues = selfCheck(BackupManifest.SCHEMA_VERSION, entries);
         if (!issues.isEmpty()) throw new IOException("备份清单自检失败：" + issues.get(0));
@@ -174,6 +213,14 @@ public final class LibraryBackup {
         }
         manifest.put("entries", array);
         byte[] manifestBytes = manifest.toString().getBytes(StandardCharsets.UTF_8);
+        // 核对实测载荷与最终序列化清单的总字节数，包含清单自身且只计一次。
+        BackupCapacity complete = new BackupCapacity();
+        for (BackupManifest.Entry entry : entries) {
+            complete.begin(entry.path);
+            complete.add(entry.size);
+        }
+        complete.begin(MANIFEST);
+        complete.add(manifestBytes.length);
         writeEntry(zip, MANIFEST, manifestBytes);
 
         zip.finish();
@@ -204,8 +251,7 @@ public final class LibraryBackup {
      * {book_id,suffix,type,value}，恢复时按书 id 重映射后写回目标设备的 prefs。
      */
     private byte[] exportReaderPrefs() throws Exception {
-        JSONObject section = new JSONObject();
-        JSONArray rows = new JSONArray();
+        JsonRows rows = new JsonRows(new JSONObject());
         SharedPreferences prefs = context.getSharedPreferences("reader", Context.MODE_PRIVATE);
         String[] suffixes = {"anchor_", "chapter_", "offset_", "bottom_", "lineFraction_",
                 "progress_", "text_layout_version_", "opened_", "pdf_page_", "pdf_count_",
@@ -231,8 +277,7 @@ public final class LibraryBackup {
             row.put("value", String.valueOf(value));
             rows.put(row);
         }
-        section.put("rows", rows);
-        return section.toString().getBytes(StandardCharsets.UTF_8);
+        return rows.finish();
     }
 
     /** 把一张表导出为 {columns:[], rows:[]}，剥离设备字段。 */
@@ -247,8 +292,10 @@ public final class LibraryBackup {
         Cursor c = db.query(table, null, selection, null, null, null, null);
         try {
             String[] columns = c.getColumnNames();
-            JSONArray rows = new JSONArray();
+            JsonRows rows = new JsonRows(new JSONObject().put("table", table)
+                    .put("columns", new JSONArray(Arrays.asList(columns))));
             while (c.moveToNext()) {
+                BackupCapacity.checkCancelled();
                 JSONObject row = new JSONObject();
                 for (int i = 0; i < columns.length; i++) {
                     String column = columns[i];
@@ -262,12 +309,38 @@ public final class LibraryBackup {
                 }
                 rows.put(row);
             }
-            JSONObject payload = new JSONObject();
-            payload.put("table", table);
-            payload.put("columns", new JSONArray(Arrays.asList(columns)));
-            payload.put("rows", rows);
-            return payload.toString().getBytes(StandardCharsets.UTF_8);
+            return rows.finish();
         } finally { c.close(); }
+    }
+
+    /** 逐行序列化并在累积前核对 UTF-8 长度，避免超大表先构建整棵 JSON 再发现超限。 */
+    private static final class JsonRows {
+        private final java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        private boolean first = true;
+
+        JsonRows(JSONObject header) throws IOException {
+            String prefix = header.toString();
+            append(prefix.substring(0, prefix.length() - 1) + (header.length() == 0 ? "" : ",") + "\"rows\":[");
+        }
+
+        void put(JSONObject row) throws IOException {
+            if (!first) append(",");
+            append(row.toString());
+            first = false;
+        }
+
+        private void append(String text) throws IOException {
+            BackupCapacity.checkCancelled();
+            byte[] part = text.getBytes(StandardCharsets.UTF_8);
+            if (part.length > BackupCapacity.MAX_JSON_BYTES - bytes.size())
+                throw new IOException("备份数据段过大，请缩小备份范围");
+            bytes.write(part);
+        }
+
+        byte[] finish() throws IOException {
+            append("]}");
+            return bytes.toByteArray();
+        }
     }
 
     private static final class FileRecord {
@@ -302,36 +375,44 @@ public final class LibraryBackup {
      * 将 SAF 引用书先暂存到私有缓存，再写入 ZIP。这样授权失效或读取中断时，
      * 可以按缺失文件继续生成结构完整的部分备份，而不会留下半个 ZIP 条目。
      */
-    private File stageReferencedFile(SQLiteDatabase db, FileRecord record) {
+    private File stageReferencedFile(SQLiteDatabase db, FileRecord record) throws IOException {
         String sourceUri = lookupSourceUri(db, record.id);
         if (sourceUri == null) return null;
         Uri uri = Uri.parse(sourceUri);
         if (!"content".equalsIgnoreCase(uri.getScheme())) return null;
 
+        BackupCapacity capacity = new BackupCapacity();
+        capacity.begin("files/reference");
         File staged = null;
         boolean complete = false;
         try {
             staged = File.createTempFile("olbook-archive-", ".part", context.getCacheDir());
-            InputStream raw = context.getContentResolver().openInputStream(uri);
-            if (raw == null) throw new IOException("SAF 输入流为空");
+            // 提供器读失败沿用缺项提示；私有暂存写失败、容量不足和中断均必须向上传递。
+            InputStream raw;
+            try { raw = context.getContentResolver().openInputStream(uri); }
+            catch (IOException | SecurityException unavailable) { BackupCapacity.checkCancelled(); return null; }
+            if (raw == null) return null;
             try (InputStream in = new BufferedInputStream(raw);
                  OutputStream out = new FileOutputStream(staged)) {
                 byte[] buffer = new byte[BUFFER];
-                long total = 0;
-                int n;
-                while ((n = in.read(buffer)) != -1) {
+                long reserved = 0;
+                while (true) {
+                    int n;
+                    try { n = in.read(buffer); }
+                    catch (IOException | SecurityException unavailable) { BackupCapacity.checkCancelled(); return null; }
+                    if (n == -1) break;
                     if (n == 0) continue;
-                    if (n > MAX_BOOK_BYTES - total)
-                        throw new IOException("引用书文件超过 " + (MAX_BOOK_BYTES / (1024 * 1024)) + " MiB 上限");
+                    capacity.add(n);
+                    if (reserved < n) {
+                        reserved = 1024 * 1024;
+                        BackupCapacity.requireSpace(staged.getUsableSpace(), reserved);
+                    }
+                    reserved -= n;
                     out.write(buffer, 0, n);
-                    total += n;
                 }
             }
             complete = true;
             return staged;
-        } catch (Exception ignored) {
-            // 授权失效、超限或读取异常均沿用原有“记录缺失并继续导出”语义。
-            return null;
         } finally {
             if (!complete && staged != null && staged.exists() && !staged.delete())
                 android.util.Log.w("LibraryBackup", "Could not remove incomplete SAF backup file");
@@ -344,8 +425,9 @@ public final class LibraryBackup {
     }
 
     /** 写书文件时按块计算实际字节数和 SHA-256，不在堆上保留整本书。 */
-    private BackupManifest.Entry writeFileEntry(ZipOutputStream zip, String path, File file)
+    private BackupManifest.Entry writeFileEntry(ZipOutputStream zip, BackupCapacity budget, String path, File file)
             throws IOException {
+        budget.begin(path);
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
@@ -361,8 +443,7 @@ public final class LibraryBackup {
             int n;
             while ((n = in.read(buffer)) != -1) {
                 if (n == 0) continue;
-                if (n > MAX_BOOK_BYTES - size)
-                    throw new IOException("书文件超过 " + (MAX_BOOK_BYTES / (1024 * 1024)) + " MiB 上限");
+                budget.add(n);
                 zip.write(buffer, 0, n);
                 digest.update(buffer, 0, n);
                 size += n;

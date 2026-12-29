@@ -138,7 +138,9 @@ public final class BackupReadbackInstrumentation extends Instrumentation {
             byte[] changed = "[ ]".getBytes(java.nio.charset.StandardCharsets.UTF_8);
             byte[] control = restoreFixture(original, original);
             LibraryRestore restore = new LibraryRestore(app, null);
-            require(restore.preflight(new java.io.ByteArrayInputStream(control)).ok(), "intact control must pass preflight");
+            try (var plan = restore.preflight(new java.io.ByteArrayInputStream(control))) {
+                require(plan.ok(), "intact control must pass preflight");
+            }
             Files.write(file.toPath(), restoreFixture(original, changed));
             var uri = DocumentsContract.buildDocumentUri(BulkFixtureProvider.AUTHORITY, id);
             var request = BackupActivity.class.getDeclaredField("IMPORT");
@@ -209,6 +211,7 @@ public final class BackupReadbackInstrumentation extends Instrumentation {
             entries.clear();
             entries.put("files/" + existing.getName(), archived);
             entries.put("data/media_sources.json", badSegment);
+            plan.close();
             plan = restore.preflight(new java.io.ByteArrayInputStream(commitFixture(entries)));
             require(plan.ok(), "collision fixture must pass preflight");
             try { restore.commit(plan); throw new AssertionError("colliding data committed"); }
@@ -217,6 +220,7 @@ public final class BackupReadbackInstrumentation extends Instrumentation {
             }
             require(java.util.Arrays.equals(original, Files.readAllBytes(existing.toPath())), "failed restore overwrote existing book bytes");
             entries.put("files/" + existing.getName(), original);
+            plan.close();
             plan = restore.preflight(new java.io.ByteArrayInputStream(commitFixture(entries)));
             require(plan.ok(), "matching file fixture must pass preflight");
             try { restore.commit(plan); throw new AssertionError("malformed data segment committed"); }
@@ -226,6 +230,7 @@ public final class BackupReadbackInstrumentation extends Instrumentation {
             entries.clear();
             var reserved = LibraryRestore.restorePartPath(fresh.toPath());
             entries.put("files/" + reserved.getFileName(), archived);
+            plan.close();
             plan = restore.preflight(new java.io.ByteArrayInputStream(commitFixture(entries)));
             require(plan.ok(), "reserved-name fixture must pass archive verification");
             try { restore.commit(plan); throw new AssertionError("archive used restore staging namespace"); }
@@ -233,6 +238,7 @@ public final class BackupReadbackInstrumentation extends Instrumentation {
                 require(expected.getMessage().contains("书文件名无效"), "reserved staging name not refused");
             }
             require(!Files.exists(reserved), "reserved name was created by archive");
+            plan.close();
             sendStatus(0, stream("COMMIT failure: new file cleaned; collision and reserved name refused; identical file reused; shelf IDs unchanged"));
         } finally {
             Files.deleteIfExists(fresh.toPath());
@@ -292,6 +298,7 @@ public final class BackupReadbackInstrumentation extends Instrumentation {
             require(prefs.edit().putInt("chapter_" + id, 9).commit(), "could not persist local progress fixture");
             restore.commit(plan);
             require(prefs.getInt("chapter_" + id, -1) == 9, "restore overwrote existing local progress");
+            plan.close();
             sendStatus(0, stream("PREFERENCES write failure reported after SQLite; retry stored integer and preserved newer local key"));
         } finally {
             app.deleteSharedPreferences(preferencesName);

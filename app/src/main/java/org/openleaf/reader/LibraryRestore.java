@@ -10,7 +10,9 @@ import org.json.JSONObject;
 import org.openleaf.reader.core.BackupManifest;
 import org.openleaf.reader.core.ContentContracts;
 
-import java.io.ByteArrayOutputStream;
+import org.openleaf.reader.core.BackupCapacity;
+import org.openleaf.reader.core.BackupStage;
+import java.security.MessageDigest;
 import java.io.File;
 import java.io.OutputStream;
 import java.io.IOException;
@@ -44,8 +46,6 @@ import java.util.zip.ZipInputStream;
 public final class LibraryRestore {
     private static final String MANIFEST = "manifest.json";
     private static final String PREFS_READER = "reader";
-    private static final int MAX_ENTRY_BYTES = 512 * 1024 * 1024;
-    private static final int MAX_FILES = 5000;
 
     private final Context context;
     private final LibraryDatabase database;
@@ -60,16 +60,17 @@ public final class LibraryRestore {
     }
 
     /** 预检结果：清单条目 + 重映射方案 + 问题列表。 */
-    public static final class Preflight {
+    public static final class Preflight implements AutoCloseable {
         public final JSONObject manifest;
         public final List<BackupManifest.Entry> entries;
         public final Map<String, String> bookIdMap;
         public final Map<String, String> folderIdMap;
         public final List<BackupManifest.Issue> issues;
-        public final Map<String, byte[]> payloads;
+        private final Payloads payloads;
+        @Override public void close() throws IOException { payloads.stage.close(); }
         Preflight(JSONObject manifest, List<BackupManifest.Entry> entries,
                   Map<String, String> bookIdMap, Map<String, String> folderIdMap,
-                  List<BackupManifest.Issue> issues, Map<String, byte[]> payloads) {
+                  List<BackupManifest.Issue> issues, Payloads payloads) {
             this.manifest = manifest; this.entries = entries; this.bookIdMap = bookIdMap;
             this.folderIdMap = folderIdMap; this.issues = issues; this.payloads = payloads;
         }
@@ -81,8 +82,18 @@ public final class LibraryRestore {
 
     /** 只读取证 + 校验 + 规划重映射，不修改任何数据。 */
     public Preflight preflight(InputStream in) throws Exception {
-        Map<String, byte[]> buffers = readZip(in);
-        byte[] manifestBytes = buffers.get(MANIFEST);
+        Payloads buffers = new Payloads(new BackupStage(context.getCacheDir()));
+        try {
+            buffers.readZip(in);
+            return inspect(buffers);
+        } catch (Exception | Error error) {
+            try { buffers.stage.close(); } catch (IOException cleanup) { error.addSuppressed(cleanup); }
+            throw error;
+        }
+    }
+
+    private Preflight inspect(Payloads buffers) throws Exception {
+        byte[] manifestBytes = buffers.json(MANIFEST);
         if (manifestBytes == null) throw new IOException("备份包缺少 manifest.json");
         JSONObject manifest = new JSONObject(new String(manifestBytes, StandardCharsets.UTF_8));
         int version = manifest.optInt("schemaVersion", -1);
@@ -103,12 +114,12 @@ public final class LibraryRestore {
 
         // 逐条校验实际载荷（哈希 + 字节数）
         for (BackupManifest.Entry e : entries) {
-            byte[] actual = buffers.get(e.path);
+            Payload actual = buffers.entries.get(e.path);
             if (actual == null) {
                 issues.add(new BackupManifest.Issue(e.path, "备份包缺少该条目", true));
                 continue;
             }
-            String hash = ContentContracts.hashHex(actual);
+            String hash = ContentContracts.toHex(actual.digest);
             BackupManifest.Issue bad = BackupManifest.verifyPayload(e, hash, actual.length);
             if (bad != null) issues.add(bad);
         }
@@ -121,8 +132,8 @@ public final class LibraryRestore {
                 stableBookIds.put(stripExtension(name), recoverableBookId(name, entry.sha256));
             }
         }
-        Map<String, String> bookMap = planIdMap(buffers.get("data/books.json"), "books", "id", stableBookIds);
-        Map<String, String> folderMap = planIdMap(buffers.get("data/folders.json"), "folders", "id", java.util.Collections.emptyMap());
+        Map<String, String> bookMap = planIdMap(buffers.json("data/books.json"), "books", "id", stableBookIds);
+        Map<String, String> folderMap = planIdMap(buffers.json("data/folders.json"), "folders", "id", java.util.Collections.emptyMap());
         return new Preflight(manifest, entries, bookMap, folderMap, issues, buffers);
     }
 
@@ -160,12 +171,13 @@ public final class LibraryRestore {
     /** Record an attempt before touching books, SQLite or reader preferences. */
     int commitTracked(Preflight plan) throws Exception {
         if (!plan.ok()) throw new IOException("备份未通过校验");
+        BackupCapacity.checkCancelled();
         // Bind all loaded entries, including legacy sidecars, without storing paths or titles.
         java.security.MessageDigest batchDigest = java.security.MessageDigest.getInstance("SHA-256");
         java.security.MessageDigest entryDigest = java.security.MessageDigest.getInstance("SHA-256");
-        for (String name : new java.util.TreeSet<>(plan.payloads.keySet())) {
+        for (String name : new java.util.TreeSet<>(plan.payloads.entries.keySet())) {
             batchDigest.update(entryDigest.digest(name.getBytes(StandardCharsets.UTF_8)));
-            batchDigest.update(entryDigest.digest(plan.payloads.get(name)));
+            batchDigest.update(plan.payloads.entries.get(name).digest);
         }
         String batch = ContentContracts.hashHex(batchDigest.digest());
         synchronized (TRACKED_RESTORE_LOCK) {
@@ -188,6 +200,8 @@ public final class LibraryRestore {
 
     /** 提交恢复：调用方须先 preflight 且 ok()==true。返回恢复的书籍数。 */
     public int commit(Preflight plan) throws Exception {
+        if (!plan.ok()) throw new IOException("备份未通过校验");
+        BackupCapacity.checkCancelled();
         SQLiteDatabase db = database.getWritableDatabase();
         int restoredBooks = 0;
         List<Path> createdBooks = new ArrayList<>();
@@ -210,7 +224,8 @@ public final class LibraryRestore {
                 String sourceBookId = stripExtension(archiveName);
                 String targetBookId = plan.bookIdMap.get(sourceBookId);
                 if (targetBookId == null) targetBookId = sourceBookId;
-                byte[] bytes = plan.payloads.get(e.path);
+                BackupCapacity.checkCancelled();
+                Payload bytes = plan.payloads.entries.get(e.path);
                 if (bytes == null) throw new IOException("书文件载荷缺失：" + e.path);
                 String fileName = targetBookId + extensionOf(archiveName);
                 if (fileName.isEmpty() || fileName.equals(".") || fileName.equals("..")
@@ -219,14 +234,14 @@ public final class LibraryRestore {
                     throw new IOException("备份中的书文件名无效");
                 }
                 Path dest = new File(bookDir, fileName).toPath();
-                writeOrReuseBook(dest, bytes, e.sha256, createdBooks);
+                writeOrReuseBook(dest, plan.payloads.stage, bytes, e.sha256, createdBooks);
                 newFileNames.put(sourceBookId, fileName);
             }
 
             // 非书媒体的 id 是确定性哈希，不参与 books.id 重映射；但下面的会话覆盖判定
             // 必须认得它们，否则恢复后本地同媒体同日的会话不会被替换，分列会重复累加。
             Set<String> mediaIds = new HashSet<>();
-            byte[] mediaPayload = plan.payloads.get("data/media_sources.json");
+            byte[] mediaPayload = plan.payloads.json("data/media_sources.json");
             if (mediaPayload != null) {
                 JSONArray mediaRows = new JSONObject(new String(mediaPayload, StandardCharsets.UTF_8))
                         .optJSONArray("rows");
@@ -246,7 +261,8 @@ public final class LibraryRestore {
                     "book_folders", "annotations", "ideas", "reading_time", "reading_sessions",
                     "media_sources", "media_time", "media_items", "asset_revisions", "online_books", "reader_prefs"};
             for (String table : order) {
-                byte[] payload = plan.payloads.get("data/" + table + ".json");
+                BackupCapacity.checkCancelled();
+                byte[] payload = plan.payloads.json("data/" + table + ".json");
                 if (payload == null) continue;
                 stage("正在恢复 " + table);
                 JSONObject section = new JSONObject(new String(payload, StandardCharsets.UTF_8));
@@ -296,6 +312,7 @@ public final class LibraryRestore {
                 }
             }
 
+            BackupCapacity.checkCancelled();
             db.setTransactionSuccessful();
             commitRequested = true;
         } finally {
@@ -321,7 +338,7 @@ public final class LibraryRestore {
         return restoredBooks;
     }
 
-    private void writeOrReuseBook(Path dest, byte[] bytes, String sha256, List<Path> created) throws IOException {
+    private void writeOrReuseBook(Path dest, BackupStage source, Payload bytes, String sha256, List<Path> created) throws IOException {
         // Restores targeting this library are serialized by its SQLite write transaction.
         Path pending = restorePartPath(dest);
         if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
@@ -329,17 +346,18 @@ public final class LibraryRestore {
             discardRestorePart(pending);
             return;
         }
+        BackupCapacity.requireSpace(dest.getParent().toFile().getUsableSpace(), bytes.length);
         discardRestorePart(pending);
         try {
             try (java.nio.channels.FileChannel file = java.nio.channels.FileChannel.open(pending,
                     StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
                 OutputStream out = java.nio.channels.Channels.newOutputStream(file);
-                int prefix = Math.min(bytes.length / 2, 65536);
+                long prefix = Math.min(bytes.length / 2, 65536);
                 if (prefix > 0) {
-                    out.write(bytes, 0, prefix);
+                    source.copy(bytes.offset, prefix, out);
                     stage("正在写入恢复书籍文件");
                 }
-                out.write(bytes, prefix, bytes.length - prefix);
+                source.copy(bytes.offset + prefix, bytes.length - prefix, out);
                 file.force(true);
             }
             // Same-directory rename is atomic. Check existing files while the library write transaction is held;
@@ -370,7 +388,7 @@ public final class LibraryRestore {
         Files.delete(pending);
     }
 
-    private static void requireMatchingBook(Path dest, int size, String sha256) throws IOException {
+    private static void requireMatchingBook(Path dest, long size, String sha256) throws IOException {
         if (Files.isRegularFile(dest, LinkOption.NOFOLLOW_LINKS) && Files.size(dest) == size) {
             try (InputStream in = Files.newInputStream(dest)) {
                 if (sha256.equalsIgnoreCase(ContentContracts.hashHex(in))) return;
@@ -641,25 +659,54 @@ public final class LibraryRestore {
         try { return c.moveToFirst() ? c.getInt(0) : 0; } finally { c.close(); }
     }
 
-    private Map<String, byte[]> readZip(InputStream in) throws IOException {
-        Map<String, byte[]> result = new LinkedHashMap<>();
-        ZipInputStream zip = new ZipInputStream(in);
-        ZipEntry entry;
-        int count = 0;
-        while ((entry = zip.getNextEntry()) != null) {
-            if (entry.isDirectory()) continue;
-            if (++count > MAX_FILES) throw new IOException("备份包条目过多");
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = zip.read(buf)) > 0) {
-                if (out.size() + n > MAX_ENTRY_BYTES) throw new IOException("单个条目超过 512 MiB");
-                out.write(buf, 0, n);
-            }
-            result.put(entry.getName(), out.toByteArray());
-            zip.closeEntry();
+    /** 索引只记录私有暂存文件内的偏移和实测摘要，ZIP 中的路径不参与暂存文件命名。 */
+    private static final class Payload {
+        final long offset, length;
+        final byte[] digest;
+        Payload(long offset, long length, byte[] digest) {
+            this.offset = offset;
+            this.length = length;
+            this.digest = digest;
         }
-        return result;
+    }
+
+    private static final class Payloads {
+        final BackupStage stage;
+        final Map<String, Payload> entries = new LinkedHashMap<>();
+        Payloads(BackupStage stage) { this.stage = stage; }
+
+        byte[] json(String name) throws IOException {
+            Payload data = entries.get(name);
+            return data == null ? null : stage.json(data.offset, data.length);
+        }
+
+        void readZip(InputStream in) throws Exception {
+            BackupCapacity budget = new BackupCapacity();
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] block = new byte[64 * 1024];
+            try (ZipInputStream zip = new ZipInputStream(in)) {
+                ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    BackupCapacity.checkCancelled();
+                    if (entry.isDirectory()) {
+                        if (zip.read() != -1) throw new IOException("备份目录不应包含数据");
+                        continue;
+                    }
+                    String path = entry.getName();
+                    if (!BackupManifest.safePath(path) || entries.containsKey(path))
+                        throw new IOException("备份条目路径无效或重复");
+                    budget.begin(path);
+                    long offset = stage.size();
+                    int n;
+                    while ((n = zip.read(block)) != -1) {
+                        budget.add(n);
+                        stage.write(block, 0, n);
+                        digest.update(block, 0, n);
+                    }
+                    entries.put(path, new Payload(offset, stage.size() - offset, digest.digest()));
+                }
+            }
+        }
     }
 
     private static BackupManifest.EntryKind parseKind(String value) {
