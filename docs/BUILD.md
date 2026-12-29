@@ -120,7 +120,7 @@ adb -s <serial> shell am instrument -w org.openleaf.reader.localreaderqa/org.ope
 npm run visualize
 ```
 
-该命令执行 `python validation/visualize_workflow.py`，把验证证据生成离线状态页。入口与说明见 [docs/visual-workflow.md](visual-workflow.md)。按时间累积的验证记录见 [VALIDATION.md](../VALIDATION.md)。
+该命令执行 `python validation/visualize_workflow.py`，把验证证据生成离线状态页。入口与说明见 [docs/visual-workflow.md](visual-workflow.md)。验证记录入口见 [VALIDATION.md](../VALIDATION.md)，历史验证原文与旧版发布说明归档在 [docs/archive/](archive/)。
 
 ## 常见问题
 

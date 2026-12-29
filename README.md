@@ -75,6 +75,7 @@ Android 宿主读取 APK 内的 `app/src/main/assets/index.android.bundle`，Gra
 | [docs/USAGE.md](docs/USAGE.md) | 使用指南：四屏入口、导入与整理规则、书内查找、隐私与格式边界 |
 | [docs/BUILD.md](docs/BUILD.md) | 构建环境、Android Studio、命令行、隔离 QA 包、CI 与常见问题 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 分层职责、主路径、代码地图与数据存储 |
+| [docs/archive/](docs/archive/) | 历史归档：旧版发布说明、早期验证原文与候选快照说明 |
 | [LEARNING_PATH.md](LEARNING_PATH.md) | 5 步学习路径：给想读代码、借鉴工程方法的人 |
 | [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) | 开发工作流、变更分类门禁与 Skills 路由 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献方式、评审模板与禁止提交的内容 |
