@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "OpenLeaf",
+    "gitAvailable": true,
+    "head": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "commitOrSnapshotId": "3011e26adeb33b8a7e082b513185be06e06b0bd33710d099c20df02390f484d1",
+    "snapshotAt": "2026-12-28T11:37:31.476766+00:00",
+    "checkedAt": "2026-12-28T19:41:40.895270+08:00",
+    "manifest": "build/s4-review-20261228-1925/after-manifest.json",
+    "before": "d675b189ae69396131baf87cb34171eb0ce0af7a36b43399b8dce99f007dd871"
+  },
+  "candidate": {
+    "sourceRef": "refs/heads/review/s4-gates-20261228",
+    "sourceSha": "97bbb18034d1014562e949be4aef7080ac76a59e",
+    "workspaceSnapshotId": "da79d27f8cc2f8fe2b9c5cca9047a707f5ae9b9f5b60ab88da35a7d5c2dd24eb",
+    "packageName": "org.openleaf.reader",
+    "versionName": "0.65.0",
+    "versionCode": 77,
+    "abi": "",
+    "bundleSha256": "",
+    "apkSha256": "",
+    "samePackageDeviceEvidence": "",
+    "snapshotAt": "2026-12-28T11:32:32.049996+00:00",
+    "baseSha": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+    "mergeBase": "5c20309a4f14f6494ec878e772f74a740ec0f494",
+    "tree": "0bf1e0b6cb41881879138f684c1e680f5e73e05c",
+    "parent": "bb031d8e3a9a619baad6a449a7eec4561b055bcc",
+    "patchSha256": "3c1c6f8dbcb2f1fe5a5cf23741a195c4d6842d71883e6c89eb91bb184df86d66"
+  },
+  "change": {
+    "goal": "S4 第三批：复验 C1，收紧 C2，按原纳入范围更新草稿 PR #2，核对 R1–R3。",
+    "expected": "编译及归档结果不可遗漏，歧义台账无法放行；新提交独立复验并对照两个事件的检查。",
+    "actual": "本地 29、主线候选 18 项自测通过；push #29、PR #30 共 6 个作业成功，保护仍 BLOCKED。",
+    "rootCauseEvidence": "本地汇总未读取归档步骤结果，JSON 默认覆盖重复键且接受非法常量，候选证据路径未核对。新增反例初次 17 项失败，修复后全部通过。",
+    "files": [
+      ".github/workflows/android.yml",
+      "validation/require_checks.py",
+      "validation/validate_archive.py",
+      "validation/test_classify_change_types.py",
+      "DEVELOPMENT_WORKFLOW.md"
+    ],
+    "prDelta": [
+      "DEVELOPMENT_WORKFLOW.md",
+      "validation/test_classify_change_types.py",
+      "validation/validate_archive.py"
+    ]
+  },
+  "environment": {
+    "python": "3.13.0",
+    "git": "git version 2.56.1.windows.2",
+    "jdk": "17.0.21.1",
+    "gradleWrapper": "9.4.1",
+    "androidCompileSdk": "37",
+    "node": "v26.13.1",
+    "os": "Windows",
+    "localVersion": "0.72.0 (84)",
+    "compileAbi": "x86_64",
+    "remote": "ubuntu-latest / JDK 17 / SDK 36 / Gradle 8.13 / Python 3.12 (workflow)"
+  },
+  "commands": [
+    "gradlew.bat --offline --no-daemon --max-workers=1 --console=plain '-Dorg.gradle.jvmargs=-Xmx1300m -XX:+UseSerialGC -Dfile.encoding=UTF-8' '-Pkotlin.compiler.execution.strategy=in-process' -PlocalReaderQa -PtargetAbi=x86_64 :app:compileDebugAndroidTestJavaWithJavac",
+    "python -X utf8 -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "git rev-list --max-count=10 HEAD; classify_git(push) and check_archive on historical blobs",
+    "git worktree add --detach <clean> 97bbb18034d1014562e949be4aef7080ac76a59e",
+    "python -B validation/classify_change_types.py --event pull_request --base 5c20309a4f14f6494ec878e772f74a740ec0f494 --head 97bbb18034d1014562e949be4aef7080ac76a59e --shadow",
+    "git diff --check origin/main HEAD",
+    "git push --no-follow-tags origin 97bbb18034d1014562e949be4aef7080ac76a59e:refs/heads/review/s4-gates-20261228 (HTTPS timeout)",
+    "gh api POST git/trees, git/commits; PATCH git/refs/heads/review/s4-gates-20261228 force=false",
+    "gh pr edit 2 -R xiangjianwuyan/openleaf --body-file build/s4-review-20261228-1925/pr-body-final.md",
+    "gh api GET pulls/2, pulls/2/reviews, branches/main, rules/branches/main, collaborators, actions/variables, compare, commits/<head>/check-runs, actions/runs/{52286748424,52286754718}/jobs",
+    "gh run download <run-id> -R xiangjianwuyan/openleaf -n change-classification",
+    "python -B build/s4-review-20261228-1925/rehearse.py",
+    "validation/rotate-build-runs.ps1 -RunName s4-review-20261228-1925 -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "C1",
+      "name": "本地 x86_64 QA Java 设备测试实编；初次参数拆分后引号修正",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/c1-compile.log",
+        "build/s4-review-20261228-1925/c1-quoted.log",
+        "build/s4-review-20261228-1925/c1-tests.log"
+      ]
+    },
+    {
+      "id": "C2",
+      "name": "本地分类与必需检查自测，含 17 个原始失败反例",
+      "status": "PASS",
+      "passed": 29,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/c2-red.log",
+        "build/s4-review-20261228-1925/c2-green.log",
+        "build/s4-review-20261228-1925/local-delta.patch",
+        "build/s4-review-20261228-1925/changes.json"
+      ]
+    },
+    {
+      "id": "C2-REPLAY",
+      "name": "历史相邻差异，2 组按原始内容校验归档",
+      "status": "PASS",
+      "passed": 9,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/replay.json"
+      ]
+    },
+    {
+      "id": "R1-CLEAN",
+      "name": "干净检出 499 个输入、9 个治理文件，运行主线自测",
+      "status": "PASS",
+      "passed": 18,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/candidate.json",
+        "build/s4-review-20261228-1925/candidate-manifest.json",
+        "build/s4-review-20261228-1925/clean-tests.log",
+        "build/s4-review-20261228-1925/shadow.json",
+        "build/s4-review-20261228-1925/pr2-delta.patch"
+      ]
+    },
+    {
+      "id": "R1-PR",
+      "name": "草稿 PR #2 头、父、树、文件和正文核对",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/push.json",
+        "build/s4-review-20261228-1925/pr-body-final.md",
+        "build/s4-review-20261228-1925/remote.json"
+      ]
+    },
+    {
+      "id": "R2-PUSH",
+      "name": "push #29 实际作业",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/ci-push/classification.json",
+        "build/s4-review-20261228-1925/remote.json"
+      ]
+    },
+    {
+      "id": "R2-PR",
+      "name": "PR #30 实际作业",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/ci-pr/classification.json",
+        "build/s4-review-20261228-1925/remote.json"
+      ]
+    },
+    {
+      "id": "R2-PROTECT",
+      "name": "main 必需检查启用",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "目标仍为旧工作流；仅作者有写权限，独立评审人未落实。授权范围为更新草稿和跟进 CI。",
+      "evidence": [
+        "build/s4-review-20261228-1925/before-remote.json",
+        "build/s4-review-20261228-1925/remote.json"
+      ]
+    },
+    {
+      "id": "R3",
+      "name": "原记录及换输入、换 APK、缺 APK 摘要、换 ABI 的身份演练",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/identity.json",
+        "build/s4-review-20261228-1925/after-manifest.json"
+      ]
+    },
+    {
+      "id": "ROTATE",
+      "name": "本次 run 轮换",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-review-20261228-1925/rotation.json"
+      ]
+    }
+  ],
+  "artifacts": [],
+  "fixtures": [
+    "isolated git history",
+    "S4 batch 2 historical digests"
+  ],
+  "limitations": [
+    "本地工作树与原生主线分开取证，未迁移应用代码。两次实际事件均为影子全量，纯归档和失败恢复仅本地验证。",
+    "R3 只复核历史摘要，未重新验包、运行设备或发布。未合并、未改保护或变量，未开始 S5。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false,
+    "signingChanged": false
+  },
+  "remote": {
+    "url": "https://github.com/xiangjianwuyan/openleaf/pull/2",
+    "checkedAt": "2026-12-28T11:40:33.821205+00:00",
+    "draft": true,
+    "protected": false,
+    "runs": [
+      "https://github.com/xiangjianwuyan/openleaf/actions/runs/52286748424",
+      "https://github.com/xiangjianwuyan/openleaf/actions/runs/52286754718"
+    ]
+  }
+}

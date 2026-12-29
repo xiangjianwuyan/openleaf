@@ -14,7 +14,12 @@ import android.util.AtomicFile;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.openleaf.reader.core.AutoRead;
 import org.openleaf.reader.core.BookParser;
+import org.openleaf.reader.core.ContentContracts;
+import org.openleaf.reader.core.ComicZipNames;
+import org.openleaf.reader.core.VeneraComicsFormat;
+import java.util.zip.ZipFile;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
@@ -30,7 +35,8 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.text.Normalizer;
+import static org.openleaf.reader.core.TagIndex.MAX_BOOK_TAGS;
+import static org.openleaf.reader.core.TagIndex.normalizeTag;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -103,6 +109,25 @@ public final class BookStore {
         ImportResult(Book book, boolean duplicate) {
             this.book = book;
             this.duplicate = duplicate;
+        }
+    }
+
+    /** 每个来源只占一个任务项；结果页按实际提交的作品统计，含部分成功及取消前的提交。 */
+    static final class ImportBatch {
+        int added, duplicates;
+        String firstBookId;
+        boolean stopped;
+        final List<String> failures = new ArrayList<>();
+
+        void record(ImportResult result) {
+            if (result.duplicate) duplicates++; else added++;
+            if (firstBookId == null && result.book != null) firstBookId = result.book.id;
+        }
+
+        ContentContracts.ItemState state() {
+            if (stopped) return ContentContracts.ItemState.PENDING;
+            if (!failures.isEmpty()) return ContentContracts.ItemState.FAILED;
+            return added > 0 ? ContentContracts.ItemState.DONE : ContentContracts.ItemState.DUPLICATE;
         }
     }
 
@@ -497,9 +522,6 @@ public final class BookStore {
         db.insertWithOnConflict("book_folders",null,values,SQLiteDatabase.CONFLICT_IGNORE);
     }
 
-    private static final int MAX_BOOK_TAGS = 24;
-    private static final int MAX_TAG_LENGTH = 32;
-
     List<String> tags(String bookId) throws IOException {
         ensureMigrated();
         return readTags(helper.getReadableDatabase(), bookId);
@@ -584,23 +606,6 @@ public final class BookStore {
         return result;
     }
 
-    private static String normalizeTag(String name) throws IOException {
-        if (name == null) throw new IOException("标签不能为空");
-        String label = Normalizer.normalize(name, Normalizer.Form.NFKC).trim();
-        if (label.isEmpty()) throw new IOException("标签不能为空");
-        if (label.codePointCount(0, label.length()) > MAX_TAG_LENGTH) throw new IOException("标签最多 32 个字符");
-        for (int offset = 0; offset < label.length();) {
-            int cp = label.codePointAt(offset);
-            int type = Character.getType(cp);
-            if (Character.isISOControl(cp) || type == Character.LINE_SEPARATOR
-                    || type == Character.PARAGRAPH_SEPARATOR || type == Character.SURROGATE) {
-                throw new IOException("标签不能包含换行或控制字符");
-            }
-            offset += Character.charCount(cp);
-        }
-        return label;
-    }
-
     Book find(String id) throws IOException {
         ensureMigrated();
         SQLiteDatabase db = helper.getReadableDatabase();
@@ -679,8 +684,13 @@ public final class BookStore {
         }
     }
 
-    private void requirePersistentRead(Uri uri) throws IOException {
+    /** 无论复制还是引用，都只接受文档提供器的地址，不从选择结果中打开任意磁盘路径。 */
+    private static void requireDocumentUri(Uri uri) throws IOException {
         if(uri==null||!"content".equals(uri.getScheme()))throw new IOException("请通过系统文件选择器授权原文件，不能导入临时路径");
+    }
+
+    private void requirePersistentRead(Uri uri) throws IOException {
+        requireDocumentUri(uri);
         // The opt-in debug provider is app-owned; fixtures never need a user grant.
         if((context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0
                 && (context.getPackageName()+".debugfixtures").equals(uri.getAuthority()))return;
@@ -695,7 +705,18 @@ public final class BookStore {
                         && android.provider.DocumentsContract.getTreeDocumentId(grant).equals(android.provider.DocumentsContract.getTreeDocumentId(uri)))return;
             } catch(IllegalArgumentException notTree) { /* Continue looking for a durable direct grant. */ }
         }
-        throw new IOException("未获得原文件的持久读取授权，请通过系统选择器重新选择文件或文件夹");
+        throw new IOException("未获得原文件的持久读取授权，请在系统选择器中从内部存储或其他支持长期授权的位置重新选择");
+    }
+
+    /** 仅单选或多选产生的原位引用需要新授权。目录已持有树授权，副本不占用文档授权名额。 */
+    private void retainReferenceRead(Uri uri, Uri tree) throws IOException {
+        if (tree != null) return;
+        requireDocumentUri(uri);
+        try {
+            context.getContentResolver().takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException | IllegalArgumentException unavailable) {
+            // 提供器可能只允许使用已有授权。入库前仍由 requirePersistentRead 核对实际持有的权限。
+        }
     }
 
     private static boolean referenced(SQLiteDatabase db,String id) {
@@ -762,7 +783,7 @@ public final class BookStore {
         return importUri(uri,cancellation,null);
     }
 
-    enum ImportPhase { COPY, VALIDATE, SAVE }
+    enum ImportPhase { COPY, VALIDATE, COMIC_PAGES, SAVE }
 
     interface ImportProgress {
         void onProgress(String name, ImportPhase phase, long bytes, long total);
@@ -807,6 +828,177 @@ public final class BookStore {
         return importReference(uri, displayName, format, cancellation, folderId, progress);
     }
 
+    /** 迁移 EhViewer 已完成的本地下载；数据库和下载目录均由调用方通过系统选择器提供。 */
+    ImportBatch importEhViewer(Uri databaseUri, Uri treeUri, CancellationSignal signal,
+                               ImportProgress progress) throws Exception {
+        checkCanceled(signal);
+        ensureMigrated();
+        if (databaseUri == null || treeUri == null) throw new IOException("没有选择 EhViewer 数据库或下载目录");
+        requireDocumentUri(databaseUri);
+        // 数据库和图片都只读一次；保存的是私有 CBZ，不要求提供器授予长期访问权。
+        requireDocumentUri(treeUri);
+        if (!android.provider.DocumentsContract.isTreeUri(treeUri)) throw new IOException("请选择下载目录");
+        return EhViewerImport.run(context, this, databaseUri, treeUri, signal, progress);
+    }
+
+    /** 将授权图片目录作为单本漫画入库，并复用现有 CBZ 校验与去重流程。 */
+    ImportResult importComicFolder(Uri treeUri, Uri directoryUri, CancellationSignal cancellation, String folderId,
+                                   ImportProgress progress, String title) throws Exception {
+        return importComicFolder(treeUri, directoryUri, cancellation, folderId, progress, title, null);
+    }
+
+    /**
+     * EhViewer 迁移入口：除目录本身外保留数据库中的下载时间（毫秒）。
+     * 时间只覆盖新建书籍；命中内容去重时继续保留现有书籍的原始时间。
+     */
+    ImportResult importComicFolder(Uri treeUri, Uri directoryUri, CancellationSignal cancellation, String folderId,
+                                   ImportProgress progress, String title, EhViewerImport.Download download) throws Exception {
+        if (treeUri == null || directoryUri == null) throw new IOException("没有选择漫画文件夹");
+        checkCanceled(cancellation);
+        ensureMigrated();
+        if (folderId != null) requireFolder(helper.getReadableDatabase(), folderId);
+        String displayName = title == null || title.trim().isEmpty() ? "本地漫画" : title.trim();
+        File archive = ComicFolderImport.createArchive(context, treeUri, directoryUri, cancellation);
+        try {
+            // 目录只作为合成输入，不登记为可删除原文件；优先使用清单书名，缺失时回退目录名。
+            return importContent(null, displayName, "comic", null, cancellation, folderId, progress,
+                    true, false, archive, null, null, download);
+        } finally {
+            if (archive.exists()) archive.delete();
+        }
+    }
+
+    /**
+     * 文件选择、扫描和任务重试的共同入口。来源可以是一本书、一个图片目录或含多本的归档。
+     * 明确的单本调用者继续使用 importUri，绝不把合集的第一本冒充整份文件。
+     */
+    ImportBatch importSelection(Uri uri, Uri tree, CancellationSignal signal, String folderId,
+                                ImportProgress progress, String knownName, String knownFormat) throws Exception {
+        checkCanceled(signal);
+        if (uri == null) throw new IOException("没有选择文件");
+        ImportBatch batch = new ImportBatch();
+        String name = knownName == null || knownName.isEmpty() ? displayName(uri, signal) : knownName;
+        if (VeneraComicsFormat.FOLDER.equals(knownFormat)) {
+            batch.record(importComicFolder(tree, uri, signal, folderId, progress, name));
+            return batch;
+        }
+        boolean manifestPackage = VeneraComicsFormat.isBundleName(name);
+        // Next 的合集本身也可以叫 .cbz。先按容器类型探测，再按实际成员决定复制或引用。
+        if (!manifestPackage && !"zip".equals(AutoRead.archiveKind(name))) {
+            if (!name.toLowerCase(Locale.ROOT).endsWith(".olbook")) retainReferenceRead(uri, tree);
+            batch.record(importUri(uri, signal, folderId, progress, name, knownFormat));
+            return batch;
+        }
+        return importArchive(uri, tree, signal, folderId, progress, name, manifestPackage
+                ? VeneraComicsImport.Mode.VENERA_X : VeneraComicsImport.Mode.CBZ_COLLECTION, null);
+    }
+
+    /** 显式转换才复制图片，普通 EPUB 和 PDF 保留各自的文档阅读路径。 */
+    ImportBatch importEpubComic(Uri uri, CancellationSignal signal, ImportProgress progress) throws Exception {
+        return importDocumentComic(uri, signal, progress, false);
+    }
+
+    ImportBatch importPdfComic(Uri uri, CancellationSignal signal, ImportProgress progress) throws Exception {
+        return importDocumentComic(uri, signal, progress, true);
+    }
+
+    /** 只提交完整的 CBZ，不把源文档登记为可删除来源，也不需要长期授权。 */
+    private ImportBatch importDocumentComic(Uri uri, CancellationSignal signal, ImportProgress progress,
+                                             boolean pdf) throws Exception {
+        checkCanceled(signal);
+        requireDocumentUri(uri);
+        ensureMigrated();
+        String name = displayName(uri, signal);
+        publish(progress, name, ImportPhase.COPY, 0, -1);
+        String format = pdf ? "pdf" : "epub";
+        if (!name.toLowerCase(Locale.ROOT).endsWith("." + format))
+            throw new IOException(pdf ? "请选择 PDF 文件" : "请选择图片型 EPUB 文件");
+        File staged = File.createTempFile("openleaf-" + format + "-comic-", ".cbz", context.getCacheDir());
+        try {
+            try (BookAccess access = BookAccess.source(context, uri, MAX_FILE, signal)) {
+                publish(progress, name, ImportPhase.VALIDATE, 0, -1);
+                java.util.function.BiConsumer<Integer, Integer> pages =
+                        (done, total) -> publish(progress, name, ImportPhase.COMIC_PAGES, done, total);
+                if (pdf) PdfComicImport.write(access.descriptor, staged, () -> checkCanceled(signal), pages);
+                else EpubComicImport.write(access.file, staged, () -> checkCanceled(signal), pages);
+            }
+            ImportBatch batch = new ImportBatch();
+            batch.record(importContent(null, name, "comic", null, signal, null, progress,
+                    true, false, staged, null, null, null));
+            return batch;
+        } finally {
+            if (staged.exists()) staged.delete();
+        }
+    }
+
+    /** 仅显式分册入口可把图片子目录当作独立作品，普通选择、扫描及历史任务不猜测分册意图。 */
+    ImportBatch importImageCollection(Uri uri, CancellationSignal signal, ImportProgress progress) throws Exception {
+        return importImageCollection(uri, signal, progress, null);
+    }
+
+    /** 仅图片 ZIP 可在工作线程等待本次分册决定，确认后沿用已打开的文档，兼容一次性管道。 */
+    ImportBatch importImageCollection(Uri uri, CancellationSignal signal, ImportProgress progress,
+                                      VeneraComicsFormat.ImageFolderChoice choice) throws Exception {
+        checkCanceled(signal);
+        requireDocumentUri(uri);
+        String name = displayName(uri, signal);
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".zip"))
+            throw new IOException("请选择按文件夹存放漫画图片的 ZIP 合集");
+        return importArchive(uri, null, signal, null, progress, name, VeneraComicsImport.Mode.IMAGE_FOLDERS, choice);
+    }
+
+    private ImportBatch importArchive(Uri uri, Uri tree, CancellationSignal signal, String folderId,
+                                      ImportProgress progress, String name, VeneraComicsImport.Mode mode,
+                                      VeneraComicsFormat.ImageFolderChoice choice) throws Exception {
+        ensureMigrated();
+        if (folderId != null) requireFolder(helper.getReadableDatabase(), folderId);
+        // 合集会逐本复制，只要求当前能通过提供器打开；外层文档不会成为原件引用。
+        ImportBatch batch = new ImportBatch();
+        requireDocumentUri(uri);
+        publish(progress, name, ImportPhase.COPY, 0, -1);
+        try (BookAccess access = BookAccess.source(context, uri, MAX_FILE, signal)) {
+            // 外层目录名也可能来自旧版中文压缩工具，分册和单本不能用不同的解码规则。
+            try (ZipFile zip = ComicZipNames.open(access.file, context.getCacheDir(), () -> checkCanceled(signal))) {
+                VeneraComicsImport source = new VeneraComicsImport(zip, mode, () -> checkCanceled(signal), choice);
+                if (!source.comics.isEmpty()) {
+                    importComics(source, batch, signal, folderId, progress);
+                    return batch;
+                }
+            }
+            // 普通图片 ZIP/CBZ 沿用原位引用，必须先保证重启后仍可读；复用刚打开的文件，避免重读管道。
+            retainReferenceRead(uri, tree);
+            requirePersistentRead(uri);
+            batch.record(importReference(uri, name, "comic", signal, folderId, progress, access));
+            return batch;
+        }
+    }
+
+    /** 每本独立提交。外层 URI 不是书籍本身，不能登记为可重联或删除的原文件。 */
+    private void importComics(VeneraComicsImport source, ImportBatch batch, CancellationSignal signal,
+                              String folderId, ImportProgress progress) {
+        for (VeneraComicsImport.Entry entry : source.comics) {
+            File staged = null;
+            try {
+                checkCanceled(signal);
+                publish(progress, entry.title, ImportPhase.VALIDATE, 0, -1);
+                staged = source.extractComic(context.getCacheDir(), entry);
+                // 只为通过查重的漫画读取包内自选封面。图片不写入 CBZ，换封面不会改变书籍指纹。
+                batch.record(importContent(null, entry.title, "comic", null,
+                        signal, folderId, progress, true, false, staged, null,
+                        new VeneraDetails(source, entry), null));
+            } catch (OperationCanceledException canceled) {
+                if (signal == null || !signal.isCanceled()) throw canceled;
+                batch.stopped = true;
+                return;
+            } catch (Exception failure) {
+                String message = entry.title + "：" + failureMessage(failure);
+                batch.failures.add(message.length() <= 400 ? message : message.substring(0, 400) + "…");
+            } finally {
+                if (staged != null) staged.delete();
+            }
+        }
+    }
+
     ImportResult importTagged(Uri uri, CancellationSignal cancellation) throws Exception {
         return importTagged(uri, cancellation, "带标签书包", null, true);
     }
@@ -821,7 +1013,8 @@ public final class BookStore {
             try (TaggedBookPackage.Payload payload = TaggedBookPackage.read(input, context.getCacheDir(), () -> checkCanceled(cancellation))) {
                 checkCanceled(cancellation);
                 for (String label : payload.tags) normalizeTag(label);
-                return importContent(null, payload.title, payload.format, payload, cancellation, null, progress, reuseReference, false);
+                return importContent(null, payload.title, payload.format, payload, cancellation, null, progress,
+                        reuseReference, false, null, uri, null, null);
             }
         }
     }
@@ -831,6 +1024,13 @@ public final class BookStore {
         requirePersistentRead(uri);
         publish(progress,name,ImportPhase.COPY,0,-1);
         try(BookAccess access=BookAccess.source(context,uri,importLimit(hintedFormat),cancellation)) {
+            return importReference(uri, name, hintedFormat, cancellation, folderId, progress, access);
+        }
+    }
+
+    /** 已打开的文件句柄由外层负责关闭，兼容不可定位的 SAF 管道。 */
+    private ImportResult importReference(Uri uri, String name, String hintedFormat, CancellationSignal cancellation,
+                                         String folderId, ImportProgress progress, BookAccess access) throws Exception {
             checkCanceled(cancellation);
             String format=hintedFormat;
             if(format==null) {
@@ -902,7 +1102,6 @@ public final class BookStore {
             } finally {
                 if (!coverCommitted && comicImport != null) CoverFiles.discard(context, comicImport.coverName);
             }
-        }
     }
 
     private static String hashReference(File file,CancellationSignal cancellation,long limit,String name,long size,ImportProgress observer) throws IOException {
@@ -965,7 +1164,7 @@ public final class BookStore {
         // Media-source caching supplies its own chapter title; an Open With filename is only a fallback.
         boolean keepChapterTitle = requireOwnCopy && displayName != null && !displayName.trim().isEmpty();
         ImportResult result = importContent(uri, name, format, null, cancellation, null, null,
-                reuseReference, keepChapterTitle);
+                reuseReference, keepChapterTitle, null, uri, null, null);
         if (result.duplicate && requireOwnCopy) verifyDownloadedDuplicate(result.book, cancellation);
         return result;
     }
@@ -1171,6 +1370,17 @@ public final class BookStore {
             throw new IOException("同内容书籍没有可验证的本地副本，保留下载文件");
     }
 
+    /** 每册单独携带不参与内容去重的来源信息。只有确认需要新建书籍后，才从仍打开的包里读取封面。 */
+    private static final class VeneraDetails {
+        final long createdAt;
+        final java.util.function.Supplier<byte[]> cover;
+
+        VeneraDetails(VeneraComicsImport source, VeneraComicsImport.Entry entry) {
+            createdAt = entry.createdAt;
+            cover = () -> source.readCustomCover(entry, CoverFiles.MAX_BYTES);
+        }
+    }
+
     /**
      * @param reuseReference 命中同内容书且对方是 SAF 引用书时是否复用。普通导入 / .olbook / 下载入库为 true
      *                       （幂等，下载另有 verifyDownloadedDuplicate 兜底）；Open With 为 false，必须新建
@@ -1179,13 +1389,23 @@ public final class BookStore {
     private ImportResult importContent(Uri uri, String displayName, String format, TaggedBookPackage.Payload pack,
                                        CancellationSignal cancellation, String folderId, ImportProgress progress,
                                        boolean reuseReference, boolean keepChapterTitle) throws Exception {
+        return importContent(uri, displayName, format, pack, cancellation, folderId, progress,
+                reuseReference, keepChapterTitle, null, uri, null, null);
+    }
+
+    private ImportResult importContent(Uri uri, String displayName, String format, TaggedBookPackage.Payload pack,
+                                       CancellationSignal cancellation, String folderId, ImportProgress progress,
+                                       boolean reuseReference, boolean keepChapterTitle, File preparedSource,
+                                       Uri metadataSource, VeneraDetails venera,
+                                       EhViewerImport.Download download) throws Exception {
         String id = UUID.randomUUID().toString();
         File directory = new File(context.getFilesDir(), "books");
         if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
             throw new IOException("无法创建书库目录");
         // A checked package payload is already an app-private temporary file. Adopt it instead
         // of writing a second full copy; Payload.close() safely tolerates its later rename/delete.
-        File staged = pack == null ? new File(directory, ".import-" + id + ".part") : pack.file;
+        File staged = pack != null ? pack.file : preparedSource != null
+                ? preparedSource : new File(directory, ".import-" + id + ".part");
         boolean comic = "comic".equals(format);
         File committedFile = new File(directory, id + (comic ? ".cbz" : "." + format));
         ComicZipImport comicImport = null;
@@ -1193,7 +1413,9 @@ public final class BookStore {
 
         try {
             String sha256;
-            if (pack == null) {
+            if (pack == null && preparedSource != null) {
+                sha256 = hashFile(staged, cancellation, importLimit(format));
+            } else if (pack == null) {
                 publish(progress, displayName, ImportPhase.COPY, 0, -1);
                 ParcelFileDescriptor fd = context.getContentResolver().openFileDescriptor(uri, "r", cancellation);
                 if (fd == null) throw new IOException("无法打开所选文件");
@@ -1228,7 +1450,9 @@ public final class BookStore {
                     stillReusable = org.openleaf.reader.core.ImportDedupPolicy.reuseDuplicate(
                             duplicate != null, duplicate != null && isReferencedIn(duplicateDb, duplicate.id),
                             reuseReference);
-                    if (stillReusable) applyImportMetadata(duplicateDb, duplicate.id, folderId, uri, displayName, pack);
+                    if (stillReusable) applyImportMetadata(duplicateDb, duplicate.id,
+                            download == null ? folderId : downloadFolder(duplicateDb, download, duplicate),
+                            metadataSource, displayName, pack);
                     checkCanceled(cancellation);
                     duplicateDb.setTransactionSuccessful();
                 }finally{duplicateDb.endTransaction();}
@@ -1236,13 +1460,14 @@ public final class BookStore {
                 duplicate=null;
             }
 
-            String title = pack == null ? deriveTitle(displayName, id) : pack.title;
+            // 迁移数据库中的书名不是文件名，即使以 .zip 等字样结尾也应原样保留。
+            String title = download != null ? download.title : pack == null ? deriveTitle(displayName, id) : pack.title;
             // Deliberately parse outside a SQLite transaction: EPUB parsing can take time.
             checkCanceled(cancellation);
             publish(progress, displayName, ImportPhase.VALIDATE, 0, -1);
             if (comic) {
-                comicImport = ComicZipImport.prepare(context, staged, cancellation);
-                if (!keepChapterTitle) title = comicImport.info.titleOr(title);
+                comicImport = ComicZipImport.prepare(context, staged, cancellation, venera == null ? null : venera.cover);
+                if (!keepChapterTitle && download == null) title = comicImport.info.titleOr(title);
             } else if (!"pdf".equals(format)) {
                 String parsedTitle = BookParser.validateForImport(staged, format, () -> checkCanceled(cancellation));
                 checkCanceled(cancellation);
@@ -1261,7 +1486,9 @@ public final class BookStore {
             if (title.trim().isEmpty()) title = "未命名书籍";
 
             publish(progress, displayName, ImportPhase.SAVE, 0, -1);
-            Book candidate = new Book(id, title, format, committedFile.getName(), System.currentTimeMillis());
+            long sourceTime = download != null ? download.time : venera == null ? 0L : venera.createdAt;
+            long created = sourceTime > 0L ? sourceTime : System.currentTimeMillis();
+            Book candidate = new Book(id, title, format, committedFile.getName(), created);
             SQLiteDatabase db = helper.getWritableDatabase();
             Book duplicateAfterLock = null;
             db.beginTransaction();
@@ -1281,12 +1508,14 @@ public final class BookStore {
                     if (comicImport != null) putComicMetadata(values, comicImport.meta);
                     if (!staged.renameTo(committedFile)) throw new IOException("无法保存已导入文件");
                     db.insertOrThrow(TABLE_BOOKS, null, values);
-                    if (comicImport != null) insertComicDetails(db, candidate.id, comicImport);
+                    if (comicImport != null) insertComicDetails(db, candidate.id, comicImport,
+                            download == null ? null : download.tag);
                     LibraryDatabase.writeMediaItemShadow(context, db, values); // 3-B Y-1 双写
                     checkCanceled(cancellation);
                 }
                 String storedId=duplicateAfterLock==null?candidate.id:duplicateAfterLock.id;
-                applyImportMetadata(db, storedId, folderId, uri, displayName, pack);
+                applyImportMetadata(db, storedId, download == null ? folderId : downloadFolder(db, download, duplicateAfterLock),
+                        metadataSource, displayName, pack);
                 checkCanceled(cancellation);
                 db.setTransactionSuccessful();
             } finally {
@@ -1479,6 +1708,8 @@ public final class BookStore {
             if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
         } catch (OperationCanceledException canceled) {
             throw canceled;
+        } catch (SecurityException denied) {
+            throw new IOException("请通过系统文件选择器授权原文件，当前来源未提供读取权限，请换到内部存储或其他文件提供器重选", denied);
         } catch (RuntimeException providerFailure) {
             throw new IOException("无法读取所选文件名称", providerFailure);
         }
@@ -1612,13 +1843,47 @@ public final class BookStore {
         row.put("cover_entry", meta.coverEntry);
     }
 
+    /** 下载标签是逻辑分组，换一份目录授权不应在书架再建一棵同名树。与书籍在同一事务内提交。 */
+    private static String downloadFolder(SQLiteDatabase db, EhViewerImport.Download download, Book duplicate) {
+        if (duplicate != null) {
+            // 旧版把目录 URI 当作来源。只复用这本书已加入的同标签分组，保留用户改名和其他归档；
+            // 不按显示名认领手工目录，也不把不同标签的同一本书挡在新分组之外。
+            try (Cursor row = db.rawQuery("SELECT f.id FROM book_folders bf JOIN folders f ON f.id=bf.folder_id "
+                    + "WHERE bf.book_id=? AND f.relative_path=? AND f.source_tree LIKE 'content://%' LIMIT 1",
+                    new String[]{duplicate.id, download.group})) {
+                if (row.moveToFirst()) return row.getString(0);
+            }
+        }
+        String source = "import:ehviewer";
+        String root = ensureFolderRow(db, source, "", null, "EhViewer");
+        return ensureFolderRow(db, source, download.group, root, download.group);
+    }
+
     private static void insertComicDetails(SQLiteDatabase db, String id, ComicZipImport comic) {
+        insertComicDetails(db, id, comic, null);
+    }
+
+    private static void insertComicDetails(SQLiteDatabase db, String id, ComicZipImport comic, String category) {
         ContentValues details = new ContentValues();
         details.put("book_id", id);
         details.put("cover_name", comic.coverName);
         details.put("author", comic.info.author);
         details.put("description", comic.info.description);
         db.insertOrThrow("book_metadata", null, details);
+        // 只在新书事务内写入经书库规则筛选的 Venera 标签。重导不能恢复用户主动移除的标签。
+        // 分类和侧车标签共用 24 项上限。书目已满时保留原标签，不在书入库后再单独写一次。
+        List<String> labels = comic.tags;
+        if (category != null && labels.size() < MAX_BOOK_TAGS && labels.stream().noneMatch(category::equalsIgnoreCase)) {
+            labels = new ArrayList<>(labels);
+            labels.add(category);
+        }
+        for (String label : labels) {
+            ContentValues tag = new ContentValues();
+            tag.put("book_id", id);
+            tag.put("tag_key", label.toLowerCase(Locale.ROOT));
+            tag.put("name", label);
+            db.insertOrThrow("book_tags", null, tag);
+        }
     }
 
     private static void validateDetectedPdf(File file) throws IOException {
@@ -1857,5 +2122,11 @@ public final class BookStore {
 
     private static void checkCanceled(CancellationSignal cancellation) {
         if (cancellation != null) cancellation.throwIfCanceled();
+    }
+
+    private static String failureMessage(Throwable error) {
+        String message = error == null ? null : error.getMessage();
+        return message == null || message.trim().isEmpty()
+                ? (error == null ? "未知错误" : error.getClass().getSimpleName()) : message;
     }
 }

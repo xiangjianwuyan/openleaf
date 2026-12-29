@@ -41,8 +41,8 @@ public final class FeatureCapabilities {
             new Slot("comic_viewer", "本地漫画阅读", Status.READY, "CBZ / ZIP 单双页、日漫方向、页码滑块、大图缩放、亮度与灰度模式"),
             new Slot("media_player", "音视频播放器", Status.READY, "本地与自配源音视频、M3U 队列、外挂字幕、倍速与亮度控制"),
             new Slot("file_manager", "本地文件管理", Status.READY, "SAF 目录浏览、名称/大小/类型排序、重命名删除与存储分析"),
-            new Slot("ai_cloud_api", "可选 AI API 助手", Status.OPTIONAL, "用户自填 OpenAI 兼容接口，按需触发选段对照翻译、章节总结与思维导图"),
-            new Slot("local_llm_runtime", "离线本地模型（GGUF / ONNX）", Status.RESERVED, "预留端侧推理适配槽位，未来支持按需下载小模型离线摘要与思维导图"),
+            new Slot("ai_cloud_api", "可选 AI API 助手", Status.OPTIONAL, "用户自填 OpenAI 兼容接口，按需触发选段翻译、章节总结、思维导图与文本清洁"),
+            new Slot("local_llm_runtime", "离线本地模型（GGUF / ONNX）", Status.RESERVED, "端侧 GGUF / ONNX 运行时仍在预留；文本清洁已支持连接本机 OpenAI 兼容模型端点"),
             new Slot("extension_pack_sandbox", "受控扩展与来源扩展包", Status.OPTIONAL, "按需导入 OPDS / 书源 / 影音源与清单扩展包，严格隔离本地核心"),
             new Slot("sync_backend", "可选跨端同步（WebDAV / 局域网）", Status.RESERVED, "预留增量同步契约，当前提供 SHA-256 校验的离线备份与恢复")
     ));

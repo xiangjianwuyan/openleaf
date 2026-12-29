@@ -60,7 +60,7 @@ final class ReaderSettingsUi {
         body.addView(Ui.sectionTitle(a, "阅读操作"));
         body.addView(row(a, "翻页与手势", "阅读方式和点击区域", gestures != null ? gestures : () -> showGestures(a)));
         body.addView(Ui.sectionTitle(a, "听书"));
-        body.addView(row(a, "语音朗读", "系统声音、语速、定时", () -> showSpeech(a)));
+        body.addView(row(a, a.getString(R.string.reader_speech), "系统声音、语速、定时", () -> showSpeech(a)));
         if (legacy != null) body.addView(row(a, "其他阅读与显示偏好", "墨水屏、常亮等既有选项", legacy));
         dialog(a, "阅读设置", body, onClosed);
     }
@@ -368,7 +368,7 @@ final class ReaderSettingsUi {
         refreshVoice.run();
         refreshOnWindowReturn(body, refreshVoice);
         body.addView(voiceSummary);
-        body.addView(row(a, "听书页", "朗读会话启动后可选择可用声音；打开此页不会自动播放", () ->
+        body.addView(row(a, "打开听书页", "不会自动播放，开始朗读后可选声音", () ->
                 a.startActivity(new Intent(a, TtsActivity.class))));
         body.addView(row(a, "系统文字转语音设置", "在设备设置中选择或安装语音引擎", () -> {
             try {
@@ -378,52 +378,67 @@ final class ReaderSettingsUi {
                         android.widget.Toast.LENGTH_LONG).show();
             }
         }));
-        body.addView(Ui.sectionTitle(a, "语速"));
-        TextView rate = Ui.micro(a, "");
-        body.addView(rate);
+        body.addView(Ui.sectionTitle(a, "播放设置"));
+        TextView rate = Ui.text(a, "", 16, Ui.color(a, UiTokens.Role.PRIMARY));
         String[] rates = new String[TtsPlaybackService.RATES.length];
         for (int i = 0; i < rates.length; i++) rates[i] = String.format(Locale.ROOT, "%.2f×", TtsPlaybackService.RATES[i]);
-        body.addView(row(a, "调整语速", "使用同一个朗读会话，不自动开始朗读", () ->
+        Runnable refreshRate = () -> rate.setText(a.getString(R.string.reader_speech_rate,
+                rates[TtsPlaybackService.preferredSpeed(a)]));
+        body.addView(row(a, rate, Ui.micro(a, "朗读中调整，从下一段生效"), () ->
                 new AlertDialog.Builder(a).setTitle("语速")
                         .setSingleChoiceItems(rates, TtsPlaybackService.preferredSpeed(a), (d, i) -> {
                             TtsPlaybackService.setSpeed(a, i);
-                            rate.setText("当前 " + rates[i]);
+                            refreshRate.run();
                             d.dismiss();
-                        }).setNegativeButton("返回", null).show()));
-        body.addView(Ui.sectionTitle(a, "定时"));
+                        }).setNegativeButton("取消", null).show()));
         TextView timer = Ui.micro(a, "");
-        body.addView(timer);
-        LinearLayout timerRow = row(a, "定时停止", "关闭、15 分钟、30 分钟或本章结束", () -> {
+        LinearLayout timerRow = row(a, "定时停止", timer, () -> {
+            if (!TtsPlaybackService.current().hasSource) return;
+            Object source = TtsPlaybackService.currentSourceToken();
             new AlertDialog.Builder(a).setTitle("定时停止")
                     .setItems(new String[]{"关闭", "15 分钟", "30 分钟", "本章结束"}, (d, i) -> {
-                        if (!TtsPlaybackService.current().hasSource) return;
+                        if (!TtsPlaybackService.current().hasSource || source != TtsPlaybackService.currentSourceToken()) {
+                            android.widget.Toast.makeText(a, "朗读内容已切换，请重新设置定时",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                            return;
+                        }
                         if (i == 3) TtsPlaybackService.setSleepChapterEnd(a);
                         else TtsPlaybackService.setSleep(a, i == 1 ? 15 : i == 2 ? 30 : 0);
-                    }).setNegativeButton("返回", null).show();
+                    }).setNegativeButton("取消", null).show();
         });
         body.addView(timerRow);
-        LinearLayout playback = Ui.column(a);
+        String startLabel = a.getString(R.string.reader_speech_start);
+        Button playback = Ui.primaryToken(a, startLabel, () -> {}, startLabel);
         if (startChapter != null) body.addView(playback);
         var scroll = new ScrollView(a);
         scroll.addView(body);
-        var dialog = new AlertDialog.Builder(a).setTitle("语音朗读").setView(scroll)
-                .setPositiveButton("返回", null).create();
+        var dialog = new AlertDialog.Builder(a).setTitle(R.string.reader_speech).setView(scroll)
+                .setPositiveButton("完成", null).create();
         final String bookId = a.getIntent() == null ? null : a.getIntent().getStringExtra("bookId");
-        TtsPlaybackService.Listener refresh = state -> {
-            rate.setText("当前 " + rates[TtsPlaybackService.preferredSpeed(a)]);
-            timer.setText(state.hasSource ? state.sleepLabel : "开始朗读后可设置定时");
-            timerRow.setEnabled(state.hasSource);
+        // 会话回调会随朗读段落频繁触发，复用同一按钮以保留焦点。点击时复核当前书籍。
+        playback.setOnClickListener(v -> {
+            if (TtsPlaybackService.current().ready && TtsPlaybackService.isPlayingBook(bookId)) {
+                TtsPlaybackService.command(a, TtsPlaybackService.ACTION_TOGGLE);
+            } else if (startChapter != null) {
+                dialog.dismiss();
+                startChapter.run();
+            }
+        });
+        TtsPlaybackService.Listener refresh = ignored -> {
+            if (!dialog.isShowing()) return;
+            // 服务在主线程排队广播；收到旧回调时始终读取当前快照。
+            TtsPlaybackService.Snapshot state = TtsPlaybackService.current();
+            refreshRate.run();
+            // 定时属于正在运行的会话，可能是读者在另一本书中启动的。
+            String title = android.text.TextUtils.isEmpty(state.title) ? "当前朗读" : state.title;
+            timer.setText(state.hasSource ? a.getString(R.string.reader_speech_timer_source, title, state.sleepLabel)
+                    : a.getString(R.string.reader_speech_timer_idle));
+            setRowAvailable(timerRow, state.hasSource);
             if (startChapter != null) {
-                playback.removeAllViews();
-                if (state.ready && TtsPlaybackService.isPlayingBook(bookId)) {
-                    String label = state.playing ? "暂停朗读" : "继续朗读";
-                    playback.addView(Ui.primaryToken(a, label,
-                            () -> TtsPlaybackService.command(a, TtsPlaybackService.ACTION_TOGGLE), label));
-                } else {
-                    playback.addView(Ui.primaryToken(a, "从当前章节开始朗读", () -> {
-                        dialog.dismiss(); startChapter.run();
-                    }, "从当前章节开始朗读"));
-                }
+                String label = state.ready && TtsPlaybackService.isPlayingBook(bookId)
+                        ? (state.playing ? "暂停朗读" : "继续朗读") : startLabel;
+                playback.setText(label);
+                playback.setContentDescription(label);
             }
         };
         dialog.setOnDismissListener(v -> TtsPlaybackService.removeListener(refresh));
@@ -470,11 +485,15 @@ final class ReaderSettingsUi {
     }
 
     private static LinearLayout row(Activity a, String title, TextView summary, Runnable click) {
+        return row(a, Ui.text(a, title, 16, Ui.color(a, UiTokens.Role.PRIMARY)), summary, click);
+    }
+
+    private static LinearLayout row(Activity a, TextView title, TextView summary, Runnable click) {
         LinearLayout row = Ui.row(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(Ui.dp(a, 52));
         LinearLayout labels = Ui.column(a);
-        labels.addView(Ui.text(a, title, 16, Ui.color(a, UiTokens.Role.PRIMARY)));
+        labels.addView(title);
         labels.addView(summary);
         row.addView(labels, Ui.weight());
         TextView arrow = Ui.text(a, "›", 21, Ui.color(a, UiTokens.Role.SECONDARY));
@@ -483,6 +502,14 @@ final class ReaderSettingsUi {
         row.setFocusable(true);
         if (click != null) row.setOnClickListener(v -> click.run());
         return row;
+    }
+
+    /** 无会话时保留可读说明，移除行的操作语义和末尾引导箭头。 */
+    private static void setRowAvailable(LinearLayout row, boolean enabled) {
+        row.setEnabled(enabled);
+        row.setClickable(enabled);
+        row.setFocusable(enabled);
+        row.getChildAt(1).setVisibility(enabled ? View.VISIBLE : View.GONE);
     }
 
     private static void dialog(Activity a, String title, LinearLayout body, Runnable onClosed) {

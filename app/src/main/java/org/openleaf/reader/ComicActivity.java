@@ -22,10 +22,13 @@ import android.widget.Toast;
 
 import org.openleaf.reader.core.ComicFlow;
 import org.openleaf.reader.core.ComicCacheFiles;
+import org.openleaf.reader.core.ComicChapters;
 import org.openleaf.reader.core.ComicSlots;
 import org.openleaf.reader.core.ComicSlots.CoverMode;
 import org.openleaf.reader.core.ComicTapZones;
 import org.openleaf.reader.core.ComicViewerPolicy;
+import org.openleaf.reader.core.ComicZipNames;
+import org.openleaf.reader.core.VeneraComicsFormat;
 import org.openleaf.reader.core.ComicViewerPolicy.CropRect;
 import org.openleaf.reader.core.ComicViewerPolicy.PageHalf;
 import org.openleaf.reader.core.ComicViewerPolicy.VirtualPage;
@@ -37,10 +40,13 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -49,6 +55,8 @@ import java.util.zip.ZipInputStream;
  * 夜间调光用应用内黑色遮罩实现，不改图片像素、不影响原文件。
  */
 public final class ComicActivity extends Activity {
+    /** SAF 漫画目录最多递归 128 层，避免异常提供器构造过深目录导致扫描失控。 */
+    private static final int MAX_FOLDER_DEPTH = 128;
     /** 页文件路径（一次解压写入私有缓存，避免逐页重扫 ZIP） */
     private final List<File> pageFiles = new ArrayList<>();
     /** v0.74.0：图片文件夹直读时的 SAF Document URI 列表（与 pageFiles 互斥，零拷贝直读）。 */
@@ -745,7 +753,16 @@ public final class ComicActivity extends Activity {
         loadThread = new Thread(() -> {
             try {
                 String docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);
-                Uri childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId);
+                final class Folder {
+                    final String id;
+                    final String path;
+                    final int depth;
+                    Folder(String id, String path, int depth) {
+                        this.id = id; this.path = path; this.depth = depth;
+                    }
+                }
+                ArrayDeque<Folder> pending = new ArrayDeque<>();
+                Set<String> visited = new HashSet<>();
                 java.util.Map<String, Uri> byName = new java.util.LinkedHashMap<>();
                 List<String> rawNames = new ArrayList<>();
                 String[] proj = {
@@ -753,17 +770,39 @@ public final class ComicActivity extends Activity {
                         android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                         android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
                 };
-                try (android.database.Cursor c = getContentResolver().query(childrenUri, proj, null, null, null)) {
-                    if (c == null) throw new java.io.IOException("无法读取所选文件夹");
-                    while (c.moveToNext()) {
-                        checkLoad(gen);
-                        String childId = c.getString(0);
-                        String name = c.getString(1);
-                        String mime = c.getString(2);
-                        if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) continue;
-                        if (name == null || name.isEmpty()) continue;
-                        rawNames.add(name);
-                        byName.put(name, android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, childId));
+                pending.add(new Folder(docId, "", 0));
+                visited.add(docId);
+                int inspected = 0;
+                while (!pending.isEmpty()) {
+                    checkLoad(gen);
+                    Folder folder = pending.removeFirst();
+                    if (folder.depth > MAX_FOLDER_DEPTH) {
+                        throw new java.io.IOException("漫画文件夹层级超过安全上限");
+                    }
+                    Uri childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                            treeUri, folder.id);
+                    try (android.database.Cursor c = getContentResolver().query(childrenUri, proj, null, null, null)) {
+                        if (c == null) throw new java.io.IOException("无法读取文件夹：" + folder.path);
+                        while (c.moveToNext()) {
+                            checkLoad(gen);
+                            if (++inspected > ComicFlow.MAX_ENTRIES) {
+                                throw new java.io.IOException("漫画文件夹条目超过 " + ComicFlow.MAX_ENTRIES + " 个");
+                            }
+                            String childId = c.getString(0);
+                            String name = c.getString(1);
+                            String mime = c.getString(2);
+                            if (childId == null || childId.isEmpty() || name == null || name.isEmpty()) continue;
+                            String relativePath = folder.path.isEmpty() ? name : folder.path + "/" + name;
+                            if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                                if (visited.add(childId)) {
+                                    pending.addLast(new Folder(childId, relativePath, folder.depth + 1));
+                                }
+                                continue;
+                            }
+                            rawNames.add(relativePath);
+                            byName.put(relativePath, android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                                    treeUri, childId));
+                        }
                     }
                 }
                 List<String> orderedNames = ComicViewerPolicy.filterAndSortFolderImages(rawNames);
@@ -880,10 +919,10 @@ public final class ComicActivity extends Activity {
     }
 
     private String archiveCacheId(Uri uri) {
-        String display = ComicProgressStore.displayNameFor(this, uri);
-        String lower = display == null ? "" : display.toLowerCase(java.util.Locale.ROOT);
-        return org.openleaf.reader.core.ComicChapters.stableId(lower.endsWith(".rar") || lower.endsWith(".cbr")
-                ? "rar-v2:" + uri : "cbz-v2:" + uri);
+        // 合集拆出的私有文件可能共享很长的路径前缀，直接截断 URI 会读到另一本的页。
+        // 新缓存使用完整 URI 指纹，同时使旧版未分章的缓存重新按 Next 清单建立索引。
+        return "archive-v3-" + org.openleaf.reader.core.ContentContracts.hashHex(
+                uri.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private void loadComic(Uri uri) {
@@ -907,8 +946,7 @@ public final class ComicActivity extends Activity {
             comicCacheDir = target;
             // 阶段 2-B 补遗：若缓存里有子章清单，恢复子章列表并进入上次子章
             if (!rar && ComicCacheFiles.publishedAs(target, true) && restoreSubChapters(target)) {
-                int resumeIdx = subChapterIndex >= 0 && subChapterIndex < subChapters.size() ? subChapterIndex : 0;
-                enterSubChapter(resumeIdx, uri, false);
+                enterSubChapter(resumeChapterIndex(), uri, false);
                 return;
             }
             List<String> names = readCachedNames(target);
@@ -950,7 +988,7 @@ public final class ComicActivity extends Activity {
                 mainHandler.post(() -> {
                     if (gen != loadGeneration) return;
                     if (ComicCacheFiles.publishedAs(target, true) && restoreSubChapters(target)) {
-                        enterSubChapter(0, finalUri, true);
+                        enterSubChapter(resumeChapterIndex(), finalUri, true);
                     } else {
                         List<String> names = readCachedNames(target);
                         File[] pages = ComicCacheFiles.completePages(target, names.size());
@@ -982,27 +1020,33 @@ public final class ComicActivity extends Activity {
         long totalBytes = 0;
         Runnable check = () -> checkLoad(gen);
         try (InputStream raw = getContentResolver().openInputStream(finalUri);
-             ZipInputStream zip = raw == null ? null : new ZipInputStream(raw)) {
+             // 原位引用和逐字节复制的旧 CBZ 都保留来源编码，冷启动必须与导入时解析出相同的章名。
+             ZipInputStream zip = raw == null ? null : ComicZipNames.stream(raw)) {
             if (raw == null) throw new java.io.IOException("无法打开文件");
             ZipEntry entry;
             List<String> names = new ArrayList<>();
-            java.util.Set<String> seen = new java.util.HashSet<>();
+            VeneraComicsFormat.ArchivePaths paths = new VeneraComicsFormat.ArchivePaths();
+            int entryCount = 0;
             java.util.Map<String, File> extractedFiles = new java.util.LinkedHashMap<>();
+            VeneraComicMetadata metadata = new VeneraComicMetadata();
             byte[] buffer = new byte[32 * 1024];
             while ((entry = zip.getNextEntry()) != null) {
                 check.run();
-                String name = entry.getName();
-                if (!seen.add(name) || seen.size() > ComicFlow.MAX_ENTRIES)
-                    throw new java.io.IOException("压缩包条目重复或超限");
-                if (!entry.isDirectory()) names.add(name);
-                File pageFile = !entry.isDirectory() && ComicFlow.safeEntry(name) && ComicFlow.isImage(name)
+                // 直接打开和重建缓存时按导入的规则解析原件。显式目录也扣除条目数和展开预算。
+                if (++entryCount > ComicFlow.MAX_ENTRIES) throw new java.io.IOException("压缩包条目数超限");
+                String name = paths.addZipEntry(entry.getName());
+                if (name != null) names.add(name);
+                File pageFile = name != null && ComicFlow.isImage(name)
                         ? new File(cacheDir, "entry-" + (extracted++) + ".part") : null;
-                try (OutputStream out = pageFile == null ? null : new FileOutputStream(pageFile)) {
+                // 目录判定依赖所有可见文件，包括清单之后才出现的图片。目录项本身不参与判定。
+                OutputStream sidecar = name == null ? null : metadata.capture(name);
+                try (OutputStream out = pageFile == null ? sidecar : new FileOutputStream(pageFile)) {
                     totalBytes += ComicZipImport.transfer(zip, out, buffer,
                             ComicFlow.MAX_UNCOMPRESSED - totalBytes, null, check);
                 }
                 if (pageFile != null) extractedFiles.put(name, pageFile);
             }
+            paths.verifyParents(check);
             List<String> ordered = ComicFlow.imagePages(names);
             for (int i = 0; i < ordered.size(); i++) {
                 check.run();
@@ -1016,7 +1060,7 @@ public final class ComicActivity extends Activity {
                 if (!readingPages.contains(cached.getKey())) cached.getValue().delete();
             }
             if (ordered.isEmpty()) throw new java.io.IOException("未找到可用图片页");
-            boolean split = subChaptersFromOrdered(ordered, extractedFiles, cacheDir, check);
+            boolean split = subChaptersFromOrdered(ordered, extractedFiles, cacheDir, metadata, check);
             if (!split) writeCachedNames(cacheDir, ordered);
             ComicCacheFiles.publish(cacheDir, split);
         }
@@ -1074,8 +1118,10 @@ public final class ComicActivity extends Activity {
      * @return true 表示已成功拆分并填充 subChapters（调用方应改走 enterSubChapter）
      */
     private boolean subChaptersFromOrdered(List<String> ordered, Map<String, File> extractedFiles,
-                                           File cacheDir, Runnable check) throws java.io.IOException {
-        List<ComicFlow.Segment> segments = org.openleaf.reader.core.ComicChapters.fromEntryNames(ordered);
+                                           File cacheDir, VeneraComicMetadata metadata, Runnable check) throws java.io.IOException {
+        List<String> titles = new ArrayList<>();
+        List<ComicFlow.Segment> segments = metadata.split(ordered, titles);
+        if (segments.isEmpty()) segments = ComicChapters.fromEntryNames(ordered);
         if (segments.size() < 2) return false;
         StringBuilder index = new StringBuilder();
         for (ComicFlow.Segment segment : segments) {
@@ -1089,12 +1135,23 @@ public final class ComicActivity extends Activity {
                 java.nio.file.Files.move(extractedFiles.get(image).toPath(), dest.toPath());
             }
             writeCachedNames(subDir, segment.images);
-            String title = segment.eid.startsWith("root") ? "根目录" : segment.eid;
+            // 缓存键会折叠大小写、空格和标点，不能直接用作书中的章名。
+            String title = titles.isEmpty() ? ComicChapters.directoryTitle(segment, metadata.bookRoot())
+                    : titles.get(segment.chapter - 1);
             index.append(segment.eid).append('|').append(title).append('|').append(page).append('\n');
         }
         java.nio.file.Files.write(new File(cacheDir, SUB_INDEX).toPath(),
                 index.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return true;
+    }
+
+    /** 缓存命中与重新解压使用同一定位规则。章节缺失或从未阅读时，安全回到首章。 */
+    private int resumeChapterIndex() {
+        String saved = progressStore.lastChapter(comicChapterId);
+        for (int i = 0; i < subChapters.size(); i++) {
+            if (subChapters.get(i).eid.equals(saved)) return i;
+        }
+        return 0;
     }
 
     /** 进入指定子章：加载该子目录的页到 pageFiles/pageNames 并显示。 */
@@ -1136,7 +1193,7 @@ public final class ComicActivity extends Activity {
             for (String line : content.split("\n")) {
                 if (line.trim().isEmpty()) continue;
                 String[] parts = line.split("\\|", -1);
-                if (parts.length != 3 || !parts[0].matches("[a-zA-Z0-9_-]+"))
+                if (parts.length != 3 || !ComicChapters.validCacheId(parts[0]))
                     throw new java.io.IOException("漫画子章清单无效");
                 File subDir = new File(dir, "sub-" + parts[0]);
                 int expected = Integer.parseInt(parts[2]);
@@ -1383,7 +1440,7 @@ public final class ComicActivity extends Activity {
     private static void writeCachedNames(File dir, List<String> names) throws java.io.IOException {
         try (java.io.BufferedWriter w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
                 new java.io.FileOutputStream(new File(dir, "names.txt")), java.nio.charset.StandardCharsets.UTF_8))) {
-            for (String name : names) { w.write(name == null ? "" : name.replace('\n', '_')); w.newLine(); }
+            for (String name : names) { w.write(name == null ? "" : name.replace('\r', '_').replace('\n', '_')); w.newLine(); }
         }
     }
 
@@ -1777,8 +1834,11 @@ public final class ComicActivity extends Activity {
     /** 数据侧：页码写入独立 SP，apply() 不阻塞 UI。 */
     private void persistProgress() {
         int physCount = physicalPageCount();
-        if (progressStore != null && comicKey != null && !comicKey.isEmpty() && physCount > 0)
-            progressStore.save(comicKey, currentPage, physCount, comicDisplayName);
+        if (progressStore != null && comicKey != null && !comicKey.isEmpty() && physCount > 0) {
+            String chapter = subChapterIndex >= 0 && subChapterIndex < subChapters.size()
+                    ? subChapters.get(subChapterIndex).eid : null;
+            progressStore.save(comicKey, currentPage, physCount, comicDisplayName, comicChapterId, chapter);
+        }
     }
 
     /** 0.43.0 + v0.74.0：按翻页三态或条漫模式计算下一屏；越界(-1)保持原跨章切换逻辑。 */

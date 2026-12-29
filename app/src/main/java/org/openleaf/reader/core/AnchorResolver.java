@@ -1,105 +1,68 @@
 package org.openleaf.reader.core;
 
-/**
- * Resolves a persisted {@link ReadingAnchor} to a concrete chapter index and
- * in-chapter character offset. Extracted from ReaderActivity's pagination
- * cluster so the matching rules can be exercised without an Android runtime.
- *
- * The rules are intentionally byte-for-byte equivalent to the original
- * ReaderActivity.resolveAnchor implementation (legacy src: key handling,
- * nearest-key tie-breaking, spine fallback, clamped ordinal fallback).
- */
+/** 将持久化阅读锚点映射到当前目录，优先使用原文的 UTF-16 坐标，其次使用章节身份。 */
 public final class AnchorResolver {
-    public static final class ChapterMeta {
-        public final String chapterKey;
-        public final int spineIndex;
-        public final int charCount;
-
-        public ChapterMeta(String chapterKey, int spineIndex, int charCount) {
-            this.chapterKey = chapterKey;
-            this.spineIndex = spineIndex;
-            this.charCount = charCount;
-        }
-    }
-
-    /** Resolved position: chapter index in [0, size-1] plus a clamped in-chapter offset. */
+    /** 章号和偏移均从零开始。只有旧章末仍是当前章末时，才允许视口强制贴底。 */
     public static final class Result {
         public final int chapterIndex;
         public final int chapterCharOffset;
+        public final boolean atEnd;
 
-        public Result(int chapterIndex, int chapterCharOffset) {
-            this.chapterIndex = chapterIndex;
-            this.chapterCharOffset = chapterCharOffset;
+        private Result(int chapter, int offset, boolean atEnd) {
+            this.chapterIndex = chapter;
+            this.chapterCharOffset = offset;
+            this.atEnd = atEnd;
         }
     }
 
     private AnchorResolver() { }
 
-    /**
-     * Cumulative source character count of chapters strictly before {@code ordinal}.
-     */
-    public static long cumulativeSourceOffset(ChapterMeta[] chapters, int ordinal) {
-        long cum = 0;
-        int limit = Math.max(0, Math.min(ordinal, chapters.length));
-        for (int i = 0; i < limit; i++) cum += Math.max(0, chapters[i].charCount);
-        return cum;
+    /** 直接查询已打开的目录；正文并未加载时也可恢复，不需要临时复制各章元数据。 */
+    public static Result resolve(ReadingAnchor anchor, LazyChapterBook book) {
+        if (anchor == null || book == null || book.size() == 0) return new Result(0, 0, false);
+        int ordinal = Math.max(0, Math.min(anchor.chapterOrdinal, book.size() - 1));
+        long source = anchor.sourceCharOffset;
+        if (source >= 0 && !legacySource(anchor, book.charStart(ordinal))) {
+            // 章界通常属于下一章。保存末屏时查询前一个码元的归属，再用原坐标计算偏移，
+            // 既可跨过连续空章，也能区分“真正的末屏”和“合并后正文中间的旧章末”。
+            int chapter = anchor.atEnd && source == 0 ? 0
+                    : SourceOffset.chapterContaining(book, anchor.atEnd ? source - 1 : source);
+            if (chapter >= 0) {
+                int offset = (int) (source - book.charStart(chapter));
+                return new Result(chapter, offset, anchor.atEnd && offset == book.meta(chapter).charCount);
+            }
+        }
+        int chapter = matchChapter(anchor, book, ordinal);
+        int count = Math.max(0, book.meta(chapter).charCount);
+        int offset = Math.max(0, Math.min(anchor.chapterCharOffset, count));
+        return new Result(chapter, offset, anchor.atEnd && offset == count);
     }
 
-    public static Result resolve(ReadingAnchor anchor, ChapterMeta[] chapters) {
-        if (anchor == null || chapters.length == 0) return new Result(0, 0);
-        int ordinal = Math.max(0, Math.min(anchor.chapterOrdinal, chapters.length - 1));
-        long source = anchor.sourceCharOffset;
-        boolean legacySource = false;
-        if (source >= 0 && source < cumulativeSourceOffset(chapters, ordinal)
-                && anchor.chapterKey != null && anchor.chapterKey.startsWith("src:")) {
-            try {
-                long keySource = Long.parseLong(anchor.chapterKey.substring(4));
-                if (source - keySource == anchor.chapterCharOffset) legacySource = true;
-            } catch (NumberFormatException ignored) {
-                // key 不是数值时按新锚点处理
-            }
+    /** 早期存档用 src 键加章内偏移，可能落到当前章首之前；这种坐标不能当作累加偏移。 */
+    private static boolean legacySource(ReadingAnchor anchor, long start) {
+        if (anchor.sourceCharOffset >= start || !anchor.chapterKey.startsWith("src:")) return false;
+        try {
+            return anchor.sourceCharOffset - Long.parseLong(anchor.chapterKey.substring(4))
+                    == anchor.chapterCharOffset;
+        } catch (NumberFormatException ignored) {
+            return false;
         }
-        if (source >= 0 && !legacySource) {
-            long cum = 0;
-            for (int i = 0; i < chapters.length; i++) {
-                long count = Math.max(0, chapters[i].charCount);
-                if (source == cum + count && anchor.atEnd) {
-                    return new Result(i, (int) count);
-                }
-                if (source >= cum && source < cum + count) {
-                    return new Result(i, (int) Math.max(0, Math.min(source - cum, count)));
-                }
-                cum += count;
-            }
+    }
+
+    /** 同键优先最近序号；等距时优先容得下偏移的章，仍相同时取前章。再退到首个匹配的 spine 和序号。 */
+    private static int matchChapter(ReadingAnchor anchor, LazyChapterBook book, int ordinal) {
+        String key = anchor.chapterKey;
+        if (!key.isEmpty() && key.equals(book.meta(ordinal).chapterKey)) return ordinal;
+        int best = -1, spine = -1;
+        for (int i = 0; i < book.size(); i++) {
+            LazyChapterBook.Section section = book.meta(i);
+            if (spine < 0 && anchor.spineIndex >= 0 && section.spineIndex == anchor.spineIndex) spine = i;
+            if (key.isEmpty() || !key.equals(section.chapterKey)) continue;
+            if (best < 0 || Math.abs(i - ordinal) < Math.abs(best - ordinal)
+                    || (Math.abs(i - ordinal) == Math.abs(best - ordinal)
+                        && section.charCount >= anchor.chapterCharOffset
+                        && book.meta(best).charCount < anchor.chapterCharOffset)) best = i;
         }
-        if (anchor.chapterKey != null && !anchor.chapterKey.isEmpty()) {
-            int best = -1;
-            for (int i = 0; i < chapters.length; i++) {
-                if (!anchor.chapterKey.equals(chapters[i].chapterKey)) continue;
-                if (best < 0) { best = i; continue; }
-                int bestDistance = Math.abs(best - ordinal), distance = Math.abs(i - ordinal);
-                boolean bestFits = chapters[best].charCount >= anchor.chapterCharOffset;
-                boolean fits = chapters[i].charCount >= anchor.chapterCharOffset;
-                if (distance < bestDistance
-                        || (distance == bestDistance
-                            && ((fits && !bestFits) || (fits == bestFits && i < best)))) {
-                    best = i;
-                }
-            }
-            if (best >= 0) {
-                return new Result(best,
-                        (int) Math.max(0, Math.min(anchor.chapterCharOffset, chapters[best].charCount)));
-            }
-        }
-        if (anchor.spineIndex >= 0) {
-            for (int i = 0; i < chapters.length; i++) {
-                if (chapters[i].spineIndex == anchor.spineIndex) {
-                    return new Result(i,
-                            (int) Math.max(0, Math.min(anchor.chapterCharOffset, chapters[i].charCount)));
-                }
-            }
-        }
-        return new Result(ordinal,
-                (int) Math.max(0, Math.min(anchor.chapterCharOffset, chapters[ordinal].charCount)));
+        return best >= 0 ? best : spine >= 0 ? spine : ordinal;
     }
 }

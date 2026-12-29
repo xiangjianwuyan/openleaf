@@ -1,72 +1,14 @@
 package org.openleaf.reader;
 
-import org.openleaf.reader.core.AnchorResolver;
 import org.openleaf.reader.core.AnnotationLabels;
-import org.openleaf.reader.core.ReadingAnchor;
 import org.openleaf.reader.core.ReaderMenuLabels;
 
-/** v0.75.0 stage 0：把 ReaderActivity 的确定性决策逻辑抽到纯 JVM core 后的回归覆盖。 */
+/** 验证阅读器的标注和菜单决策；存档定位由 AnchorResolverTest 使用真实目录索引验证。 */
 public final class ReaderCoordinatorCoreTest {
     public static void main(String[] args) {
-        anchorResolution();
         annotationLabelsAndFilters();
         menuLabelsAndIcons();
-        System.out.println("PASS: ReaderCoordinatorCoreTest (anchor/annotation/menu decision logic)");
-    }
-
-    private static AnchorResolver.ChapterMeta[] chapters() {
-        return new AnchorResolver.ChapterMeta[] {
-                new AnchorResolver.ChapterMeta("src:0", 0, 1000),
-                new AnchorResolver.ChapterMeta("src:1000", 1, 500),
-                new AnchorResolver.ChapterMeta("src:1500", 2, 700),
-        };
-    }
-
-    private static void anchorResolution() {
-        AnchorResolver.ChapterMeta[] cs = chapters();
-        expect(AnchorResolver.cumulativeSourceOffset(cs, 0) == 0);
-        expect(AnchorResolver.cumulativeSourceOffset(cs, 2) == 1500);
-        expect(AnchorResolver.cumulativeSourceOffset(cs, 99) == 2200);
-
-        // source in second chapter, new-anchor style
-        ReadingAnchor a = ReadingAnchor.text("src:1000", 1, 1, 1200, 200, false, 0f);
-        AnchorResolver.Result r = AnchorResolver.resolve(a, cs);
-        expect(r.chapterIndex == 1 && r.chapterCharOffset == 200);
-
-        // atEnd boundary exactly at chapter end
-        a = ReadingAnchor.text("src:1000", 1, 1, 1500, 500, true, 0f);
-        r = AnchorResolver.resolve(a, cs);
-        expect(r.chapterIndex == 1 && r.chapterCharOffset == 500);
-
-        // legacy src source = section.sourceStart + chapter offset -> falls back to chapterKey match
-        a = ReadingAnchor.text("src:1000", 1, 1, 1100, 100, false, 0f);
-        r = AnchorResolver.resolve(a, cs);
-        expect(r.chapterIndex == 1 && r.chapterCharOffset == 100);
-
-        // duplicate keys: nearest ordinal wins even if it cannot fit the offset
-        AnchorResolver.ChapterMeta[] dup = {
-                new AnchorResolver.ChapterMeta("dup", 0, 100),
-                new AnchorResolver.ChapterMeta("other", 1, 500),
-                new AnchorResolver.ChapterMeta("dup", 2, 1000),
-        };
-        a = ReadingAnchor.text("dup", 0, 0, -1, 300, false, 0f);
-        r = AnchorResolver.resolve(a, dup);
-        expect(r.chapterIndex == 0 && r.chapterCharOffset == 100);
-        // equidistant duplicate keys: prefer the one that fits the offset
-        a = ReadingAnchor.text("dup", 1, 0, -1, 300, false, 0f);
-        r = AnchorResolver.resolve(a, dup);
-        expect(r.chapterIndex == 2 && r.chapterCharOffset == 300);
-
-        // spine fallback and clamped ordinal fallback
-        a = ReadingAnchor.text("missing", 99, 2, -1, 50, false, 0f);
-        r = AnchorResolver.resolve(a, cs);
-        expect(r.chapterIndex == 2 && r.chapterCharOffset == 50);
-        a = ReadingAnchor.text("missing", 99, -1, -1, 99999, false, 0f);
-        r = AnchorResolver.resolve(a, cs);
-        expect(r.chapterIndex == 2 && r.chapterCharOffset == 700);
-
-        expect(AnchorResolver.resolve(null, cs).chapterIndex == 0);
-        expect(AnchorResolver.resolve(a, new AnchorResolver.ChapterMeta[0]).chapterCharOffset == 0);
+        System.out.println("PASS: ReaderCoordinatorCoreTest (annotation/menu decision logic)");
     }
 
     private static void annotationLabelsAndFilters() {

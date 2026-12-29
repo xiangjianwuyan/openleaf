@@ -23,13 +23,26 @@ public final class LocalBookImportContractTest {
         require(screen.contains("if (tree != null && hasPermission(tree)) beginScan(tree);")
                 && screen.contains("else chooseTree();") && screen.contains("Intent.ACTION_OPEN_DOCUMENT_TREE"),
                 "Smart scan must reuse an authorized tree or request one through SAF");
+        // 在持有临时授权的页面完成读取；书架只能接收回执，不能重新打开选择器返回的文档。
         require(screen.contains("Intent.ACTION_OPEN_DOCUMENT)") && screen.contains("Intent.EXTRA_ALLOW_MULTIPLE")
-                && screen.contains("if (result == RESULT_OK && data != null) {") && screen.contains("setResult(RESULT_OK, data);"),
-                "Browse must use the SAF multi-picker and return successful results only");
-        require(shelf.contains("request != REQUEST_LOCAL_IMPORT") && shelf.contains("PickerImport.active = new PickerImport(this, uris);"),
-                "Document selection must continue through the existing book importer");
+                && screen.contains("new PickerImport(this, selected, mode)")
+                && screen.contains("PickerImport.Mode.BOOKS") && screen.contains("PickerImport.Mode.IMAGE_FOLDERS")
+                && screen.contains("PickerImport.Mode.EPUB_COMIC")
+                && screen.contains("setResult(RESULT_OK, task.receipt())")
+                && !screen.contains("setResult(RESULT_OK, data);"),
+                "Browse must not forward the original SAF result with its grant flags");
+        String rn = Files.readString(Path.of("app/src/main/java/org/openleaf/reader/RnShellActivity.kt"));
+        require(shelf.contains("request != REQUEST_LOCAL_IMPORT") && shelf.contains("PickerImport.summary(")
+                && rn.contains("PickerImport.summary(") && !shelf.contains("PickerImport.selectedUris(")
+                && !rn.contains("PickerImport.selectedUris("), "Both shelves must consume the receipt only once");
+        require(shelf.contains("KEY_LOCAL_IMPORT_RESULT")
+                && shelf.contains("state == null ? null : state.getBundle(KEY_LOCAL_IMPORT_RESULT)")
+                && shelf.contains("out.putBundle(KEY_LOCAL_IMPORT_RESULT, pendingLocalImportResult)")
+                && shelf.contains("showLocalImportResult(data)")
+                && shelf.contains("pendingLocalImportResult = null"),
+                "Native shelf must retain and clear the import receipt across recreation");
         require(!manifest.contains("MANAGE_EXTERNAL_STORAGE") && !manifest.contains("READ_EXTERNAL_STORAGE")
                 && !manifest.contains("WRITE_EXTERNAL_STORAGE"), "Import must not request broad storage grants");
-        System.out.println("PASS: 6 local book import wiring checks");
+        System.out.println("PASS: 7 local book import wiring checks");
     }
 }

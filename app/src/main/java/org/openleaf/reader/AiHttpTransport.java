@@ -32,9 +32,11 @@ final class AiHttpTransport {
     }
 
     Call newCall(String url, String key, String json) {
-        return client.newCall(new okhttp3.Request.Builder().url(url)
-                .header("Authorization", "Bearer " + key)
-                .post(RequestBody.create(json, JSON)).build());
+        okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url);
+        if (key != null && !key.trim().isEmpty()) {
+            request.header("Authorization", "Bearer " + key.trim());
+        }
+        return client.newCall(request.post(RequestBody.create(json, JSON)).build());
     }
 
     String execute(Call call) throws IOException {

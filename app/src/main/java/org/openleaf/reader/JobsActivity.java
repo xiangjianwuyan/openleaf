@@ -89,7 +89,7 @@ public final class JobsActivity extends Activity {
         for (SqliteJobRepository.JobSummary job : all) {
             LinearLayout card = Ui.groupCard(this);
             Ui.pad(card, 14);
-            String kind = "folder".equals(job.kind) ? "文件夹导入"
+            String kind = SqliteJobRepository.isFolder(job.kind) ? "文件夹导入"
                     : "import".equals(job.kind) ? "本地导入"
                     : "download".equals(job.kind) ? "离线下载" : job.kind;
             card.addView(Ui.title(this, kind + " · " + stateLabel(job.state), 15));
@@ -127,7 +127,7 @@ public final class JobsActivity extends Activity {
                 card.addView(Ui.text(this, "已完成 " + done + " · 重复 " + duplicates, 12, Ui.MUTED));
             final String jobId = job.id;
             final boolean download = "download".equals(job.kind);
-            final boolean retryable = "folder".equals(job.kind) || "import".equals(job.kind);
+            final boolean retryable = SqliteJobRepository.isFolder(job.kind) || "import".equals(job.kind);
             final boolean running = JobRetryRunner.isRunning(jobId);
             // 被「停止」的任务剩下的条目还是 PENDING：执行器挑的就是 {FAILED, PENDING}，所以它同样能续跑，
             // 之前只按 failed 判断会让取消后的任务永远没有入口。

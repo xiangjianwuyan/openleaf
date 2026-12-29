@@ -1,0 +1,389 @@
+﻿{
+    "schemaVersion":  1,
+    "date":  "2026-12-27",
+    "workspace":  {
+                      "path":  "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+                      "gitAvailable":  true,
+                      "commitOrSnapshotId":  ""
+                  },
+    "change":  {
+                   "goal":  "每日工作区复盘、验证证据索引、受限临时文件清理和 build 运行产物轮换",
+                   "expected":  "记录当日可核实线索；23:00 后暂停新项目工作，文件整理默认 23:10 开始；build 运行产物按 AGENTS.md 轮换",
+                   "actual":  "本机文件时间清点、当天 validation/evidence JSON 索引与 build 运行产物轮换",
+                   "rootCauseEvidence":  "",
+                   "files":  [
+
+                             ]
+               },
+    "environment":  {
+                        "os":  "Microsoft Windows NT 10.0.26300.0",
+                        "jdk":  "",
+                        "node":  "",
+                        "gradle":  "",
+                        "androidCompileSdk":  "",
+                        "deviceModel":  "",
+                        "androidApi":  "",
+                        "adbSerial":  ""
+                    },
+    "commands":  [
+                     "本机计划任务执行 validation/daily-review.ps1",
+                     "由 daily-review.ps1 调用 validation/rotate-build-runs.ps1"
+                 ],
+    "checks":  [
+                   {
+                       "id":  "DAILY-01",
+                       "name":  "工作区当日活动审计",
+                       "status":  "PASS",
+                       "passed":  1,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+                                        "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\报告\\每日工作报告-2026-12-27.md"
+                                    ]
+                   },
+                   {
+                       "id":  "DAILY-02",
+                       "name":  "当日验证证据索引",
+                       "status":  "NOT RUN",
+                       "passed":  null,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+
+                                    ]
+                   },
+                   {
+                       "id":  "DAILY-03",
+                       "name":  "build 临时文件清理",
+                       "status":  "PASS",
+                       "passed":  0,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+
+                                    ]
+                   },
+                   {
+                       "id":  "DAILY-04",
+                       "name":  "build 运行产物轮换",
+                       "status":  "PASS",
+                       "passed":  27,
+                       "failed":  null,
+                       "blockedReason":  "",
+                       "evidence":  [
+                                        "build\\closeout-2026-12-20-artifacts\\openleaf-localreaderqa-0.72.0-84.apk",
+                                        "build\\device-l4-20261226\\p\\pre\\baseline.apk",
+                                        "build\\device-l4-20261226\\m\\pre3\\baseline.apk",
+                                        "build\\device-l4-20261226\\m\\pre2\\baseline.apk",
+                                        "build\\device-l4-20261226\\m\\pre\\baseline.apk",
+                                        "build\\media-schema20-qa\\.gradle",
+                                        "build\\media-schema20-qa\\.kotlin",
+                                        "build\\media-ui-qa-source\\.gradle",
+                                        "build\\media-ui-qa-source\\.kotlin",
+                                        "build\\player-ui-schema20-qa\\.gradle",
+                                        "build\\player-ui-schema20-qa\\.kotlin",
+                                        "build\\player-yx-baseline-source\\.gradle",
+                                        "build\\player-yx-baseline-source\\.kotlin",
+                                        "build\\r23-probe26\\.gradle",
+                                        "build\\r23-probe26\\.kotlin",
+                                        "build\\ui-bottom-nav-schema20\\.gradle",
+                                        "build\\ui-bottom-nav-schema20\\.kotlin",
+                                        "build\\vb26\\.gradle",
+                                        "build\\vcap26\\work",
+                                        "build\\vcap26\\final-normal\\app-arm64-v8a-debug.apk",
+                                        "build\\vcap26\\final-normal\\app-armeabi-v7a-debug.apk",
+                                        "build\\vcap26\\final-normal\\app-x86-debug.apk",
+                                        "build\\vcap26\\final-normal\\app-x86_64-debug.apk",
+                                        "build\\vcap26\\before-qa\\app-debug.apk",
+                                        "build\\vkeep26\\work",
+                                        "app\\build",
+                                        "C:\\dev\\openleaf-ascii-qa-20261226-211103"
+                                    ]
+                   }
+               ],
+    "artifacts":  [
+
+                  ],
+    "fixtures":  [
+
+                 ],
+    "limitations":  [
+                        "本机脚本无法读取 Codex 对话、IDE 记录或未保存内容。",
+                        "文件修改时间只能作为工作线索，不能证明文件内容在今天发生变化，也不等于完整变更清单。",
+                        "脚本不会终止进程或中断正在运行的构建；暂停标记供项目工作流检查。",
+                        "没有检测到今天更新的 JSON 验证证据；没有据此推断产品测试通过。",
+                        "build 运行产物轮换处理 build/ 直接 run 子目录的 work/、avd/、孤立 .gradle/.kotlin/.cxx、*.img/*.qcow2、installed-*.apk 与过期 apk/aab，空闲时清理共享 app/build，并在完整模式下清理超过空闲时限且无进程引用的 openleaf-ascii-qa-* 暂存副本（默认 D:\\qa、C:\\dev）；24 小时内有写入的 run 默认跳过，被占用的项目跳过并记录，不终止进程，不触及源码、报告与备份。"
+                    ],
+    "release":  {
+                    "versionChanged":  false,
+                    "schemaChanged":  false,
+                    "permissionsChanged":  false,
+                    "dependenciesChanged":  false,
+                    "published":  false
+                },
+    "cleanup":  [
+
+                ],
+    "rotation":  {
+                     "script":  "validation/rotate-build-runs.ps1",
+                     "activeWindowHours":  24,
+                     "apkRetentionDays":  7,
+                     "processedRunCount":  199,
+                     "plannedBytes":  9024830425,
+                     "removedBytes":  9024830425,
+                     "failedCount":  0,
+                     "skippedActiveCount":  4,
+                     "qaIdleMinutes":  60,
+                     "qaCopiesRemoved":  1,
+                     "items":  [
+                                   {
+                                       "run":  "closeout-2026-12-20-artifacts",
+                                       "kind":  "apk",
+                                       "path":  "build\\closeout-2026-12-20-artifacts\\openleaf-localreaderqa-0.72.0-84.apk",
+                                       "bytes":  134388233,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "device-l4-20261226",
+                                       "kind":  "apk",
+                                       "path":  "build\\device-l4-20261226\\p\\pre\\baseline.apk",
+                                       "bytes":  134663711,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "device-l4-20261226",
+                                       "kind":  "apk",
+                                       "path":  "build\\device-l4-20261226\\m\\pre3\\baseline.apk",
+                                       "bytes":  133063891,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "device-l4-20261226",
+                                       "kind":  "apk",
+                                       "path":  "build\\device-l4-20261226\\m\\pre2\\baseline.apk",
+                                       "bytes":  133063891,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "device-l4-20261226",
+                                       "kind":  "apk",
+                                       "path":  "build\\device-l4-20261226\\m\\pre\\baseline.apk",
+                                       "bytes":  133063891,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "media-schema20-qa",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\media-schema20-qa\\.gradle",
+                                       "bytes":  2246330,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "media-schema20-qa",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\media-schema20-qa\\.kotlin",
+                                       "bytes":  0,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "media-ui-qa-source",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\media-ui-qa-source\\.gradle",
+                                       "bytes":  2184619,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "media-ui-qa-source",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\media-ui-qa-source\\.kotlin",
+                                       "bytes":  0,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "player-ui-schema20-qa",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\player-ui-schema20-qa\\.gradle",
+                                       "bytes":  2318735,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "player-ui-schema20-qa",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\player-ui-schema20-qa\\.kotlin",
+                                       "bytes":  0,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "player-yx-baseline-source",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\player-yx-baseline-source\\.gradle",
+                                       "bytes":  3987202,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "player-yx-baseline-source",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\player-yx-baseline-source\\.kotlin",
+                                       "bytes":  0,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "r23-probe26",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\r23-probe26\\.gradle",
+                                       "bytes":  1993456,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "r23-probe26",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\r23-probe26\\.kotlin",
+                                       "bytes":  0,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "restore26",
+                                       "kind":  "run-active",
+                                       "path":  "build\\restore26",
+                                       "bytes":  3230156056,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-26 23:26），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "ui-bottom-nav-schema20",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\ui-bottom-nav-schema20\\.gradle",
+                                       "bytes":  4243019,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "ui-bottom-nav-schema20",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\ui-bottom-nav-schema20\\.kotlin",
+                                       "bytes":  0,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vb26",
+                                       "kind":  "stale-cache",
+                                       "path":  "build\\vb26\\.gradle",
+                                       "bytes":  18652,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vcap26",
+                                       "kind":  "work-dir",
+                                       "path":  "build\\vcap26\\work",
+                                       "bytes":  2274779815,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vcap26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vcap26\\final-normal\\app-arm64-v8a-debug.apk",
+                                       "bytes":  46918573,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vcap26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vcap26\\final-normal\\app-armeabi-v7a-debug.apk",
+                                       "bytes":  34191249,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vcap26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vcap26\\final-normal\\app-x86-debug.apk",
+                                       "bytes":  47054717,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vcap26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vcap26\\final-normal\\app-x86_64-debug.apk",
+                                       "bytes":  46291574,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vcap26",
+                                       "kind":  "apk",
+                                       "path":  "build\\vcap26\\before-qa\\app-debug.apk",
+                                       "bytes":  133129431,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "vfocus26",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vfocus26",
+                                       "bytes":  10187688219,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-26 23:26），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vi26-choice",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vi26-choice",
+                                       "bytes":  2596989910,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-26 23:26），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vi26-read",
+                                       "kind":  "run-active",
+                                       "path":  "build\\vi26-read",
+                                       "bytes":  9386873709,
+                                       "result":  "SKIPPED",
+                                       "reason":  "最近 24 小时内有文件写入（最新 2026-12-26 23:26），下一轮再处理"
+                                   },
+                                   {
+                                       "run":  "vkeep26",
+                                       "kind":  "work-dir",
+                                       "path":  "build\\vkeep26\\work",
+                                       "bytes":  2245762382,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "(project)",
+                                       "kind":  "app-build",
+                                       "path":  "app\\build",
+                                       "bytes":  3170662353,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   },
+                                   {
+                                       "run":  "openleaf-ascii-qa-20261226-211103",
+                                       "kind":  "qa-copy",
+                                       "path":  "C:\\dev\\openleaf-ascii-qa-20261226-211103",
+                                       "bytes":  340804701,
+                                       "result":  "REMOVED",
+                                       "reason":  ""
+                                   }
+                               ]
+                 }
+}

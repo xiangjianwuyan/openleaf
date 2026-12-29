@@ -1,0 +1,597 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + dirty tree (build/vtap26/work)",
+    "sources": {
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java": {
+        "before": "27d6a2adea2e99c7be74bbddcb6a195034ef529c28dfc08bd0fa337954d09ddb",
+        "source": "3fc7cd727ded2962b9c94b28a2f7a48760be55a14c7b6918e05a8eb238ecb902",
+        "build": "3fc7cd727ded2962b9c94b28a2f7a48760be55a14c7b6918e05a8eb238ecb902"
+      },
+      "app/src/debug/java/org/openleaf/reader/VideoGestureInstrumentation.java": {
+        "before": "e899b580da27789b106f2686a76d4adf5d7096a280333c63bf902da9309bcaa9",
+        "source": "bf9fa6daf61112b44244eecb7e63801ec949fb0cc3cda7ca6ac7001faba85c2d",
+        "build": "bf9fa6daf61112b44244eecb7e63801ec949fb0cc3cda7ca6ac7001faba85c2d"
+      },
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java": {
+        "before": "36c0ab26c3c4ee8a74cbaeef55bb994e544273fa697c75d739076845b4c8fdd7",
+        "source": "72678d4a3d7ffd06b9a9458f41782016fdc6bf0e9c629d39405ede956b153c21",
+        "build": "72678d4a3d7ffd06b9a9458f41782016fdc6bf0e9c629d39405ede956b153c21"
+      }
+    }
+  },
+  "change": {
+    "goal": "视频 B 版 V08：快速触摸只切一次，独立点击不丢失",
+    "expected": "两次抬手间隔 280ms 切一次、281ms 切两次；取消后点击一次，两次无障碍点击各自响应。",
+    "actual": "内嵌和全屏边界、取消、滑出和无障碍点击计数均符合预期，直开 70ms 双击只暂停一次。",
+    "rootCauseEvidence": "VideoControlsView 按 onClick 执行时间去重。原实现两页 280ms 都切换两次，相邻批次的独立触摸与无障碍操作也会被吞。见 baseline/playTaps.log。",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/VideoControlsView.java",
+      "app/src/debug/java/org/openleaf/reader/VideoGestureInstrumentation.java",
+      "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "sdk_gphone64_x86_64 / LeafVideoQA26",
+    "androidApi": "37",
+    "adbSerial": "emulator-5572",
+    "npm": "11.20.0",
+    "typescript": "6.0.3",
+    "python": "3.13.0",
+    "targetSdk": 35,
+    "minSdk": 26,
+    "media3": "1.11.1"
+  },
+  "commands": [
+    "classification C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/classify_change_types.py --paths-file build\\vtap26\\paths.json --evidence build\\vtap26\\classification.json",
+    "self-tests C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "rn npm.cmd test",
+    "typecheck npm.cmd run typecheck",
+    "bundle npm.cmd run bundle:android -- --bundle-output build\\vtap26\\index.android.bundle --assets-dest build\\vtap26\\res",
+    "core C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/run-core-tests.py --output-dir build\\vtap26\\core",
+    "probe gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "probe-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\vtap26\\work\\app\\build\\outputs\\apk\\debug",
+    "normal gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "normal-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\vtap26\\work\\app\\build\\outputs\\apk\\debug",
+    "fixed gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "fixed-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\vtap26\\work\\app\\build\\outputs\\apk\\debug",
+    "final-normal gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "final-normal-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\vtap26\\work\\app\\build\\outputs\\apk\\debug",
+    "final-qa gradlew.bat --offline --max-workers=4 --console=plain --no-daemon :app:assembleDebug -PlocalReaderQa :app:assembleDebugAndroidTest",
+    "final-qa-apk C:\\Users\\欧阳\\AppData\\Local\\Programs\\Python\\Python313\\python.exe validation/check-rn-apk.py build\\vtap26\\work\\app\\build\\outputs\\apk\\debug",
+    "python build/vtap26/final-gate.py (validation/require_checks.py)",
+    "npm run visualize",
+    "ADB trace: build/vtap26/baseline/commands.txt",
+    "ADB trace: build/vtap26/fixed-device/commands.txt",
+    "ADB trace: build/vtap26/final-device/commands.txt",
+    "ADB trace: build/vtap26/regression/commands.txt"
+  ],
+  "checks": [
+    {
+      "id": "GATE",
+      "name": "分类、自测、自动检查汇总",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/classification.json",
+        "build/vtap26/self-tests.log",
+        "build/vtap26/final-required.log"
+      ]
+    },
+    {
+      "id": "CORE",
+      "name": "纯 JVM 自动发现",
+      "status": "PASS",
+      "passed": 161,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/core/results.json",
+        "build/vtap26/core.log"
+      ]
+    },
+    {
+      "id": "RN",
+      "name": "RN、类型、bundle 一致",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/rn.log",
+        "build/vtap26/typecheck.log",
+        "build/vtap26/bundle.log"
+      ]
+    },
+    {
+      "id": "ANDROID",
+      "name": "构建、单测、Lint 和 APK 校验",
+      "status": "PASS",
+      "passed": 55,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/final-normal.log",
+        "build/vtap26/final-unit-counts.json",
+        "build/vtap26/final-lint.txt",
+        "build/vtap26/final-normal-apk.log",
+        "build/vtap26/probe.log",
+        "build/vtap26/probe-apk.log",
+        "build/vtap26/final-qa.log",
+        "build/vtap26/final-qa-apk.log"
+      ]
+    },
+    {
+      "id": "ENV-baseline",
+      "name": "包、设备、夹具和本轮崩溃检查",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/baseline/commands.txt",
+        "build/vtap26/baseline/identity.json",
+        "build/vtap26/baseline/fixtures.json",
+        "build/vtap26/baseline/crash-current.json"
+      ]
+    },
+    {
+      "id": "baseline-gesture",
+      "name": "gesture",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/baseline/gesture.log"
+      ]
+    },
+    {
+      "id": "baseline-playTaps",
+      "name": "playTaps",
+      "status": "FAIL",
+      "passed": null,
+      "failed": 1,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/baseline/playTaps.log"
+      ]
+    },
+    {
+      "id": "baseline-smoke",
+      "name": "smoke",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/baseline/smoke.log"
+      ]
+    },
+    {
+      "id": "ENV-fixed-device",
+      "name": "包、设备、夹具和本轮崩溃检查",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/fixed-device/commands.txt",
+        "build/vtap26/fixed-device/identity.json",
+        "build/vtap26/fixed-device/fixtures.json",
+        "build/vtap26/fixed-device/crash-current.json"
+      ]
+    },
+    {
+      "id": "fixed-device-gesture",
+      "name": "gesture",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/fixed-device/gesture.log"
+      ]
+    },
+    {
+      "id": "fixed-device-playTaps",
+      "name": "playTaps",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/fixed-device/playTaps.log"
+      ]
+    },
+    {
+      "id": "fixed-device-smoke",
+      "name": "smoke",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/fixed-device/smoke.log"
+      ]
+    },
+    {
+      "id": "ENV-final-device",
+      "name": "包、设备、夹具和本轮崩溃检查",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/final-device/commands.txt",
+        "build/vtap26/final-device/identity.json",
+        "build/vtap26/final-device/fixtures.json",
+        "build/vtap26/final-device/crash-current.json"
+      ]
+    },
+    {
+      "id": "final-device-gesture",
+      "name": "gesture",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/final-device/gesture.log"
+      ]
+    },
+    {
+      "id": "final-device-playTaps",
+      "name": "playTaps",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/final-device/playTaps.log"
+      ]
+    },
+    {
+      "id": "final-device-smoke",
+      "name": "smoke",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/final-device/smoke.log"
+      ]
+    },
+    {
+      "id": "ENV-regression",
+      "name": "包、设备、夹具和本轮崩溃检查",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/commands.txt",
+        "build/vtap26/regression/identity.json",
+        "build/vtap26/regression/fixtures.json",
+        "build/vtap26/regression/crash-current.json"
+      ]
+    },
+    {
+      "id": "regression-captionControls",
+      "name": "captionControls",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/captionControls.log"
+      ]
+    },
+    {
+      "id": "regression-continuity",
+      "name": "continuity",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/continuity.log"
+      ]
+    },
+    {
+      "id": "regression-interruptions",
+      "name": "interruptions",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/interruptions.log"
+      ]
+    },
+    {
+      "id": "regression-pip",
+      "name": "pip",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/pip.log"
+      ]
+    },
+    {
+      "id": "regression-previewInterrupt",
+      "name": "previewInterrupt",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/previewInterrupt.log"
+      ]
+    },
+    {
+      "id": "regression-retry",
+      "name": "retry",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/retry.log"
+      ]
+    },
+    {
+      "id": "regression-slimWindow",
+      "name": "slimWindow",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/slimWindow.log"
+      ]
+    },
+    {
+      "id": "regression-tapThenScrub",
+      "name": "tapThenScrub",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vtap26/regression/tapThenScrub.log"
+      ]
+    },
+    {
+      "id": "B-remaining",
+      "name": "本轮未覆盖：真机、实际系统分屏、在线来源和下载列表、完整读屏服务",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/vtap26/probe/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "54f54bcf8b4432ffc89ef6ef6a2d200367379b8a5bd46c32c039724589d543f9",
+      "bytes": 133080275
+    },
+    {
+      "path": "build/vtap26/normal/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "354b40a9665c6c84dd3024b8704888835d55496bd1d5ba7c9ebe40896c1da2e0",
+      "bytes": 34142093
+    },
+    {
+      "path": "build/vtap26/normal/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "e6cba5f80cbd70c2c01d1f5383c20513c4f3eaa9fc3050ceb8ee076c1411c198",
+      "bytes": 46242418
+    },
+    {
+      "path": "build/vtap26/normal/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "967cfc8844af85225ad4050eea92d1dacf7fe1ec6be2731b6eb016500ad8d83c",
+      "bytes": 47005561
+    },
+    {
+      "path": "build/vtap26/normal/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "55bd2fa3fefd4a441b0ddc9331ca878c69d17cec44823d26aaa1483ad131d114",
+      "bytes": 46869417
+    },
+    {
+      "path": "build/vtap26/fixed/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "e28406dcadf7f0e1c4467975ee0a9f6457befc5e8a922717d10cfe8ea50b235d",
+      "bytes": 133080275
+    },
+    {
+      "path": "build/vtap26/final-normal/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "df64e7fada883d393888908f800ce23193820d371b13ff72c679ec99d4a1d07c",
+      "bytes": 34142093
+    },
+    {
+      "path": "build/vtap26/final-normal/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "819dd2c5b7bdaf78e1efacc0cb96582ef219fece5b7cd5c5fa89a5334269428a",
+      "bytes": 46869417
+    },
+    {
+      "path": "build/vtap26/final-normal/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "96740f194edb4eef1bb84fbce53178a3355fb8794cc4cd8c53a8df3748a529ef",
+      "bytes": 47005561
+    },
+    {
+      "path": "build/vtap26/final-normal/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "9ea16eaaae838a2c0ebf2e1d18b7b619855db6932fb7186e962b755a0d65baef",
+      "bytes": 46242418
+    },
+    {
+      "path": "build/vtap26/final-qa/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "e95d9b73f97a553753ae5739e82ff7706adf88eb93f3174ca949d40be903a87e",
+      "bytes": 133080275
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "build/video-b-1226/fixtures/b.srt",
+      "sha256": "5912360f1c560ce53f8850b2eab89d027c11258ca90d076f696477bbba3496d0"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/b.vtt",
+      "sha256": "58fbc9730128a256ce2eccae3ac16bced9caa15ee5573e1cd837eb70e57eb89c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/bars.mp4",
+      "sha256": "0a6cac2a756fbd9e82a7c11a458bfbc181379f973c5a728b108ed8e0b95571e9"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/dark.mp4",
+      "sha256": "81ef243a8140e8079486e779c4ac9d5b4183383a259360fc15f9bfc3161ed349"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/long.mp4",
+      "sha256": "5ed094d8d0959eb123afefa2c80eed9c689581cbbad52a8d25f0f4505896ea07"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/portrait.mp4",
+      "sha256": "372ef172120bc39304c87b688482c47e3c4cfb9899009575f147be55679041f8"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/scope.mp4",
+      "sha256": "ae7f39a9e2db7d923157c5f91e6bea65793347247e46b0583ee2cafb54e456da"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/std.mp4",
+      "sha256": "f9afc4000ff4f1d3ae8e038e31b26603cb6310c5d1c2a717dddc82ac770dc2f1"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/white.mp4",
+      "sha256": "f1fc4ccc4d86390bd81d4820372b22d8278c5f9d9052403003de648dc799565c"
+    },
+    {
+      "path": "build/video-b-1226/fixtures/wide.mp4",
+      "sha256": "62312cfa8a6260deea6a97310cb03c1c4cd14cad7c7390b5ce9e277418c27d34"
+    }
+  ],
+  "limitations": [
+    "API 37 专用模拟器；无障碍为系统 ACTION_CLICK，不是完整读屏服务或真人操作。",
+    "使用隔离源码快照；构建后 MainActivity.java 与 EpubOptimizationInstrumentation.java 发生了其他修改，见 build/vtap26/other-changes.json。",
+    "已保留原始失败；不将 vfinish26 或其他历史 APK 结果计入本轮。",
+    "CatalogProtocolTest.java 默认排除，依赖 Android runtime 与 org.json。未发布。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "observations": {
+    "before": [
+      "inline upGap=280 rapid=2 upGap=281 independent=0 cancelThenTap=0 accessibility=0 changeTimes=[3995675, 3996155]",
+      "fullscreen upGap=280 rapid=2 upGap=281 independent=0 cancelThenTap=0 accessibility=1 changeTimes=[3999050, 3999525, 3999873]"
+    ],
+    "after": [
+      "inline upGap=280 rapid=1 upGap=281 independent=2 cancelAndSlide=0 cancelThenTap=1 accessibility=2 changeTimes=[4744336, 4744736, 4744742, 4744887, 4744966, 4744969]",
+      "fullscreen upGap=280 rapid=1 upGap=281 independent=2 cancelAndSlide=0 cancelThenTap=1 accessibility=2 changeTimes=[4747155, 4747631, 4747637, 4747873, 4747937, 4747944]"
+    ],
+    "gestures": [
+      "INSTRUMENTATION_RESULT: stream=",
+      "PASS video gestures",
+      "button upGap=70 deliveryMs=322 changes=1 play=false",
+      "PASS hit targets, central button toggles once",
+      "PASS empty center double tap and independent taps",
+      "View cancel target=46900 actual=1000 seeks=0",
+      "View up target=46900 actual=46900 seeks=1",
+      "DefaultTimeBar cancel target=77877 actual=1000 seeks=0",
+      "DefaultTimeBar up target=68709 actual=68709 seeks=1",
+      "PASS auto-hide, long press cancellation",
+      "",
+      "INSTRUMENTATION_CODE: -1"
+    ],
+    "excluded": {
+      "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+    },
+    "lint": "0 errors, 296 warnings",
+    "earlierEvidence": [
+      "build/vfinish26/gestures/gesture.log",
+      "build/vfinish26/gesture-trace/gesture.log",
+      "build/vfinish26/font-run.log",
+      "build/vfinish26/session-run.log",
+      "build/vfinish26/frames/metrics.json",
+      "build/video-window26/tls/diag-net-phone-sources.log"
+    ],
+    "qaSteps": [
+      "smoke",
+      "playTaps",
+      "gesture",
+      "previewInterrupt",
+      "tapThenScrub",
+      "slimWindow",
+      "continuity",
+      "interruptions",
+      "pip",
+      "retry",
+      "captionControls"
+    ],
+    "snapshotChanges": [
+      "app/src/main/java/org/openleaf/reader/MainActivity.java",
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java"
+    ]
+  }
+}

@@ -1,0 +1,346 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + working tree",
+    "snapshotSha256": "400f2e38b11f1bf83758607e2e1cd1832fe795e4ba45c40ada7f76fffa361361"
+  },
+  "change": {
+    "goal": "接续 GBK 合集、章节独立封面修复的设备验收",
+    "expected": "只失败坏册；重导与跨章重开不丢位置",
+    "actual": "同一文件通过系统选择器重导、跨章与重开，未保留外层授权",
+    "rootCauseEvidence": "build/vi26-index/baseline/receipt.xml",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/BookStore.java",
+      "app/src/main/java/org/openleaf/reader/ComicZipImport.java",
+      "app/src/main/java/org/openleaf/reader/VeneraComicsImport.java",
+      "app/src/main/java/org/openleaf/reader/core/ComicZipNames.java",
+      "app/src/main/java/org/openleaf/reader/core/ComicZipIndex.java",
+      "app/src/main/java/org/openleaf/reader/core/ComicFlow.java",
+      "app/src/main/java/org/openleaf/reader/core/ComicCacheFiles.java",
+      "core-tests/ComicArchiveCoverTest.java",
+      "core-tests/ComicCacheFilesTest.java",
+      "core-tests/ComicZipIndexTest.java",
+      "app/src/debug/java/org/openleaf/reader/VeneraImportChecks.java",
+      "README.md"
+    ],
+    "sha256": {
+      "app/src/main/java/org/openleaf/reader/BookStore.java": "0d30b422371a066e9ba3e6db03395b191b8824e24fc5816b8cb2b396bb2b7c57",
+      "app/src/main/java/org/openleaf/reader/ComicZipImport.java": "0ab93eb4c5bcbf4f705f5db2ec89bb73839b562f74f63871fb1153c68a20c31b",
+      "app/src/main/java/org/openleaf/reader/VeneraComicsImport.java": "8a42d7114bf5dc8f82d6301eefdacef88e2e80b24ebdfad26fbd04a44ae175ad",
+      "app/src/main/java/org/openleaf/reader/core/ComicZipNames.java": "4e0756088a176168f0359cbf02499ff6e2c1bc816b27ed3c5ba5e6507d022c99",
+      "app/src/main/java/org/openleaf/reader/core/ComicZipIndex.java": "4d2d58ea0055488686ff2187ad8ccb930d8aabddb48639c635e04bf5dce223f5",
+      "app/src/main/java/org/openleaf/reader/core/ComicFlow.java": "a4854076a8e26d447bd306f4bb65669c86177480c6cecef4fb4da71320c3051c",
+      "app/src/main/java/org/openleaf/reader/core/ComicCacheFiles.java": "58e2bffb6f78ef3308be813d86809ce0d31590f7014254371d8afce148f7cd76",
+      "core-tests/ComicArchiveCoverTest.java": "9a7b4ed2ad82f55673b03635fdb467289dce7418f7dbceb0f48848efdf5cca7a",
+      "core-tests/ComicCacheFilesTest.java": "bb54d0dc448beddc17978f3385816ef86ea159384322664182b77de44c5cdaa0",
+      "core-tests/ComicZipIndexTest.java": "739e81bad702f9b3f2f830d2b39ba145faba4527dd505953b34f33df998bf584",
+      "app/src/debug/java/org/openleaf/reader/VeneraImportChecks.java": "614a6e4c7773e04ba7c50b662a17eec16078b4ce418e7fc7eba1f26d1b9efcf8",
+      "README.md": "5423303673bf858aef33d55b637c761bf12f53077782b34a3ddd5c8f2fd4c809"
+    }
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "6.0.3",
+    "gradle": "9.4.1",
+    "androidCompileSdk": 37,
+    "androidTargetSdk": 35,
+    "deviceModel": "sdk_gphone64_x86_64",
+    "androidApi": "37",
+    "adbSerial": "emulator-5576"
+  },
+  "commands": [
+    "python build/vi26-index/verify.py app",
+    "python build/vi26-index/device.py install open first",
+    "python build/vi26-index/ui.py result (按 result/commands.txt 搜索 A26、阅读、下一章和返回)",
+    "python build/vi26-index/device.py again",
+    "python build/vi26-index/ui.py result (重开、返回及授权核对)",
+    "python build/vi26-index/device.py comics smoke",
+    "python build/vi26-index/ui.py arm read:txt-library tap:txt-ui:txt-library:打开 venera26s back:txt-home",
+    "python build/vi26-index/verify.py final"
+  ],
+  "checks": [
+    {
+      "id": "VI-1",
+      "name": "GBK 双中文名：JVM 及 Android 按名读取和顺序读取",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/device/results.log",
+        "build/vi26-index/core-snapshot/logs/ComicZipIndexTest.log"
+      ]
+    },
+    {
+      "id": "VI-2",
+      "name": "构建快照核心回归（书签测试样书单独校正）",
+      "status": "PASS",
+      "passed": 165,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/core-snapshot/results.json",
+        "build/vi26-index/core-final.log",
+        "build/vi26-index/ReaderRecordTargetTest.java"
+      ]
+    },
+    {
+      "id": "VI-3",
+      "name": "导入兼容",
+      "status": "PASS",
+      "passed": 30,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/import-compat.log"
+      ]
+    },
+    {
+      "id": "VI-4",
+      "name": "门禁自测、分类与汇总",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/selftests.log",
+        "build/vi26-index/classification.json",
+        "build/vi26-index/required.log"
+      ]
+    },
+    {
+      "id": "VI-5",
+      "name": "RN、类型检查及打包",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/rn.log",
+        "build/vi26-index/typecheck.log",
+        "build/vi26-index/bundle.log"
+      ]
+    },
+    {
+      "id": "VI-6",
+      "name": "Android 单测（含归档 23 项）、Lint、两类调试包及 APK 核验",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/gradle-normal.log",
+        "build/vi26-index/gradle-qa.log",
+        "build/vi26-index/apk-normal.log",
+        "build/vi26-index/apk-qa.log",
+        "build/vi26-index/unit-lint.json",
+        "build/vi26-index/lint-results-debug.xml",
+        "build/vi26-index/artifacts.json"
+      ]
+    },
+    {
+      "id": "VI-7",
+      "name": "接续旧版模拟器：GBK 缓存升级与续读、图片分册、重导和授权",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-legacy/continued.json",
+        "build/vi26-legacy/baseline/reader.xml",
+        "build/vi26-legacy/resumed/reader.xml",
+        "build/vi26-legacy/resumed/reopen.xml",
+        "build/vi26-legacy/resumed/split.xml",
+        "build/vi26-legacy/resumed/again.xml",
+        "build/vi26-legacy/resumed/grants.txt",
+        "build/vi26-legacy/resumed/gbk.xml"
+      ]
+    },
+    {
+      "id": "VI-8",
+      "name": "新版系统选择器：按书隔离、重导与授权，章封面过滤、跨章、重开",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/result/receipt.xml",
+        "build/vi26-index/result/againreceipt.xml",
+        "build/vi26-index/result/grants.txt",
+        "build/vi26-index/result/reader.xml",
+        "build/vi26-index/result/next.xml",
+        "build/vi26-index/result/reopen.xml",
+        "build/vi26-index/result/commands.txt"
+      ]
+    },
+    {
+      "id": "VI-9",
+      "name": "漫画、无扩展管道、递归扫描",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/arm/comics.log",
+        "build/vi26-index/arm/comics-sha.json",
+        "build/vi26-index/arm/identity.json"
+      ]
+    },
+    {
+      "id": "VI-10",
+      "name": "TXT、MOBI、EPUB、返回重开与崩溃检查",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi26-index/arm/txt-ui.xml",
+        "build/vi26-index/arm/mobi-ui.xml",
+        "build/vi26-index/arm/epub-ui.xml",
+        "build/vi26-index/arm/reopen-ui.xml",
+        "build/vi26-index/arm/crash-crash.log",
+        "build/vi26-index/arm/commands.txt"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/vi26-index/apks-normal/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 34158477,
+      "sha256": "0b574c57b40b9098ed3d83a6f4edfd721743d820da21018be2bb4252c079ad78"
+    },
+    {
+      "path": "build/vi26-index/apks-normal/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 46258802,
+      "sha256": "2774e92c998f73a9c49c1c991c870ccedcb2158ba61b243008f63dfc231ddffd"
+    },
+    {
+      "path": "build/vi26-index/apks-normal/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 46885801,
+      "sha256": "f2df3844f6d6976b224ddd2fc558deec8fd8e7ee57a886a732335671856381cc"
+    },
+    {
+      "path": "build/vi26-index/apks-normal/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 47021945,
+      "sha256": "55a5c2cb951a66f09f809685f153bc75b1c6a5c2d4f0fd34cad61ba89b31c7cc"
+    },
+    {
+      "path": "build/vi26-index/apks-qa/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 133096659,
+      "sha256": "d0af523fc3881ab2f9b677e4871ea523cf3fa16e45e8b2c657a6e27e2c87a913"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "OLQA-A26Chapters.zip",
+      "sha256": "1d08bad438306f5196dc025a8fe3e796a25ac9f4c3fa6b0f2f9918936eefe55a"
+    },
+    {
+      "path": "venera26s.txt",
+      "sha256": "eaee5d3403f70e57a7dd232da56d08c78c19438393ed66c2eb3d033f1ed8295a"
+    },
+    {
+      "path": "venera26s.mobi",
+      "sha256": "bb33217f3369d8ca6c5a373ca8e21a151be5494f5de6623aa9e7f42fb5fed743"
+    },
+    {
+      "path": "backup.venera_comics",
+      "sha256": "abd96e507cf528fc9139432ae265d38bf0c096083b3b0ab93eeebfd6ceee4f12"
+    },
+    {
+      "path": "books.zip",
+      "sha256": "554716501f417a0f38e2016a70c9d5cb40a403f0787f770ee1c1540e950af6f8"
+    },
+    {
+      "path": "books.CBZ",
+      "sha256": "2b0b5a1d08be11c8143aaea5b4b4944cf625775cf8cc162717ec61735231e132"
+    },
+    {
+      "path": "mixed.cbz",
+      "sha256": "5778e798a3d6e274ed7e9adb183ff6e1700f23dc4688535d5df688a991e39237"
+    },
+    {
+      "path": "single.cbz",
+      "sha256": "0686c495aa3f2a107a0de9857579a5ec8b4bb1248185187e65892e3600c8e302"
+    },
+    {
+      "path": "pages/cover.png",
+      "sha256": "0a84b5876e5e9a64ca00bfbd9e0a73132efecd928f4eba5648c69a35bb303dab"
+    },
+    {
+      "path": "pages/10.png",
+      "sha256": "9720544e83e631574cbaa082e66fbbf1edb5696be25532fd5ba992f446b4ceab"
+    },
+    {
+      "path": "pages/2.png",
+      "sha256": "9720544e83e631574cbaa082e66fbbf1edb5696be25532fd5ba992f446b4ceab"
+    },
+    {
+      "path": "pages/metadata.json",
+      "sha256": "2cb74edba754a81d121c9db6833704a8e7d417e5b13d1a19f4a52f007d644264"
+    },
+    {
+      "path": "pages/ComicInfo.xml",
+      "sha256": "dda6f0b34328736d5ca6b5716f15407ddbc33ebdf75c298084527f3da202ac9d"
+    },
+    {
+      "path": "folders.zip",
+      "sha256": "71a6c5e16e2f87be46dc6a3ef4b3964c79ed39536a9da9844b6f5689606411c3"
+    },
+    {
+      "path": "legacy.zip",
+      "sha256": "a497bcdddc11714d359e6abc69e2b877d9f36c4eb59abc7730e00fc781e13a3e"
+    },
+    {
+      "path": "chapter-covers.zip",
+      "sha256": "b18e46345f5a2bff8079eca10e68df309317067162b70488b51d009a8d1cea63"
+    },
+    {
+      "path": "qa-two-chapters.epub",
+      "sha256": "8737bfde045dccb5ee2d2c7338eca0b6c33183bfd97a20eaba68bc563f34f70e"
+    }
+  ],
+  "limitations": [
+    "VI-1 至 VI-7 使用此前同一快照的日志和产物，本次接续设备验收，含此前记录的书签测试样书校正。",
+    "原自动化假定新书在首屏且有详情中转，实际按最近阅读排序，使用书库搜索并直接打开。",
+    "Android API 37 专用模拟器，首次 TXT 界面树为空（arm/txt-ui-first.xml），通过书架重开验证正文；其他样书按前台 Activity 与 UI 层级检查。",
+    "仅使用 QA 调试包，未发布。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "upstream": {
+    "build/venera-next-source/lib/features/local_comics/import_export/cbz.dart": "a94770ae7d9b082059573b1cde7a04534dd2e77f9abe4704686387a3946d1ace",
+    "build/venera-next-source/lib/features/local_comics/import_export/comic_collection_archive.dart": "0ed07b9ad92d0ff86d49ae476c0e4ce9564bc4f9707a019f9dd4a1efc8eef01a",
+    "build/venera-next-source/lib/features/local_comics/import_export/import_comic.dart": "4ac1979261927a85d8c752a66d96d7a20c3119d0eba45c931d4952352cc35a6c",
+    "build/venera-next-source/lib/features/local_comics/import_export/comic_import_service.dart": "3af38fd9cff3dab9c9b40cd686ec75a4e0e6fe94ab3f65d39ee9207313e84bf3",
+    "build/venera-next-source/lib/features/comic_storage/file_system_layout.dart": "fa48656076d3ab809b3b8856d2e1feb15a3456e342a95b11b726fe61d790c5a3",
+    "build/vi26-finish/venera_comics.dart": "fde44e220006b9f896ec2f0181e200770374b55557ba8e4d5952fa5074758ebe",
+    "build/venera-next-source/lib/features/comic_storage/comic_file_rules.dart": "cfbbd092f6abb04c68e8cd41728d25ffa6f071edf14455bdc7de70721ad82d61"
+  }
+}

@@ -9,12 +9,12 @@ import android.os.Looper;
 import android.util.Log;
 
 import org.openleaf.reader.core.AutoImportPolicy;
+import org.openleaf.reader.core.VeneraComicsFormat;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -34,6 +34,7 @@ final class AutoImportRunner {
     private static final String TAG = "OpenLeafAutoImport";
     private static final String PREFS = "folder_import";
     private static final String KEY_AUTO = "auto";
+    static final String KEY_VENERA = "autoVeneraPackages";
     private static final String KEY_TREE = "lastTree";
     private static final String KEY_MAX_MB = "maxMb";
     private static final String KEY_GROUP = "group";
@@ -80,6 +81,7 @@ final class AutoImportRunner {
             if (prefs.getBoolean("fmt_pdf", true)) enabledFormats.add("pdf");
             if (prefs.getBoolean("fmt_txt", true)) enabledFormats.add("txt");
             if (prefs.getBoolean("fmt_mobi", true)) enabledFormats.add("mobi");
+            if (prefs.getBoolean(KEY_VENERA, false)) enabledFormats.add(VeneraComicsFormat.BUNDLE);
             boolean group = prefs.getBoolean(KEY_GROUP, true);
             // 先写时间戳再启动线程：进程在扫描中被杀也不会造成下次回前台重复全盘扫描。
             // 若扫描本身没跑成，Refresh 会把它回滚，避免用户放新书后白等一个节流窗口。
@@ -166,13 +168,24 @@ final class AutoImportRunner {
                 Set<String> existing = loadExistingUris(app);
                 if (existing == null) return;
 
+                // 合集不能绑定为任何一本书的可删除来源。独立记住当前树中已处理的包，
+                // 仅在自动扫描时跳过相同 URI 和长度，手工选择始终允许重新校验。
+                SharedPreferences history = app.getSharedPreferences("auto_venera_imports", Context.MODE_PRIVATE);
+                Set<String> prior = history.getStringSet(tree.toString(), java.util.Collections.emptySet());
+                Set<String> completed = new HashSet<>();
                 final List<AutoImportPolicy.Candidate> found = new ArrayList<AutoImportPolicy.Candidate>();
                 DirectoryScanner.Result result = DirectoryScanner.scan(app.getContentResolver(), tree, null,
                         new DirectoryScanner.Listener() {
                             @Override public void onCandidate(DirectoryScanner.Candidate candidate) {
-                                if (enabledFormats != null && !enabledFormats.isEmpty()
-                                        && !enabledFormats.contains(candidate.format)) return;
+                                if (!enabledFormats.contains(candidate.format)) return;
                                 if (minBytes > 0L && candidate.size >= 0L && candidate.size < minBytes) return;
+                                if (VeneraComicsFormat.BUNDLE.equals(candidate.format)) {
+                                    String key = candidate.uri + "#" + candidate.size;
+                                    if (prior.contains(key)) {
+                                        completed.add(key);
+                                        return;
+                                    }
+                                }
                                 found.add(new AutoImportPolicy.Candidate(candidate.uri.toString(), candidate.name,
                                         candidate.relativePath, candidate.format, candidate.size));
                             }
@@ -183,7 +196,10 @@ final class AutoImportRunner {
 
                 List<AutoImportPolicy.Candidate> picked = AutoImportPolicy.selectNew(
                         found, existing, maxBytes, hardLimits());
-                if (picked.isEmpty()) return;
+                if (picked.isEmpty()) {
+                    if (!result.partial && !completed.equals(prior)) history.edit().putStringSet(tree.toString(), completed).apply();
+                    return;
+                }
 
                 BookStore store = new BookStore(app);
                 CancellationSignal signal = new CancellationSignal();
@@ -201,15 +217,22 @@ final class AutoImportRunner {
                             folderId = store.ensureImportFolder(tree, archiveName, relativeDirectory);
                             folderIds.put(relativeDirectory, folderId);
                         }
-                        BookStore.ImportResult imported = store.importUri(Uri.parse(candidate.assetId),
-                                signal, folderId, null, candidate.name,
-                                candidate.format.toUpperCase(Locale.ROOT));
-                        if (imported != null && imported.duplicate) duplicates++; else added++;
+                        BookStore.ImportBatch batch = store.importSelection(Uri.parse(candidate.assetId), tree,
+                                signal, folderId, null, candidate.name, candidate.format);
+                        added += batch.added;
+                        duplicates += batch.duplicates;
+                        failed += batch.failures.size();
+                        if (VeneraComicsFormat.BUNDLE.equals(candidate.format) && !batch.stopped
+                                && batch.failures.isEmpty()) {
+                            completed.add(candidate.assetId + "#" + candidate.size);
+                        }
                     } catch (Exception itemFailure) {
                         failed++;
                         Log.w(TAG, "import failed: " + candidate.relativePath, itemFailure);
                     }
                 }
+                if (result.partial) completed.addAll(prior);
+                if (!completed.equals(prior)) history.edit().putStringSet(tree.toString(), completed).apply();
             } catch (Exception failure) {
                 Log.w(TAG, "foreground refresh failed", failure);
             } finally {

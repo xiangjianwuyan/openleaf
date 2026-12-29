@@ -23,7 +23,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import androidx.media3.common.util.UnstableApi;
 import org.openleaf.reader.core.ContentContracts;
 import org.openleaf.reader.core.DownloadPolicy;
 import org.openleaf.reader.core.DownloadUseCase;
@@ -37,7 +36,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** User-supplied OPDS sources and declarative source packs. Never executes extension packs or page scripts. */
-@UnstableApi
 public final class CatalogActivity extends Activity {
     private static final int IMPORT_PACK=801,EXPORT_PACK=802,MAX_PACK=256*1024,MAX_SOURCES=100;
     // 0.30.0 #9：单次批量上限可配；默认 20 与 0.29.0 逐字一致，"不限"用 200 兜底。

@@ -849,7 +849,7 @@ public final class BookParser {
 
     /** TOCs supply labels, never a replacement reading order. A file with multiple anchor links
      * keeps the first such label; the existing reader navigates by spine file, not by anchor. */
-    private static Map<String, String> tocLabels(Archive archive, PackageHandler opf, String base) {
+    static Map<String, String> tocLabels(Archive archive, PackageHandler opf, String base) {
         Map<String, String> labels = new HashMap<String, String>();
         Set<String> spinePaths = new HashSet<String>();
         for (String id : opf.spine) {
@@ -859,7 +859,7 @@ public final class BookParser {
         }
         for (Item item : opf.manifest.values()) {
             if (hasToken(item.properties, "nav") && isHtmlType(item.mediaType)) {
-                readToc(archive, item, base, spinePaths, labels, false);
+                readToc(archive, item, base, spinePaths, labels, false, opf.comicBase != null);
                 break;
             }
         }
@@ -872,23 +872,23 @@ public final class BookParser {
                     break;
                 }
             }
-            if (ncx != null) readToc(archive, ncx, base, spinePaths, labels, true);
+            if (ncx != null) readToc(archive, ncx, base, spinePaths, labels, true, false);
         }
         return labels;
     }
 
-    private static boolean hasToken(String tokens, String token) {
+    static boolean hasToken(String tokens, String token) {
         if (tokens != null) for (String value : tokens.split("\\s+")) if (token.equals(value)) return true;
         return false;
     }
 
     private static void readToc(Archive archive, Item item, String base, Set<String> spinePaths,
-            Map<String, String> labels, boolean ncx) {
+            Map<String, String> labels, boolean ncx, boolean allowPlainNav) {
         try {
             String path = resolvePath(base, item.href);
             Long size = archive.sizes.get(path);
             if (size == null || size > 2L * 1024 * 1024) return;
-            TocHandler handler = new TocHandler(ncx);
+            TocHandler handler = new TocHandler(ncx, allowPlainNav);
             parseXml(archive.readDisplay(path), handler, path);
             for (TocLink link : handler.links) {
                 if (link.href == null || link.href.length() > 8192) continue;
@@ -911,12 +911,15 @@ public final class BookParser {
 
     /** Streaming metadata reader for EPUB 3 nav and EPUB 2 NCX. */
     private static final class TocHandler extends DefaultHandler {
-        final boolean ncx;
+        final boolean ncx, allowPlainNav;
         final List<TocLink> links = new ArrayList<TocLink>();
         final ArrayDeque<TocLink> points = new ArrayDeque<TocLink>();
         int depth, section = -1, labelDepth = -1, textDepth = -1, ignoredDepth = -1;
         TocLink anchor;
-        TocHandler(boolean ncx) { this.ncx = ncx; }
+        TocHandler(boolean ncx, boolean allowPlainNav) {
+            this.ncx = ncx;
+            this.allowPlainNav = allowPlainNav;
+        }
 
         @Override public void startElement(String uri, String local, String q, Attributes a) {
             depth++;
@@ -926,7 +929,10 @@ public final class BookParser {
             if (section < 0) {
                 if (ncx ? "navmap".equals(name) : "nav".equals(name) &&
                         (hasToken(a.getValue("http://www.idpf.org/2007/ops", "type"), "toc") ||
-                         hasToken(a.getValue("role"), "doc-toc"))) section = depth;
+                         hasToken(a.getValue("role"), "doc-toc") ||
+                         // Next 也接受只在 OPF 中标为 nav 的无类型目录，不采集页码、地标等专用导航。
+                         allowPlainNav && a.getValue("http://www.idpf.org/2007/ops", "type") == null
+                                 && a.getValue("role") == null)) section = depth;
                 return;
             }
             if (ncx) {
@@ -1997,7 +2003,8 @@ public final class BookParser {
         preflightOrphanSpine(archive, opf, opfPath);
     }
 
-    private static final class Archive implements AutoCloseable {
+    /** 漫画转换同样使用实测展开大小、路径去重和取消检查，不把压缩包解压到文件系统。 */
+    static final class Archive implements AutoCloseable {
         final ZipFile zip;
         final Map<String, ZipEntry> entries = new LinkedHashMap<String, ZipEntry>();
         final Map<String, Long> sizes = new HashMap<String, Long>();
@@ -2208,7 +2215,7 @@ public final class BookParser {
     }
 
     /** Resolve URI references inside the archive, permitting parent paths only within the ZIP root. */
-    private static String resolvePath(String base, String reference) throws IOException {
+    static String resolvePath(String base, String reference) throws IOException {
         try {
             // Some otherwise readable EPUBs store literal spaces in ZIP names and href/full-path.
             // Escape only U+0020, before URI parsing: scheme/authority/query checks and the single
@@ -2262,17 +2269,17 @@ public final class BookParser {
         return false;
     }
 
-    private static String directoryOf(String path) {
+    static String directoryOf(String path) {
         int slash = path.lastIndexOf('/');
         return slash < 0 ? "" : path.substring(0, slash + 1);
     }
 
-    private static void parseXml(byte[] bytes, DefaultHandler handler, String resourcePath) throws IOException {
+    static void parseXml(byte[] bytes, DefaultHandler handler, String resourcePath) throws IOException {
         try { parseXml(bytes, handler); }
         catch (IOException error) { throw new IOException("EPUB 资源 " + resourcePath + "：" + error.getMessage(), error); }
     }
 
-    private static void parseContentXml(byte[] bytes, DefaultHandler handler, String resourcePath) throws IOException {
+    static void parseContentXml(byte[] bytes, DefaultHandler handler, String resourcePath) throws IOException {
         try { parseContentXml(bytes, handler); }
         catch (IOException error) { throw new IOException("EPUB 资源 " + resourcePath + "：" + error.getMessage(), error); }
     }
@@ -2657,7 +2664,7 @@ public final class BookParser {
         }
     }
 
-    private static final class Item {
+    static final class Item {
         final String href;
         final String mediaType;
         final String properties;
@@ -2666,7 +2673,26 @@ public final class BookParser {
         }
     }
 
-    private static final class PackageHandler extends DefaultHandler {
+    /** 漫画的书脊允许直接指向图片；只有此入口跳过非线性附录，普通电子书仍按原策略校验。 */
+    static PackageHandler comicPackage(Archive archive) throws IOException {
+        checkEncryption(archive);
+        if (!archive.orphanTargets.isEmpty()) throw new IOException("不支持转换含加密声明的 EPUB");
+        ContainerHandler container = new ContainerHandler();
+        parseXml(archive.read("META-INF/container.xml"), container, "META-INF/container.xml");
+        if (container.rootfile == null) throw new IOException("EPUB container.xml 缺少 OPF 路径");
+        String path = resolvePath("", container.rootfile);
+        PackageHandler opf = new PackageHandler();
+        opf.comicBase = directoryOf(path);
+        parseXml(archive.read(path), opf, path);
+        if (opf.spine.isEmpty()) throw new IOException("EPUB 缺少阅读顺序 spine");
+        return opf;
+    }
+
+    static final class PackageHandler extends DefaultHandler {
+        String comicBase;
+        final StringBuilder authors = new StringBuilder();
+        private final StringBuilder creator = new StringBuilder();
+        private int creatorDepth = -1;
         final Map<String, Item> manifest = new LinkedHashMap<String, Item>();
         final List<String> spine = new ArrayList<String>();
         final StringBuilder title = new StringBuilder();
@@ -2683,6 +2709,10 @@ public final class BookParser {
             depth++;
             String name = element(local, q);
             if ("metadata".equals(name)) metadataDepth = depth;
+            if (comicBase != null && metadataDepth > 0 && "creator".equals(name)) {
+                creatorDepth = depth;
+                creator.setLength(0);
+            }
             if ("manifest".equals(name)) manifestDepth = depth;
             if ("spine".equals(name)) {
                 spineDepth = depth;
@@ -2723,6 +2753,7 @@ public final class BookParser {
                 if (manifest.size() > MAX_ZIP_ENTRIES) throw new SAXException("manifest 项过多");
             }
             if (spineDepth > 0 && "itemref".equals(name)) {
+                if (comicBase != null && "no".equalsIgnoreCase(a.getValue("linear"))) return;
                 String id = a.getValue("idref");
                 if (id == null || id.isEmpty()) throw new SAXException("spine 项缺少 idref");
                 spine.add(id);
@@ -2732,8 +2763,18 @@ public final class BookParser {
         }
         @Override public void characters(char[] ch, int start, int length) {
             if (titleDepth > 0) title.append(ch, start, length);
+            if (creatorDepth > 0 && creator.length() < 512)
+                creator.append(ch, start, Math.min(length, 512 - creator.length()));
         }
         @Override public void endElement(String uri, String local, String q) {
+            if (depth == creatorDepth) {
+                String value = boundedTitle(creator.toString());
+                if (!value.isEmpty() && authors.length() + value.length() + (authors.length() == 0 ? 0 : 2) <= 512) {
+                    if (authors.length() > 0) authors.append(", ");
+                    authors.append(value);
+                }
+                creatorDepth = -1;
+            }
             if (depth == titleDepth) titleDepth = -1;
             if (depth == metadataDepth) metadataDepth = -1;
             if (depth == manifestDepth) manifestDepth = -1;
@@ -2967,7 +3008,7 @@ public final class BookParser {
         }
     }
 
-    private static String boundedTitle(String title) {
+    static String boundedTitle(String title) {
         title = trimWhitespace(title).replaceAll("\\s+", " ");
         if (title.length() <= 200) return title;
         int end = Character.isHighSurrogate(title.charAt(199)) ? 199 : 200;

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Render OpenLeaf's existing JSON evidence as an offline workflow dashboard."""
+"""文件名：visualize_workflow.py
+模块：OpenLeaf 验证台账。职责：分别展示历史记录与可确定的最近一轮产品验证。
+"""
 
 from __future__ import annotations
 
@@ -110,6 +112,7 @@ def check_rows(document: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def document_summary(document: dict[str, Any]) -> dict[str, Any]:
+    """按原记录统计，旧日报通过专用文件名识别，不能充当产品测试证据。"""
     rows = check_rows(document)
     counts = Counter(row["status"] for row in rows)
     data = document["data"]
@@ -117,9 +120,14 @@ def document_summary(document: dict[str, Any]) -> dict[str, Any]:
     workspace = workspace if isinstance(workspace, dict) else {}
     change = data.get("change")
     change = change if isinstance(change, dict) else {}
+    kind = data.get("evidenceType") or (
+        "daily-review" if Path(document["path"]).name.startswith("daily-review-") else "verification"
+    )
     return {
         "source": document["path"],
+        "evidenceType": kind,
         "date": str(data.get("date", "")),
+        "commitOrSnapshotId": str(workspace.get("commitOrSnapshotId") or ""),
         "snapshotAt": str(workspace.get("snapshotAt", "")),
         "checkedAt": str(workspace.get("checkedAt", "")),
         "goal": str(change.get("goal", "")),
@@ -129,14 +137,41 @@ def document_summary(document: dict[str, Any]) -> dict[str, Any]:
 
 
 def document_sort_key(document: dict[str, Any]) -> tuple[str, str, str]:
-    data = document["data"]
-    workspace = data.get("workspace")
-    workspace = workspace if isinstance(workspace, dict) else {}
-    return (
-        str(data.get("date", "")),
-        str(workspace.get("checkedAt", "")),
-        document["path"],
-    )
+    """兼容 S2 交接中的旧排序复现命令。文件名只用于复现，不能判定最新验证。"""
+    item = document_summary(document)
+    return item["date"], item["checkedAt"], item["source"]
+
+
+def check_time(item: dict[str, Any]) -> tuple[str, str]:
+    """先将带时区的检查时刻换算为项目时间。缺少时区时只信任记录的日期。"""
+    try:
+        instant = dt.datetime.fromisoformat(item["checkedAt"].replace("Z", "+00:00"))
+        if instant.tzinfo is not None:
+            local = instant.astimezone(dt.timezone(dt.timedelta(hours=8)))
+            return local.date().isoformat(), local.isoformat(timespec="microseconds")
+    except (ValueError, OverflowError):
+        pass
+    try:
+        return dt.date.fromisoformat(item["date"]).isoformat(), ""
+    except ValueError:
+        return "", ""
+
+
+def select_latest(summaries: list[dict[str, Any]]) -> tuple[dict | None, str, list[str]]:
+    """只在日期或实际检查时刻能唯一确定最近验证时给出结果，绝不用文件名裁决。"""
+    items = [s for s in summaries if s["evidenceType"] == "verification"]
+    if not items:
+        return None, "没有可用的产品验证记录", []
+    day = max(check_time(s)[0] for s in items)
+    candidates = [s for s in items if check_time(s)[0] in ("", day)]
+    untimed = [s for s in candidates if not check_time(s)[1]]
+    if untimed and (len(candidates) > 1 or any(s["checkedAt"] for s in untimed)):
+        return None, "无法确定最新：候选记录的检查时间缺失或无效", [s["source"] for s in candidates]
+    newest = max(check_time(s) for s in candidates)
+    winners = [s for s in candidates if check_time(s) == newest]
+    if len(winners) != 1:
+        return None, "无法确定最新：多份验证的检查时刻相同", [s["source"] for s in winners]
+    return winners[0], "", []
 
 
 def pipeline_svg() -> str:
@@ -223,14 +258,18 @@ def render_html(
         f'<td>{escape(row["note"])}</td></tr>'
         for row in latest_rows
     ) or '<tr><td colspan="6" class="muted">最新证据没有检查项</td></tr>'
+    kinds = {"daily-review": "日常复盘", "verification": "产品验证"}
     history_rows = "".join(
         "<tr>"
-        f'<td>{escape(item["source"])}</td><td>{escape(item["date"])}</td>'
+        f'<td>{escape(item["source"])}</td>'
+        f'<td>{escape(kinds.get(str(item["evidenceType"]), item["evidenceType"]))}</td>'
+        f'<td>{escape(item["checkedAt"] or item["date"])}</td>'
+        f'<td>{escape(item["commitOrSnapshotId"] or "未记录")}</td>'
         f'<td>{item["totalChecks"]}</td>'
         + "".join(f'<td>{item["counts"][status]}</td>' for status in STATUSES)
         + "</tr>"
         for item in payload["documents"]
-    ) or '<tr><td colspan="7" class="muted">没有有效证据文件</td></tr>'
+    ) or '<tr><td colspan="9" class="muted">没有有效证据文件</td></tr>'
     errors = "".join(
         f'<li>{escape(error["path"])}：{escape(error["error"])}</li>'
         for error in payload["errors"]
@@ -255,22 +294,28 @@ def render_html(
     .warning ul{margin:6px 0 0 20px;padding:0}code{font-family:Consolas,monospace;font-size:.92em}
     @media(max-width:800px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:22px 12px}}
     """
+    # 缺少可靠顺序时不显示零计数卡片，避免把“不确定”误读成没有失败。
+    latest_block = f"""<div class="cards">{cards}</div>
+<section class="panel"><h2>最新产品验证</h2><div class="chart">{status_bars_svg(latest_counts)}</div>
+<p><strong>{escape(latest.get("source", "无"))}</strong>　·　{escape(latest.get("goal", ""))}</p>
+<p>检查项：{latest.get("totalChecks", 0)}　·　检查时间：{escape(latest.get("checkedAt") or "未记录")}</p>
+<p>快照：{escape(latest.get("commitOrSnapshotId") or "未记录")}　·　采集时间：{escape(latest.get("snapshotAt") or "未记录")}</p></section>
+<section class="panel"><h2>最新检查项</h2><div style="overflow:auto"><table>
+<thead><tr><th>ID</th><th>检查</th><th>状态</th><th>通过</th><th>失败</th><th>备注</th></tr></thead>
+<tbody>{check_rows_html}</tbody></table></div></section>"""
+    if payload["latestReason"]:
+        candidates = "".join(f"<li>{escape(path)}</li>" for path in payload["latestCandidates"])
+        latest_block = f'<div class="warning"><strong>{escape(payload["latestReason"])}</strong><ul>{candidates}</ul></div>'
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)}</title><style>{style}</style></head><body><main>
 <h1>{escape(title)}</h1>
-<div class="meta">生成时间：{escape(payload["generatedAt"])}　·　最新证据：{escape(latest.get("source", "无"))}　·　检查时间：{escape(latest.get("checkedAt", "未记录"))}</div>
-<div class="cards">{cards}</div>{error_block}
+<div class="meta">生成时间：{escape(payload["generatedAt"])}</div>
+{error_block}{latest_block}
 <section class="panel"><h2>工作流</h2>{pipeline_svg()}</section>
-<section class="panel"><h2>最新证据状态</h2><div class="chart">{status_bars_svg(latest_counts)}</div>
-<p><strong>{escape(latest.get("source", "无"))}</strong>　·　{escape(latest.get("goal", ""))}</p>
-<p>检查项：{latest.get("totalChecks", 0)}　·　快照：{escape(latest.get("snapshotAt", "未记录"))}</p></section>
-<section class="panel"><h2>最新检查项</h2><div style="overflow:auto"><table>
-<thead><tr><th>ID</th><th>检查</th><th>状态</th><th>通过</th><th>失败</th><th>备注</th></tr></thead>
-<tbody>{check_rows_html}</tbody></table></div></section>
 <section class="panel"><h2>历史证据（逐份显示，不跨轮次累计）</h2><div style="overflow:auto"><table>
-<thead><tr><th>来源</th><th>日期</th><th>检查数</th><th>PASS</th><th>FAIL</th><th>BLOCKED</th><th>NOT RUN</th></tr></thead>
+<thead><tr><th>来源</th><th>类型</th><th>检查时间或日期</th><th>提交或快照</th><th>检查数</th><th>PASS</th><th>FAIL</th><th>BLOCKED</th><th>NOT RUN</th></tr></thead>
 <tbody>{history_rows}</tbody></table></div></section>
 <p class="meta">机器可读汇总：<code>workflow-summary.json</code>。PASS / FAIL 忠实显示证据中的单项记录；若台账保留修复前失败和复测结果，它们会分别呈现。本页不裁定最终门禁结论，也不代表未执行的设备或发布验收已通过。</p>
 </main></body></html>"""
@@ -307,22 +352,9 @@ def main(argv: list[str] | None = None) -> int:
 
     documents, errors = load_documents(files)
     errors = input_errors + errors
-    documents.sort(key=document_sort_key)
-    summaries = [document_summary(document) for document in documents]
-    latest_document = documents[-1] if documents else None
-    latest = (
-        document_summary(latest_document)
-        if latest_document
-        else {
-            "source": "",
-            "date": "",
-            "snapshotAt": "",
-            "checkedAt": "",
-            "goal": "",
-            "counts": {status: 0 for status in STATUSES},
-            "totalChecks": 0,
-        }
-    )
+    summaries = sorted(map(document_summary, documents), key=check_time)
+    latest, reason, candidates = select_latest(summaries)
+    latest_document = next((d for d in documents if latest and d["path"] == latest["source"]), None)
     latest_rows = check_rows(latest_document) if latest_document else []
     payload = {
         "schemaVersion": 1,
@@ -331,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
         "errors": errors,
         "documents": summaries,
         "latest": latest,
+        "latestReason": reason,
+        "latestCandidates": candidates,
         "latestChecks": latest_rows,
         "pipeline": [
             {"stage": stage, "description": description}
@@ -347,10 +381,11 @@ def main(argv: list[str] | None = None) -> int:
         render_html(args.title, payload, latest_rows), encoding="utf-8"
     )
     print(f"生成 {output / 'workflow-dashboard.html'}")
-    print(
-        f"证据文件={len(documents)} 检查项={latest['totalChecks']} "
-        + " ".join(f'{status}={latest["counts"][status]}' for status in STATUSES)
-    )
+    if reason:
+        print(f"证据文件={len(documents)} {reason}")
+    else:
+        print(f"证据文件={len(documents)} 检查项={latest['totalChecks']} "
+              + " ".join(f'{status}={latest["counts"][status]}' for status in STATUSES))
     return 1 if errors else 0
 
 

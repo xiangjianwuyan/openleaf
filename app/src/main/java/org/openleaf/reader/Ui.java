@@ -14,6 +14,7 @@ import android.graphics.drawable.StateListDrawable;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 final class Ui {
@@ -370,6 +371,36 @@ final class Ui {
         row.setFocusable(true);
         row.setOnClickListener(v->onClick.run());
         if(desc!=null)row.setContentDescription(desc);
+        return row;
+    }
+
+    /** 播放器和阅读器共用的矢量分组行，避免功能菜单回退到系统 Unicode 字形。 */
+    static LinearLayout groupRow(Context c, ReadestIcons.Kind kind, String title, String sub,
+                                 Runnable onClick, String desc) {
+        LinearLayout row = row(c);
+        row.setPadding(dp(c, 10), dp(c, 10), dp(c, 12), dp(c, 10));
+        row.setMinimumHeight(dp(c, 58));
+        ImageView icon = ReadestIcons.iconView(c, kind, 20, color(c, UiTokens.Role.ACCENT));
+        icon.setScaleType(ImageView.ScaleType.CENTER);
+        icon.setBackground(shape(color(c, UiTokens.Role.ACCENT_SOFT), 8, c));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
+        LinearLayout labels = column(c);
+        labels.setPadding(dp(c, 12), 0, dp(c, 8), 0);
+        TextView name = text(c, title, 16, color(c, UiTokens.Role.PRIMARY));
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        labels.addView(name);
+        if (sub != null && !sub.isEmpty()) labels.addView(subtitle(c, sub));
+        row.addView(labels, weight());
+        TextView chevron = text(c, "›", 20, color(c, UiTokens.Role.SECONDARY));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(chevron);
+        GradientDrawable mask = shape(Color.WHITE, 10, c);
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(color(c, UiTokens.Role.ACCENT) & 0x20FFFFFF),
+                null, mask));
+        row.setFocusable(true);
+        row.setOnClickListener(v -> onClick.run());
+        if (desc != null) row.setContentDescription(desc);
         return row;
     }
 

@@ -131,6 +131,27 @@ public final class VideoResumePolicy {
     }
 
     /**
+     * 从共享偏好快照中筛出真正的视频断点。
+     *
+     * <p>视频断点与应用的其他偏好共用一个 {@code SharedPreferences} 文件时，
+     * 淘汰逻辑只能统计合法的 {@code v_} 键。这样不会因为其他设置项数量较多而误删
+     * 非视频设置，也不会把损坏记录当成可保留的断点。</p>
+     */
+    public static Map<String, Long> validEntryTimestamps(Map<String, ?> values) {
+        Map<String, Long> timestamps = new java.util.HashMap<>();
+        if (values == null || values.isEmpty()) return timestamps;
+        for (Map.Entry<String, ?> item : values.entrySet()) {
+            String key = item.getKey();
+            if (key == null || !key.startsWith("v_") || !(item.getValue() instanceof String raw)) {
+                continue;
+            }
+            Entry parsed = decode(raw);
+            if (parsed != null) timestamps.put(key, parsed.updatedAtMs);
+        }
+        return timestamps;
+    }
+
+    /**
      * 超出 maxEntries 时返回应淘汰的最旧键列表（按 updatedAtMs 升序、键名字典序稳定打破平局）。
      */
     public static List<String> keysToEvict(Map<String, Long> keyToUpdatedAt, int maxEntries) {

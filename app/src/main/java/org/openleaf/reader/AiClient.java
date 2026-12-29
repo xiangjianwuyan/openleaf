@@ -151,18 +151,54 @@ final class AiClient {
         return execute(request, prompt);
     }
 
+    /**
+     * Conservative text repair for the text-cleaner page. The caller still previews the
+     * result and must explicitly confirm the overwrite.
+     */
+    static String cleanText(Request request, String source) {
+        if (request == null || !request.settings.ready()) return null;
+        String prompt = AiAssist.buildCleaningPrompt(source);
+        if (prompt == null) return null;
+        return execute(request, prompt, AiAssist.MAX_CLEAN_OUTPUT_CHARS);
+    }
+
+    /**
+     * OpenAI-compatible local model endpoint. Only loopback / emulator-host addresses are
+     * accepted here; remote endpoints must use the separate HTTPS API configuration.
+     */
+    static String cleanTextAtLocalEndpoint(String endpoint, String key, String source) {
+        String url = checkedLocalEndpoint(endpoint);
+        String prompt = AiAssist.buildCleaningPrompt(source);
+        if (url.isEmpty() || prompt == null) return null;
+        Call call = null;
+        try {
+            call = TRANSPORT.newCall(url, key, AiAssist.requestBody(prompt, 4096));
+            String json = TRANSPORT.execute(call);
+            return json == null ? null : AiAssist.parseContent(json, AiAssist.MAX_CLEAN_OUTPUT_CHARS);
+        } catch (java.io.IOException | IllegalArgumentException ignored) {
+            return null;
+        } finally {
+            if (call != null) call.cancel();
+        }
+    }
+
     private static String execute(Request request, String prompt) {
+        return execute(request, prompt, AiAssist.MAX_OUTPUT_CHARS);
+    }
+
+    private static String execute(Request request, String prompt, int maxOutputChars) {
         Call call = null;
         try {
             String url = CatalogClient.checkedUrl(request.settings.endpoint);
             synchronized (AiClient.class) {
                 if (request.isCancelled() || request.call != null) return null;
-                call = TRANSPORT.newCall(url, request.settings.key, AiAssist.requestBody(prompt));
+                int maxTokens = maxOutputChars > AiAssist.MAX_OUTPUT_CHARS ? 4096 : 300;
+                call = TRANSPORT.newCall(url, request.settings.key, AiAssist.requestBody(prompt, maxTokens));
                 request.call = call;
                 ACTIVE_CALLS.add(call);
             }
             String json = TRANSPORT.execute(call);
-            return request.isCancelled() || json == null ? null : AiAssist.parseContent(json);
+            return request.isCancelled() || json == null ? null : AiAssist.parseContent(json, maxOutputChars);
         } catch (java.io.IOException | IllegalArgumentException ignored) {
             return null; // 无网/超时/无效配置 → 降级，不打断阅读
         } finally {
@@ -170,6 +206,23 @@ final class AiClient {
                 ACTIVE_CALLS.remove(call);
                 request.call = null;
             }
+        }
+    }
+
+    private static String checkedLocalEndpoint(String endpoint) {
+        try {
+            java.net.URI uri = new java.net.URI(endpoint == null ? "" : endpoint.trim());
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+            boolean localHost = "localhost".equals(host) || "127.0.0.1".equals(host)
+                    || "::1".equals(host) || "10.0.2.2".equals(host);
+            if ((! "http".equals(scheme) && ! "https".equals(scheme))
+                    || !localHost || uri.getUserInfo() != null || uri.getFragment() != null) {
+                return "";
+            }
+            return uri.toASCIIString();
+        } catch (java.net.URISyntaxException invalid) {
+            return "";
         }
     }
 }

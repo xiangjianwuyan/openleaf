@@ -24,7 +24,7 @@ public final class AutoImportPolicy {
 
     /** 与 DirectoryScanner.formatFor 的输出同域；azw4 被扫描器显式排除。 */
     public static final Set<String> ALLOWED_FORMATS = Collections.unmodifiableSet(
-            new LinkedHashSet<String>(Arrays.asList("txt", "epub", "pdf", "mobi")));
+            new LinkedHashSet<String>(Arrays.asList("txt", "epub", "pdf", "mobi", VeneraComicsFormat.BUNDLE)));
 
     /** 用户设置的 MB 阈值兜底与上下界，避免坏配置变成 0 或把整盘扫完。 */
     public static final long DEFAULT_MAX_MB = 512L;

@@ -1,3 +1,5 @@
+"""文件名：test_classify_change_types.py。模块：CI。职责：回归变更分类和必需检查。"""
+
 import json
 import os
 from pathlib import Path
@@ -6,8 +8,9 @@ import sys
 import tempfile
 import unittest
 
-from validation.classify_change_types import classify_paths, collect_changed_paths, parse_name_status_z
+from validation.classify_change_types import classify_git, classify_paths, collect_changed_paths, parse_name_status_z
 from validation.require_checks import enforce
+from validate_archive import check_archive
 
 
 class ChangeTypeClassificationTests(unittest.TestCase):
@@ -66,6 +69,7 @@ class ChangeTypeClassificationTests(unittest.TestCase):
     def test_docs_only_change_skips_heavy_jobs(self):
         result = classify_paths(["README.md", "docs/architecture/overview.md"])
         self.assertEqual(result["mode"], "docs")
+        self.assertFalse(result["archive"])
         self.assertFalse(result["core"])
         self.assertFalse(result["rn"])
         self.assertFalse(result["android"])
@@ -180,12 +184,133 @@ class GitSelectionTests(unittest.TestCase):
         self.assertEqual(output.read_text(), "mode=full\n")
         self.assertEqual(json.loads(evidence.read_text(encoding="utf-8"))["proposedMode"], "docs")
 
+    def test_archive_reduction_requires_only_add_or_modify(self):
+        """用真实 Git 状态证明纯归档新增、修改可以减量，改名和删除不能。"""
+        first = self.commit({"README.md": "base"})
+        add = self.commit({"报告/说明.md": "one", "validation/evidence/a.json": "{}"})
+        edit = self.commit({"报告/说明.md": "two"})
+        rename = self.commit({"报告/说明.md": None, "交接/新.md": "two"})
+        delete = self.commit({"交接/新.md": None})
+        for a, b, mode in [(first, add, "docs"), (add, edit, "docs"),
+                           (edit, rename, "full"), (rename, delete, "full")]:
+            self.assertEqual(classify_git("push", a, b, self.repo)["mode"], mode)
+        self.assertTrue(classify_git("push", first, add, self.repo)["archive"])
+        self.assertFalse(classify_git("push", edit, rename, self.repo)["archive"])
+        self.assertEqual(classify_git("pull_request", first, add, self.repo)["mode"], "docs")
+        self.assertEqual(classify_paths(["报告/说明.md"])["mode"], "full")
+        for extra in ["rn-shell/index.js", "报告/x.png", "other.md", "other/x.json", "core-tests/X.java"]:
+            self.assertEqual(classify_paths(["交接/a.md", extra], archive_allowed=True)["mode"], "full")
+
+    def test_archive_validation_rejects_missing_or_invalid_inputs(self):
+        """原始日志允许离线保存，仓库引用、结果枚举和路径边界仍须真实有效。"""
+        path = "validation/evidence/a.json"
+        md = "报告/检查.md"
+        doc = {"schemaVersion": 1, "date": "2026-12-28", "workspace": {}, "release": {},
+               "change": {"goal": "目标"}, "checks": [{"id": "A", "name": "检查", "status": "BLOCKED",
+                                                     "evidence": ["build/run/e.log"]}]}
+        self.commit({path: json.dumps(doc), md: "[证据](../validation/evidence/a.json)"})
+        check_archive(self.repo, [path, md])
+        for text in ["", "[链接](missing.md)", "![图](../../bad.png)", "[x]: ../missing.md"]:
+            (self.repo / md).write_text(text, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                check_archive(self.repo, [md])
+        for text in ["{", "{}", json.dumps(doc).replace("BLOCKED", "MAYBE"),
+                     json.dumps({**doc, "schemaVersion": True}),
+                     json.dumps({**doc, "schemaVersion": 1.0}),
+                     json.dumps(doc).replace("build/run/e.log", "missing.txt")]:
+            (self.repo / path).write_text(text, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                check_archive(self.repo, [path])
+
+    def test_archive_rejects_ambiguous_results_and_invalid_device_references(self):
+        """结果不能被重复键覆盖；仅在提供同包设备证据时核验其仓库相对路径。"""
+        path = "validation/evidence/ci.json"
+        doc = {"schemaVersion": 1, "date": "2026-12-28", "workspace": {}, "release": {},
+               "change": {"goal": "核对候选"}, "checks": [{"id": "C", "name": "检查", "status": "PASS"}]}
+        self.commit({"device.txt": "fixture"})
+        for ref in ("", "device.txt", "build/run/device.xml"):
+            doc["candidate"] = {"samePackageDeviceEvidence": ref}
+            self.commit({path: json.dumps(doc)})
+            check_archive(self.repo, [path])
+        text = json.dumps(doc)
+        invalid = [text.replace('"status": "PASS"', '"status": "FAIL", "status": "PASS"'),
+                   *(text.replace('"workspace": {}', '"workspace": {"count": ' + value + '}')
+                     for value in ("NaN", "Infinity", "-Infinity")),
+                   *(json.dumps({**doc, "candidate": {"samePackageDeviceEvidence": ref}})
+                     for ref in ("../outside.txt", "missing.txt", ".", "validation",
+                                 "build", "build/run/", "build/run/.", "build/run/sub/..", 42))]
+        for case in invalid:
+            (self.repo / path).write_text(case, encoding="utf-8")
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "ci.json"):
+                check_archive(self.repo, [path])
+
+    def test_fenced_examples_are_not_links_but_following_prose_is_checked(self):
+        """示例里的相对路径无需存在，短围栏或不同字符不应提前结束代码块。"""
+        path = "交接/example.md"
+        for fence in ("~~~", "````"):
+            example = f"  {fence}md\n```\n[示例](missing.md)\n  {fence}\n"
+            self.commit({path: example + "[正文](example.md)"})
+            check_archive(self.repo, [path])
+            (self.repo / path).write_text(example + "[正文](bad.md)", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "bad.md"):
+                check_archive(self.repo, [path])
+
+    def test_archive_json_uses_the_same_suffix_rule_in_shadow_and_normal_runs(self):
+        """真实差异中混合大小写的损坏台账在减量、影子全量两条路径都须阻断。"""
+        start = self.commit({"README.md": "base"})
+        path = "validation/evidence/broken.JsOn"
+        end = self.commit({path: "{"})
+        script = Path(__file__).with_name("classify_change_types.py")
+        for flags, mode in (([], "docs"), (["--shadow"], "full")):
+            evidence = self.repo / "classification.json"
+            subprocess.run([sys.executable, str(script), "--event", "pull_request",
+                            "--base", start, "--head", end, "--repo", str(self.repo),
+                            "--evidence", str(evidence), *flags], check=True, stdout=subprocess.PIPE,
+                           env={**os.environ, "GITHUB_OUTPUT": "", "GITHUB_STEP_SUMMARY": "",
+                                "OPENLEAF_GATE_SHADOW": ""})
+            selection = json.loads(evidence.read_text(encoding="utf-8"))
+            self.assertEqual(selection["mode"], mode)
+            self.assertTrue(selection["archive"])
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "broken.JsOn"):
+                check_archive(self.repo, selection["paths"])
+
 
 class RequiredChecksTests(unittest.TestCase):
     def results(self, mode, core="success", app="success", rn="success"):
-        return {"classify": {"result": "success", "outputs": {"mode": mode}},
-                "core": {"result": core, "outputs": {"tests": core}},
-                "app": {"result": app, "outputs": {"rn": rn, "gradle": app}}}
+        return {"classify": {"result": "success", "outputs": {
+                    "mode": mode, "self_test": "success", "archive": "success", "classification_upload": "success"}},
+                "core": {"result": core, "outputs": {"tests": core, "core_upload": core}},
+                "app": {"result": app, "outputs": {"rn": rn, "gradle": app, "android_test": app,
+                                                 "bundle": app, "apk_upload": app}}}
+
+    def test_classification_evidence_is_required_even_for_docs(self):
+        """归档脚本负责判断是否适用；文档模式也不能跳过自测和分类产物。"""
+        for mode in ("docs", "full"):
+            for step in ("self_test", "archive", "classification_upload"):
+                for outcome in ("failure", "skipped", "cancelled", "", None):
+                    needs = self.results("docs", "skipped", "skipped") if mode == "docs" else self.results("full")
+                    outputs = needs["classify"]["outputs"]
+                    if outcome is None:
+                        del outputs[step]
+                    else:
+                        outputs[step] = outcome
+                    with self.subTest(mode=mode, step=step, outcome=outcome), self.assertRaisesRegex(ValueError, step):
+                        enforce(needs)
+
+    def test_android_test_compile_must_succeed_in_every_android_mode(self):
+        """即使应用任务整体成功，也不能掩盖编译步骤失败、缺失或被跳过。"""
+        for mode in ("android", "core+android", "rn+android", "full"):
+            needs = self.results(mode, core="success" if mode in ("core+android", "full") else "skipped",
+                                 rn="success" if mode in ("rn+android", "full") else "skipped")
+            self.assertEqual(enforce(needs), mode)
+            for value in ("failure", "skipped", "cancelled", None):
+                outputs = needs["app"]["outputs"]
+                if value is None:
+                    del outputs["android_test"]
+                else:
+                    outputs["android_test"] = value
+                with self.subTest(mode=mode, outcome=value), self.assertRaisesRegex(ValueError, "android_test"):
+                    enforce(needs)
 
     def test_only_planned_skips_are_allowed(self):
         for args in [("docs", "skipped", "skipped"), ("core", "success", "skipped"),
@@ -216,7 +341,9 @@ class RequiredChecksTests(unittest.TestCase):
                     enforce(needs)
 
     def test_successful_job_cannot_hide_missing_or_skipped_required_step(self):
-        for job, step in (("core", "tests"), ("app", "rn"), ("app", "gradle")):
+        """即使作业显示成功，缺少源码比对或必需产物也不能放行。"""
+        for job, step in (("core", "tests"), ("core", "core_upload"), ("app", "rn"),
+                          ("app", "bundle"), ("app", "gradle"), ("app", "apk_upload")):
             needs = self.results("full")
             needs[job]["outputs"][step] = "skipped"
             with self.assertRaises(ValueError):

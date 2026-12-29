@@ -1,10 +1,25 @@
 {
   "schemaVersion": 1,
+  "evidenceType": "verification",
   "date": "",
   "workspace": {
     "path": "",
     "gitAvailable": false,
-    "commitOrSnapshotId": ""
+    "commitOrSnapshotId": "",
+    "snapshotAt": "",
+    "checkedAt": ""
+  },
+  "candidate": {
+    "sourceRef": "",
+    "sourceSha": "",
+    "workspaceSnapshotId": "",
+    "packageName": "",
+    "versionName": "",
+    "versionCode": "",
+    "abi": "",
+    "bundleSha256": "",
+    "apkSha256": "",
+    "samePackageDeviceEvidence": ""
   },
   "change": {
     "goal": "",

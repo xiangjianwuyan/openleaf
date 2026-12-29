@@ -2,6 +2,9 @@ package org.openleaf.reader;
 
 import org.openleaf.reader.application.ServiceRegistry;
 import org.openleaf.reader.core.ImportFolderDisplay;
+import org.openleaf.reader.core.VeneraComicsFormat;
+import org.openleaf.reader.core.ContentContracts.ItemState;
+import org.openleaf.reader.core.ContentContracts.JobState;
 import org.openleaf.reader.core.ScanStorageAnalysis;
 import org.openleaf.reader.core.UiTokens;
 
@@ -45,6 +48,11 @@ public final class FolderImportActivity extends Activity {
     private static final int REQUEST_BOOKS = 7020;
     private static final int REQUEST_TREE=7021;
     private static final int REQUEST_REPORT=7022;
+    private static final int REQUEST_IMAGE_COLLECTION = 7023;
+    private static final int REQUEST_EHVIEWER_DATABASE = 7024;
+    private static final int REQUEST_EHVIEWER_TREE = 7025;
+    private static final int REQUEST_EPUB_COMIC = 7026;
+    private static final int REQUEST_PDF_COMIC = 7027;
     private static final String PREFS="folder_import";
     /**
      * 书架里的导入根分组名。{@link BookStore#ensureImportFolder} 按 (source_tree, relative_path) 找到既有行时
@@ -59,7 +67,8 @@ public final class FolderImportActivity extends Activity {
         ImportTask current = task;
         return current != null && current.running();
     }
-    private LinearLayout root, body, actions, footer, scanIntro, browsePane;
+    private LinearLayout root, body, actions, footer, scanIntro;
+    private android.widget.ScrollView browseScroll;
     private LinearLayout formatChipsRow, emptyStateCard, warningBanner, quickFoldersBox;
     private Button importButton, smartTab, browseTab;
     private boolean browsing;
@@ -74,15 +83,36 @@ public final class FolderImportActivity extends Activity {
     private CandidateAdapter adapter;
     private String activeFormatFilter = "";
     private ImportFolderDisplay.SortOrder sortOrder = ImportFolderDisplay.SortOrder.NEW_FIRST;
-    private Button stopButton, selectionButton, searchButton, sortButton;
+    private Button stopButton, selectionButton, searchButton, sortButton, comicGroupingButton;
     private String fileQuery = "";
-    private CheckBox epubFormat,pdfFormat,txtFormat,mobiFormat,referenceFiles,autoImport,groupFolders;
+    private CheckBox autoVenera,epubFormat,pdfFormat,txtFormat,mobiFormat,referenceFiles,autoImport,groupFolders;
     private android.widget.RadioButton structureSubfolders, structureFlat;
     private TextView configFolderPath;
     private EditText maxSize, minSizeKb;
+    private AlertDialog importDialog;
+    private AlertDialog choiceDialog;
+    private AlertDialog ehViewerDialog;
+    private AlertDialog ehViewerResultDialog;
+    private TextView importStatus;
+    private ProgressBar importBar;
+    private final Runnable importListener = this::renderPickerImport;
+
+    // 只保留后台任务，不让任务持有重建前的页面或对话框。
+    private PickerImport picker;
     private boolean directPickFiles;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean attached;
+    private Uri ehViewerDatabase;
+    private Uri ehViewerTree;
+    private static EhViewerJob ehViewerJob;
+    private final EhViewerJob.Listener ehViewerListener = new EhViewerJob.Listener() {
+        @Override public void changed() {
+            if (attached && !isFinishing() && !isDestroyed()) main.post(FolderImportActivity.this::renderEhViewer);
+        }
+        @Override public void finished() {
+            if (attached && !isFinishing() && !isDestroyed()) main.post(FolderImportActivity.this::renderEhViewer);
+        }
+    };
     private final TaskListener listener=new TaskListener() {
         public void changed() { if (attached && !isFinishing() && !isDestroyed()) main.post(() -> { if (attached && !isFinishing() && !isDestroyed()) render(); }); }
         public void batch() { if (attached && !isFinishing() && !isDestroyed()) main.post(() -> { if (attached && !isFinishing() && !isDestroyed()) renderImportSummary(); }); }
@@ -93,7 +123,7 @@ public final class FolderImportActivity extends Activity {
             if (!attached || isFinishing() || isDestroyed()) return;
             // 不在这里置 resultShown：失败明细是异步读出来的，置早了会在
             // 「结果还没 show 出来、Activity 就被销毁」的窗口里把补弹机会一起吃掉。
-            showResult();
+            offerPendingResult();
         }); }
     };
 
@@ -103,6 +133,8 @@ public final class FolderImportActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (task == null) task = new ImportTask(getApplicationContext());
+        picker = (PickerImport) getLastNonConfigurationInstance();
+        directPickFiles = "pickFiles".equals(getIntent().getStringExtra(EXTRA_START_MODE));
         browsing = state != null && state.getBoolean("browsing") && !task.running();
         fileQuery = state == null ? "" : state.getString("fileQuery", "");
         if (state != null) {
@@ -110,14 +142,17 @@ public final class FolderImportActivity extends Activity {
             int sortIdx = state.getInt("sortOrder", 0);
             ImportFolderDisplay.SortOrder[] allSorts = ImportFolderDisplay.SortOrder.values();
             sortOrder = (sortIdx >= 0 && sortIdx < allSorts.length) ? allSorts[sortIdx] : ImportFolderDisplay.SortOrder.NEW_FIRST;
+            String savedDatabase = state.getString("ehViewerDatabase", "");
+            String savedTree = state.getString("ehViewerTree", "");
+            ehViewerDatabase = savedDatabase.isEmpty() ? null : Uri.parse(savedDatabase);
+            ehViewerTree = savedTree.isEmpty() ? null : Uri.parse(savedTree);
         }
         build();
         if (adapter != null) adapter.filter = activeFormatFilter;
         renderMode();
         if (state == null && !task.running()) {
             String startMode = getIntent().getStringExtra(EXTRA_START_MODE);
-            if ("pickFiles".equals(startMode)) {
-                directPickFiles = true;
+            if (directPickFiles) {
                 pickBooks();
             } else if ("config".equals(startMode)) {
                 main.post(this::showSettings);
@@ -129,14 +164,53 @@ public final class FolderImportActivity extends Activity {
         out.putInt("sortOrder", sortOrder.ordinal());
         out.putBoolean("browsing", browsing);
         out.putString("fileQuery", fileQuery);
+        out.putString("ehViewerDatabase", ehViewerDatabase == null ? "" : ehViewerDatabase.toString());
+        out.putString("ehViewerTree", ehViewerTree == null ? "" : ehViewerTree.toString());
         super.onSaveInstanceState(out);
     }
-    @Override protected void onStart() { super.onStart(); attached=true; task.attach(listener); render(); offerPendingResult(); }
-    @Override protected void onStop() { attached=false; task.detach(listener); super.onStop(); }
+    @Override public Object onRetainNonConfigurationInstance() { return picker; }
+
+    @Override protected void onStart() {
+        super.onStart();
+        attached = true;
+        task.attach(listener);
+        if (picker != null) {
+            picker.listener = importListener;
+            renderPickerImport();
+        } else {
+            render();
+            offerPendingResult();
+        }
+        if (ehViewerJob != null) {
+            ehViewerJob.attach(ehViewerListener);
+            renderEhViewer();
+        }
+    }
+
+    @Override protected void onStop() {
+        attached = false;
+        task.detach(listener);
+        if (picker != null && picker.listener == importListener) picker.listener = null;
+        if (ehViewerJob != null) ehViewerJob.detach(ehViewerListener);
+        closeImportDialog();
+        closeChoiceDialog();
+        closeEhViewerDialogs();
+        super.onStop();
+    }
+
     @Override public void onBackPressed() {
         if (task.running()) { new AlertDialog.Builder(this).setTitle("导入正在进行")
                 .setMessage("返回会停止扫描或等待当前文件解析完成，已经导入的书籍会保留。")
                 .setNegativeButton("继续",null).setPositiveButton("停止并返回",(d,w)->{task.cancel();finish();}).show(); }
+        else if (ehViewerJob != null && ehViewerJob.running) {
+            new AlertDialog.Builder(this).setTitle("EhViewer 导入正在进行")
+                    .setMessage("返回会停止后续导入，已经加入书架的漫画会保留。")
+                    .setNegativeButton("继续", null)
+                    .setPositiveButton("停止并返回", (d, w) -> {
+                        ehViewerJob.cancel();
+                        finish();
+                    }).show();
+        }
         else super.onBackPressed();
     }
 
@@ -180,7 +254,7 @@ public final class FolderImportActivity extends Activity {
         source.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         dirCard.addView(source);
         Ui.gap(dirCard, 3);
-        sourceSub = Ui.tokenText(this, "直接引用原文件，不复制到书库", UiTokens.Typography.AUX, UiTokens.Role.SECONDARY);
+        sourceSub = Ui.tokenText(this, "单本引用原文件，漫画目录和合集按本复制", UiTokens.Typography.AUX, UiTokens.Role.SECONDARY);
         sourceSub.setMaxLines(1);
         sourceSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         dirCard.addView(sourceSub);
@@ -250,7 +324,13 @@ public final class FolderImportActivity extends Activity {
         status.setMaxLines(2);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setVisibility(View.GONE);
-        body.addView(status);
+        LinearLayout scanStatus = Ui.row(this);
+        scanStatus.setGravity(Gravity.CENTER_VERTICAL);
+        scanStatus.addView(status, Ui.weight());
+        comicGroupingButton = Ui.linkButton(this, "", this::showComicGrouping, null);
+        comicGroupingButton.setVisibility(View.GONE);
+        scanStatus.addView(comicGroupingButton);
+        body.addView(scanStatus);
         importProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         importProgress.setMax(1000);
         importProgress.setVisibility(View.GONE);
@@ -284,7 +364,7 @@ public final class FolderImportActivity extends Activity {
         emptyTitle.setTypeface(Typeface.DEFAULT_BOLD);
         emptyStateCard.addView(emptyTitle);
         Ui.gap(emptyStateCard, 6);
-        emptyDesc = Ui.tokenText(this, "支持格式：EPUB · PDF · TXT · MD · MOBI / PRC / AZW / AZW3",
+        emptyDesc = Ui.tokenText(this, "支持 EPUB、PDF、TXT、MD、MOBI 系列、漫画压缩包、图片目录和 Venera 漫画包",
                 UiTokens.Typography.AUX, UiTokens.Role.SECONDARY);
         emptyStateCard.addView(emptyDesc);
         Ui.gap(emptyStateCard, 14);
@@ -388,7 +468,7 @@ public final class FolderImportActivity extends Activity {
         introCard.addView(introTitle);
         Ui.gap(introCard, 6);
         introCard.addView(Ui.tokenText(this,
-                "支持 EPUB、PDF、TXT、MD、MOBI / AZW3。直接引用原文件，不复制到书库，也不会上传内容。",
+                "扫描电子书、漫画压缩包、图片目录和 Venera 漫画包。漫画目录和合集会按本复制到书库。",
                 UiTokens.Typography.AUX, UiTokens.Role.SECONDARY));
         Ui.gap(introCard, 16);
         introCard.addView(Ui.primaryToken(this, "选择文件夹并扫描", this::scanAuthorizedTree, "选择文件夹并扫描"),
@@ -402,7 +482,7 @@ public final class FolderImportActivity extends Activity {
         root.addView(scanIntro);
 
         // 浏览本机书籍页
-        browsePane = Ui.column(this);
+        LinearLayout browsePane = Ui.column(this);
         browsePane.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 16));
         LinearLayout browseCard = Ui.column(this);
         browseCard.setBackground(Ui.borderedCard(this, Ui.color(this, UiTokens.Role.SURFACE),
@@ -413,11 +493,40 @@ public final class FolderImportActivity extends Activity {
         browseCard.addView(browseTitle);
         Ui.gap(browseCard, 6);
         browseCard.addView(Ui.tokenText(this,
-                "通过系统文件选择器直接挑选书籍（支持长按多选），原地引用不占双倍存储。",
+                "长按可多选。支持单本、.venera_comics 和多本 CBZ 的 ZIP 合集，合集按本复制到书库。",
                 UiTokens.Typography.AUX, UiTokens.Role.SECONDARY));
         Ui.gap(browseCard, 16);
         browseCard.addView(Ui.primaryToken(this, "打开系统文件选择器", this::pickBooks, "选择一本或多本文件"),
                 new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
+        Ui.gap(browseCard, 12);
+        browseCard.addView(Ui.secondaryToken(this, "按文件夹拆分漫画 ZIP",
+                () -> pickBooks(REQUEST_IMAGE_COLLECTION), "按文件夹拆分漫画 ZIP"),
+                new LinearLayout.LayoutParams(-1, Ui.dp(this, 46)));
+        Ui.gap(browseCard, 6);
+        browseCard.addView(Ui.tokenText(this, "默认每个图片文件夹复制为一本；若子目录也可能是同一本书的章节，导入前会让你选择合为一本或分开导入。",
+                UiTokens.Typography.AUX, UiTokens.Role.SECONDARY));
+        Ui.gap(browseCard, 12);
+        browseCard.addView(Ui.secondaryToken(this, "导入 EhViewer 下载",
+                this::startEhViewerImport, "从 EhViewer 数据库和下载目录迁移已完成的漫画"),
+                new LinearLayout.LayoutParams(-1, Ui.dp(this, 46)));
+        Ui.gap(browseCard, 6);
+        browseCard.addView(Ui.tokenText(this,
+                "需要选择 EhViewer 的数据库文件和下载目录；只迁移已完成的本地漫画，不读取账号或网络任务。",
+                UiTokens.Typography.AUX, UiTokens.Role.SECONDARY));
+        Ui.gap(browseCard, 12);
+        browseCard.addView(Ui.secondaryToken(this, "将 EPUB 作为漫画导入",
+                () -> pickBooks(REQUEST_EPUB_COMIC), "将 EPUB 作为漫画导入"),
+                new LinearLayout.LayoutParams(-1, Ui.dp(this, 46)));
+        Ui.gap(browseCard, 6);
+        browseCard.addView(Ui.tokenText(this, "按阅读顺序复制图片，不保留正文文字和排版。图文混排的书请用上方的普通文件选择器。",
+                UiTokens.Typography.AUX, UiTokens.Role.SECONDARY));
+        Ui.gap(browseCard, 12);
+        browseCard.addView(Ui.secondaryToken(this, "将 PDF 作为漫画导入",
+                () -> pickBooks(REQUEST_PDF_COMIC), "将 PDF 作为漫画导入"),
+                new LinearLayout.LayoutParams(-1, Ui.dp(this, 46)));
+        Ui.gap(browseCard, 6);
+        browseCard.addView(Ui.tokenText(this, "逐页转成图片，第一页兼作封面。副本会占用额外空间，不支持需要密码的 PDF。",
+                UiTokens.Typography.AUX, UiTokens.Role.SECONDARY));
         browsePane.addView(browseCard);
         Ui.gap(browsePane, 12);
         LinearLayout extCard = Ui.groupCard(this);
@@ -426,7 +535,10 @@ public final class FolderImportActivity extends Activity {
             finish();
         }, "到扩展查找其他来源"));
         browsePane.addView(extCard);
-        root.addView(browsePane);
+        // 新增分册操作后，横屏或大字号下仍须能滚动到原有的扩展入口。
+        browseScroll = new android.widget.ScrollView(this);
+        browseScroll.addView(browsePane);
+        root.addView(browseScroll, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
     private void showMode(boolean browse) {
@@ -441,7 +553,7 @@ public final class FolderImportActivity extends Activity {
         boolean hasScan = task.sourceTree != null;
         scanIntro.setVisibility(!browsing && !hasScan ? View.VISIBLE : View.GONE);
         if (!browsing && !hasScan) renderQuickFolders();
-        browsePane.setVisibility(browsing ? View.VISIBLE : View.GONE);
+        browseScroll.setVisibility(browsing ? View.VISIBLE : View.GONE);
         body.setVisibility(!browsing && hasScan ? View.VISIBLE : View.GONE);
         footer.setVisibility(body.getVisibility());
     }
@@ -535,12 +647,31 @@ public final class FolderImportActivity extends Activity {
                 }).show();
     }
 
+    /** 同一棵图片树可能是章节，也可能是多本书。只在扫描完整且存在两种解释时让用户切换。 */
+    private void showComicGrouping() {
+        DirectoryScanner.Result scan = task.scanResult;
+        if (task.running() || scan == null || !scan.canRegroup()) return;
+        String[] choices = {
+                "整个文件夹合为一本\n包含根目录和子目录中的图片",
+                "每个子目录一本（" + scan.childComics.size() + " 本）\n"
+                        + (scan.rootImages ? "不含根目录中的图片" : "保留各子目录内的章节")
+        };
+        new AlertDialog.Builder(this).setTitle("漫画图片如何分册")
+                .setSingleChoiceItems(choices, task.wholeComicSelected ? 0 : 1, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (task.regroupComics(scan, which == 0)) {
+                        render();
+                        toast("请重新勾选要导入的漫画文件夹");
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
     private void showStorageAnalysis() {
         if (task.running()) return;
         DirectoryScanner.Result scan = task.scanResult;
         if (scan == null) { toast("没有可分析的扫描结果，请先扫描文件夹"); return; }
         ScanStorageAnalysis.Report<DirectoryScanner.Candidate> report = ScanStorageAnalysis.summarize(
-                scan.candidates, file -> file.size, FolderImportActivity::candidatePath);
+                task.snapshotCandidates(), file -> file.size, FolderImportActivity::candidatePath);
         LinearLayout panel = Ui.column(this);
         Ui.pad(panel, 20);
         panel.addView(Ui.subtitle(this, "本次扫描的书籍文件"));
@@ -627,14 +758,275 @@ public final class FolderImportActivity extends Activity {
         renderSummary();
     }
 
+    private void closeImportDialog() {
+        if (importDialog != null) importDialog.dismiss();
+        importDialog = null;
+        importStatus = null;
+        importBar = null;
+    }
+
+    /** 离开前台只移除窗口，不代替用户作决定。回到页面时由同一任务重新展示请求。 */
+    private void closeChoiceDialog() {
+        if (choiceDialog != null) choiceDialog.dismiss();
+        choiceDialog = null;
+    }
+
+    private void closeEhViewerDialogs() {
+        if (ehViewerDialog != null) ehViewerDialog.dismiss();
+        ehViewerDialog = null;
+        if (ehViewerResultDialog != null) ehViewerResultDialog.dismiss();
+        ehViewerResultDialog = null;
+    }
+
+    private void startEhViewerImport() {
+        if (task.running() || (ehViewerJob != null && ehViewerJob.running)) {
+            toast("已有导入任务正在进行");
+            return;
+        }
+        ehViewerDatabase = null;
+        ehViewerTree = null;
+        // 只在本次迁移期间读取来源，不占用用户的持久授权名额。
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/octet-stream", "application/x-sqlite3", "application/vnd.sqlite3"
+                });
+        try {
+            startActivityForResult(intent, REQUEST_EHVIEWER_DATABASE);
+        } catch (android.content.ActivityNotFoundException missing) {
+            toast("无法打开文件选择器");
+        }
+    }
+
+    private void pickEhViewerTree() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQUEST_EHVIEWER_TREE);
+        } catch (android.content.ActivityNotFoundException missing) {
+            toast("无法打开文件夹选择器");
+        }
+    }
+
+    private void startEhViewerJob() {
+        if (ehViewerDatabase == null || ehViewerTree == null) {
+            toast("请先选择 EhViewer 数据库和下载目录");
+            return;
+        }
+        if (task.running() || (ehViewerJob != null && ehViewerJob.running)) {
+            toast("已有导入任务正在进行");
+            return;
+        }
+        ehViewerJob = new EhViewerJob(getApplicationContext(), ehViewerDatabase, ehViewerTree);
+        ehViewerJob.attach(ehViewerListener);
+        ehViewerJob.start();
+        renderEhViewer();
+    }
+
+    private void renderEhViewer() {
+        EhViewerJob job = ehViewerJob;
+        if (!attached || job == null || isDestroyed() || isFinishing()) return;
+        if (job.running) {
+            if (ehViewerDialog == null) {
+                LinearLayout content = Ui.column(this);
+                Ui.pad(content, 20);
+                TextView message = Ui.text(this, "", 14, Ui.INK);
+                message.setTag("ehViewerStatus");
+                content.addView(message);
+                Ui.gap(content, 12);
+                ProgressBar bar = new ProgressBar(this);
+                bar.setTag("ehViewerProgress");
+                content.addView(bar);
+                ehViewerDialog = new AlertDialog.Builder(this)
+                        .setTitle("导入 EhViewer 下载")
+                        .setView(content)
+                        .setCancelable(false)
+                        .setNegativeButton("停止导入", null)
+                        .create();
+                ehViewerDialog.show();
+                ehViewerDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> job.cancel());
+            }
+            View dialogRoot = ehViewerDialog.getWindow() == null ? null
+                    : ehViewerDialog.getWindow().getDecorView();
+            TextView message = dialogRoot == null ? null
+                    : (TextView) dialogRoot.findViewWithTag("ehViewerStatus");
+            if (message != null) message.setText(job.status());
+            Button stop = ehViewerDialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            if (stop != null) stop.setEnabled(!job.cancelled);
+            return;
+        }
+        closeEhViewerProgressDialog();
+        if (job.done && !job.resultShown && ehViewerResultDialog == null) showEhViewerResult(job);
+    }
+
+    private void closeEhViewerProgressDialog() {
+        if (ehViewerDialog != null) ehViewerDialog.dismiss();
+        ehViewerDialog = null;
+    }
+
+    private void showEhViewerResult(EhViewerJob job) {
+        String title = job.cancelled || job.stopped ? "EhViewer 导入已停止"
+                : job.fatal.isEmpty() ? "EhViewer 导入完成" : "EhViewer 导入失败";
+        String summary = (job.cancelled || job.stopped ? "已停止 · " : "")
+                + "成功 " + job.added + " · 已存在 " + job.duplicates + " · 失败 " + job.failed;
+        // 显示和复制使用同一份明细；仅限制页面布局的行数，不截掉复制结果中的后续失败项。
+        String report = summary + (job.fatal.isEmpty() ? "" : "\n\n" + job.fatal) + job.failureText();
+        if (!job.cancelled && !job.stopped && job.added + job.duplicates + job.failed == 0)
+            report += "\n\n数据库中没有已完成的下载。";
+        final String details = report;
+        // 超长文本不能直接经过剪贴板的 Binder 事务，沿用导入页已有的文件保存流程。
+        boolean saveInstead = details.length() > 120000;
+        String action = saveInstead ? "另存为 txt" : "复制详情";
+        TextView text = Ui.text(this, visibleDetail(details, "「" + action + "」"), 14, Ui.color(this, UiTokens.Role.PRIMARY));
+        text.setTextIsSelectable(true);
+        text.setLineSpacing(Ui.dp(this, 4), 1f);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(text, new android.widget.ScrollView.LayoutParams(-1, -2));
+        LinearLayout panel = Ui.column(this);
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1,
+                Math.round(getResources().getDisplayMetrics().heightPixels * .58f)));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(panel)
+                .setCancelable(false)
+                .setNeutralButton(action, (d, w) -> {
+                    if (saveInstead) {
+                        pendingReport = details;
+                        finishEhViewerJob(job);
+                        saveReport();
+                        return;
+                    }
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("EhViewer 导入详情", details));
+                        toast("导入详情已复制");
+                    }
+                    // 中立按钮也会关闭窗口。只在用户主动操作后消费结果，旋转或切后台时仍由 onStart 恢复。
+                    finishEhViewerJob(job);
+                })
+                .setPositiveButton("完成", (d, w) -> finishEhViewerJob(job))
+                .create();
+        ehViewerResultDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (ehViewerResultDialog == dialog) ehViewerResultDialog = null;
+        });
+        dialog.show();
+    }
+
+    private void finishEhViewerJob(EhViewerJob job) {
+        job.resultShown = true;
+        job.detach(ehViewerListener);
+        if (ehViewerJob == job) ehViewerJob = null;
+        ehViewerDatabase = null;
+        ehViewerTree = null;
+        if (ehViewerResultDialog != null) {
+            ehViewerResultDialog.dismiss();
+            ehViewerResultDialog = null;
+        }
+    }
+
+    /** 目录名来自压缩包，限制首屏预览长度；只展示前六个，实际选择适用于所有可读子目录。 */
+    private void showImageFolderChoice(PickerImport task, PickerImport.ChoiceRequest request) {
+        if (choiceDialog != null) return;
+        int count = request.folders.size();
+        StringBuilder message = new StringBuilder();
+        if (task.total > 1) message.append("第 ").append(task.item).append(" / ").append(task.total)
+                .append(" 个文件：").append(previewName(task.name)).append("\n\n");
+        message.append("合为一本：把「").append(previewName(request.title)).append("」里的子目录作为章节。")
+                .append("\n分开导入：每个子目录一本。").append("\n\n共 ").append(count).append(" 个子目录");
+        if (count > 6) message.append("，仅列出前 6 个");
+        for (int i = 0; i < Math.min(6, count); i++) message.append('\n').append(previewName(request.folders.get(i)));
+        if (task.total > 1) message.append("\n\n取消将停止本批导入，已添加的书会保留。");
+        choiceDialog = new AlertDialog.Builder(this)
+                .setTitle("选择漫画分册方式")
+                .setMessage(message)
+                .setNegativeButton("取消", (d, w) -> { if (task.choice == request) task.stop(); })
+                .setOnCancelListener(d -> { if (task.choice == request) task.stop(); })
+                .setNeutralButton("分开导入", (d, w) -> task.answer(request, false))
+                .setPositiveButton("合为一本", (d, w) -> task.answer(request, true))
+                .create();
+        choiceDialog.setCanceledOnTouchOutside(false);
+        choiceDialog.show();
+    }
+
+    /** 仅缩短预览，避免拆开补充平面汉字；归档查找和写入仍使用原始名称。 */
+    private static String previewName(String name) {
+        String line = name.replace('\r', ' ').replace('\n', ' ');
+        return line.codePointCount(0, line.length()) <= 64 ? line : line.substring(0, line.offsetByCodePoints(0, 63)) + "…";
+    }
+
+    private void renderPickerImport() {
+        PickerImport task = picker;
+        if (!attached || task == null || isDestroyed() || isFinishing()) return;
+        // 页面重建时两个窗口都不存在。只显示当前步骤，不能再用进度窗挡住待答的选择框。
+        if (task.choice != null) {
+            closeImportDialog();
+            showImageFolderChoice(task, task.choice);
+            return;
+        }
+        closeChoiceDialog();
+        if (task.done) {
+            task.listener = null;
+            closeImportDialog();
+            setResult(RESULT_OK, task.receipt());
+            finish();
+            return;
+        }
+        if (importDialog == null) {
+            LinearLayout content = Ui.column(this);
+            Ui.pad(content, 20);
+            importStatus = Ui.text(this, "", 14, Ui.INK);
+            importStatus.setMaxLines(4);
+            importStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            content.addView(importStatus);
+            Ui.gap(content, 12);
+            importBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            importBar.setMax(100);
+            content.addView(importBar);
+            importDialog = new AlertDialog.Builder(this).setTitle("导入到书架").setView(content)
+                    .setCancelable(false).setNegativeButton("停止导入", null).create();
+            importDialog.show();
+            importDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> task.stop());
+        }
+        String state = "准备书库…";
+        // 转漫画时进度单位为正文页，复用进度条，不把页数格式化成字节数。
+        boolean pages = task.phase == BookStore.ImportPhase.COMIC_PAGES;
+        boolean determinate = !task.stopping && (task.phase == BookStore.ImportPhase.COPY || pages) && task.size > 0;
+        if (task.stopping) state = "正在停止…已经导入的书籍会保留。";
+        else if (task.item > 0) {
+            state = "第 " + task.item + " / " + task.total + " 个文件";
+            if (!task.name.isEmpty()) state += "\n" + task.name;
+            if (task.phase == BookStore.ImportPhase.COPY) {
+                state += "\n正在读取";
+                if (task.bytes > 0 || determinate) state += " · " + android.text.format.Formatter.formatFileSize(this, task.bytes);
+                if (determinate) state += " / " + android.text.format.Formatter.formatFileSize(this, task.size);
+            } else if (pages) state += "\n正在生成漫画 · " + task.bytes + " / " + task.size + " 页";
+            else if (task.phase == BookStore.ImportPhase.VALIDATE) state += "\n正在校验文件…";
+            else if (task.phase == BookStore.ImportPhase.SAVE) state += "\n正在更新书库…";
+        }
+        importStatus.setText(state);
+        importBar.setIndeterminate(!determinate);
+        if (determinate) importBar.setProgress((int) Math.min(100, task.bytes * 100 / task.size));
+        importDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!task.stopping);
+    }
+
     private void pickBooks() {
+        pickBooks(REQUEST_BOOKS);
+    }
+
+    /** 用独立请求码保存用户选择，系统返回时即使页面重建也不会丢掉分册意图。 */
+    private void pickBooks(int request) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                .setType("*/*")
+                .setType(request == REQUEST_PDF_COMIC ? "application/pdf" : "*/*")
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         // Providers may report .olbook as generic binary or ZIP; the importer validates it.
-        try { startActivityForResult(intent, REQUEST_BOOKS); }
+        try { startActivityForResult(intent, request); }
         catch (android.content.ActivityNotFoundException missing) { toast("无法打开文件选择器"); }
     }
 
@@ -662,6 +1054,9 @@ public final class FolderImportActivity extends Activity {
         configFolderPath.setText(uri == null ? "点击选择本地文件夹…" : friendlyTree(uri));
     }
     @Override protected void onDestroy() {
+        if (picker != null && !isChangingConfigurations()) picker.stop();
+        closeChoiceDialog();
+        closeEhViewerDialogs();
         if (settingsDialog != null) settingsDialog.dismiss();
         if (confirmDialog != null) confirmDialog.dismiss();
         if (resultDialog != null) resultDialog.dismiss();
@@ -784,7 +1179,7 @@ public final class FolderImportActivity extends Activity {
         referenceFiles = check("原位读取图书", true);
         referenceFiles.setEnabled(false);
         body.addView(referenceFiles);
-        TextView refDesc = Ui.text(this, "直接从图书的原始文件夹读取，无需复制到书库，可节省磁盘空间。", 12, secondary);
+        TextView refDesc = Ui.text(this, "单本从原位置读取。漫画图片目录和合集需生成本地副本。", 12, secondary);
         refDesc.setPadding(Ui.dp(this, 32), 0, 0, Ui.dp(this, 10));
         body.addView(refDesc);
 
@@ -796,6 +1191,12 @@ public final class FolderImportActivity extends Activity {
         TextView autoDesc = Ui.text(this, "当此文件夹中添加了新书时，下次打开 OpenLeaf 或返回前台时将自动增量导入。", 12, secondary);
         autoDesc.setPadding(Ui.dp(this, 32), 0, 0, 0);
         autoCard.addView(autoDesc);
+        // 旧版自动导入授权只涵盖电子书。批量生成本地副本必须显式开启。
+        autoVenera = check("同时导入新 .venera_comics 包（按本复制）",
+                sp.getBoolean(AutoImportRunner.KEY_VENERA, false));
+        autoVenera.setEnabled(autoImport.isChecked());
+        autoImport.setOnCheckedChangeListener((button, enabled) -> autoVenera.setEnabled(enabled));
+        autoCard.addView(autoVenera);
         LinearLayout.LayoutParams autoLp = new LinearLayout.LayoutParams(-1, -2);
         autoLp.leftMargin = Ui.dp(this, 24);
         body.addView(autoCard, autoLp);
@@ -882,6 +1283,7 @@ public final class FolderImportActivity extends Activity {
                 .putBoolean("fmt_txt", txtFormat == null || txtFormat.isChecked())
                 .putBoolean("fmt_mobi", mobiFormat == null || mobiFormat.isChecked())
                 .putBoolean("auto", autoImport.isChecked())
+                .putBoolean(AutoImportRunner.KEY_VENERA, autoVenera.isChecked())
                 .putBoolean("group", grp)
                 .apply();
     }
@@ -941,14 +1343,48 @@ public final class FolderImportActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if (request == REQUEST_BOOKS) {
-            if (result == RESULT_OK && data != null) {
-                // Forward the original data, ClipData and grants to the shelf's existing importer.
-                setResult(RESULT_OK, data);
-                finish();
-            } else if (directPickFiles) {
-                finish();
+        if (request == REQUEST_BOOKS || request == REQUEST_IMAGE_COLLECTION
+                || request == REQUEST_EPUB_COMIC || request == REQUEST_PDF_COMIC) {
+            // 临时授权随接收结果的页面结束而失效。保持本页存活直到所有文件完成或停止，
+            // 只把回执送回书架，避免系统在 finish 时尝试把文档的读取或写入权限再次转授。
+            List<Uri> selected = result == RESULT_OK && data != null
+                    ? PickerImport.selectedUris(data) : Collections.emptyList();
+            if (!selected.isEmpty() && PickerImport.active == null) {
+                PickerImport.Mode mode = request == REQUEST_IMAGE_COLLECTION ? PickerImport.Mode.IMAGE_FOLDERS
+                        : request == REQUEST_EPUB_COMIC ? PickerImport.Mode.EPUB_COMIC
+                        : request == REQUEST_PDF_COMIC ? PickerImport.Mode.PDF_COMIC : PickerImport.Mode.BOOKS;
+                picker = new PickerImport(this, selected, mode);
+                PickerImport.active = picker;
+                if (attached) {
+                    picker.listener = importListener;
+                    renderPickerImport();
+                }
+            } else {
+                if (!selected.isEmpty()) toast("文件导入正在进行，请完成后重试");
+                if (directPickFiles) finish();
             }
+            return;
+        }
+        if (request == REQUEST_EHVIEWER_DATABASE) {
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            Uri uri = data.getData();
+            if (!"content".equals(uri.getScheme())) {
+                toast("EhViewer 数据库必须来自系统文件选择器");
+                return;
+            }
+            ehViewerDatabase = uri;
+            pickEhViewerTree();
+            return;
+        }
+        if (request == REQUEST_EHVIEWER_TREE) {
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            Uri uri = data.getData();
+            if (!"content".equals(uri.getScheme()) || !DocumentsContract.isTreeUri(uri)) {
+                toast("请通过系统选择器选择 EhViewer 下载目录");
+                return;
+            }
+            ehViewerTree = uri;
+            startEhViewerJob();
             return;
         }
         if(request==REQUEST_REPORT){
@@ -988,11 +1424,10 @@ public final class FolderImportActivity extends Activity {
         group.setContentDescription("同时导入目录分组信息");
         view.addView(group);
         view.addView(Ui.tokenText(this,"关闭后，所选文件会直接放在导入文件夹的直接层级。",UiTokens.Typography.AUX,UiTokens.Role.PRIMARY));
-        view.addView(Ui.tokenText(this,"保存方式：引用原文件（不复制到书库）；移动、删除原文件或撤销目录授权后需重新关联。",UiTokens.Typography.AUX,UiTokens.Role.SECONDARY));
+        view.addView(Ui.tokenText(this,"单本引用原文件，移动或撤销授权后需重新关联。图片目录和漫画合集会按本复制到书库，请预留空间。",UiTokens.Typography.AUX,UiTokens.Role.SECONDARY));
         confirmDialog=new AlertDialog.Builder(this).setTitle("导入确认")
-                .setMessage("提交总数：" + count + " 个文件" + (size>0?"，约 "+sizeText(size):"") + "。"
-                        + "\n目标合集：" + IMPORT_ROOT_NAME + "（" + (group.isChecked() ? "按子文件夹建立分组" : "直接放在导入文件夹") + "）"
-                        + "\n保存方式：引用原文件（不复制到书库）。")
+                .setMessage("提交总数：" + count + " 个来源" + (size>0?"，约 "+sizeText(size):"") + "。"
+                        + "\n目标合集：" + IMPORT_ROOT_NAME + "（" + (group.isChecked() ? "按子文件夹建立分组" : "直接放在导入文件夹") + "）")
                 .setView(view).setNegativeButton("取消",null)
                 .setPositiveButton("确认",(d,w)->{
                     // 提交当下重新读取已选集合与分组选项，不沿用弹层打开时的快照。
@@ -1022,7 +1457,9 @@ public final class FolderImportActivity extends Activity {
      * 由 worker 直接维护，所以不依赖 finished() 是否执行过。
      */
     private void offerPendingResult() {
-        if (task == null || task.running() || task.resultShown || task.resultOpening || task.processed <= 0) return;
+        if (task == null || task.running() || task.resultShown || task.resultOpening) return;
+        // 一个包是一个检查点。首包中途停止时 processed 仍为零，包内却可能已有书入库。
+        if (task.processed == 0 && task.added == 0 && task.duplicates == 0 && task.failed == 0) return;
         showResult();
     }
 
@@ -1040,7 +1477,7 @@ public final class FolderImportActivity extends Activity {
         final String title = stopped ? "导入已取消" : "导入完成";
         final String summary = (stopped ? "已取消 · " : "")
                 + "成功 " + task.added + " · 已存在 " + task.duplicates + " · 失败 " + task.failed
-                + " · 未处理 " + Math.max(0, task.total - task.processed);
+                + " · 未完成来源 " + Math.max(0, task.total - task.processed);
         if (task.failed <= 0) {
             task.resultShown = true;
             // 全重复必须单独说明：「已添加 0」很容易被读成"一本都没导入，坏了"。
@@ -1086,7 +1523,7 @@ public final class FolderImportActivity extends Activity {
         card.addView(importStatRow(added, duplicates, failed));
         if (failureDetail != null && !failureDetail.isEmpty()) {
             Ui.gap(card, 14);
-            card.addView(Ui.text(this, "失败明细（这些文件未加入书架，原文件未被修改或删除）", 12,
+            card.addView(Ui.text(this, "失败明细（同一包中已成功的漫画会保留）", 12,
                     Ui.color(this, UiTokens.Role.SECONDARY)));
             Ui.gap(card, 6);
             TextView body = Ui.text(this, failureDetail, 12, Ui.color(this, UiTokens.Role.PRIMARY));
@@ -1133,7 +1570,7 @@ public final class FolderImportActivity extends Activity {
     private void showFailureDetail(String title, String summary, String detail) {
         pendingReport = summary + "\n\n" + detail;
         // 只截断「界面显示」；pendingReport 保存的是全量明细，复制与另存导出的都是完整清单。
-        LinearLayout view = importResultCard(summary, "部分文件未能加入书架。", task.added, task.duplicates,
+        LinearLayout view = importResultCard(summary, "有内容未能加入书架，重试会跳过已导入的书。", task.added, task.duplicates,
                 task.failed, visibleDetail(detail), null, null);
         Ui.gap(view, 6);
         view.addView(Ui.text(this, "同一份明细也记录在「任务中心」，重启后仍可查看。", 12,
@@ -1159,6 +1596,10 @@ public final class FolderImportActivity extends Activity {
      * 省略行只存在于 TextView，不会进入 pendingReport —— 复制与另存拿到的始终是全量清单。
      */
     private String visibleDetail(String detail) {
+        return visibleDetail(detail, "「复制清单」或「另存为 txt」");
+    }
+
+    private String visibleDetail(String detail, String action) {
         final int limit = 300;
         String body = detail.endsWith("\n") ? detail.substring(0, detail.length() - 1) : detail;
         String[] lines = body.split("\n", -1);
@@ -1166,7 +1607,7 @@ public final class FolderImportActivity extends Activity {
         StringBuilder shown = new StringBuilder();
         for (int i = 0; i < limit; i++) shown.append(lines[i]).append('\n');
         shown.append("（此处仅显示前 ").append(limit).append(" 条，共 ").append(lines.length)
-                .append(" 条；用「复制清单」或「另存为 txt」获取完整清单）");
+                .append(" 条；用").append(action).append("获取完整清单）");
         return shown.toString();
     }
 
@@ -1239,17 +1680,18 @@ public final class FolderImportActivity extends Activity {
     private void renderFormatChips() {
         if (formatChipsRow == null) return;
         formatChipsRow.removeAllViews();
-        int all = 0, epub = 0, pdf = 0, txt = 0, mobi = 0;
+        int all = 0, comics = 0, epub = 0, pdf = 0, txt = 0, mobi = 0;
         for (DirectoryScanner.Candidate c : task.snapshotCandidates()) {
             all++;
             if ("epub".equals(c.format)) epub++;
             else if ("pdf".equals(c.format)) pdf++;
             else if ("txt".equals(c.format)) txt++;
             else if ("mobi".equals(c.format)) mobi++;
+            else if (VeneraComicsFormat.isComicFormat(c.format)) comics++;
         }
-        String[] labels = {"全部", "EPUB", "PDF", "TXT/MD", "MOBI"};
-        String[] keys = {"", "epub", "pdf", "txt", "mobi"};
-        int[] counts = {all, epub, pdf, txt, mobi};
+        String[] labels = {"全部", "EPUB", "PDF", "TXT/MD", "MOBI", "漫画"};
+        String[] keys = {"", "epub", "pdf", "txt", "mobi", "comic"};
+        int[] counts = {all, epub, pdf, txt, mobi, comics};
         for (int i = 0; i < labels.length; i++) {
             final String key = keys[i];
             boolean selected = key.equals(activeFormatFilter);
@@ -1292,6 +1734,14 @@ public final class FolderImportActivity extends Activity {
         if(status==null||importProgress==null)return;
         status.setText(task.status());
         status.setVisibility(status.length() == 0 ? View.GONE : View.VISIBLE);
+        DirectoryScanner.Result scan = task.scanResult;
+        boolean canRegroup = !task.running() && scan != null && scan.canRegroup();
+        comicGroupingButton.setVisibility(canRegroup ? View.VISIBLE : View.GONE);
+        if (canRegroup) {
+            String mode = task.wholeComicSelected ? "合为一本" : "每个子目录一本";
+            comicGroupingButton.setText("漫画：" + mode + " ▾");
+            comicGroupingButton.setContentDescription("更改漫画分册方式，当前" + mode);
+        }
         stopButton.setEnabled(task.running() && !task.cancelled);
         stopButton.setVisibility(task.running() ? View.VISIBLE : View.GONE);
         if(task.scanning){
@@ -1343,7 +1793,7 @@ public final class FolderImportActivity extends Activity {
                 emptyTitle.setText(hasErr ? "该目录未能读取到书籍" : "未在此文件夹找到支持的书籍");
                 emptyDesc.setText(hasErr
                         ? "目录可能已删除、外置存储已移除或授权已失效。可点击上方黄色提示查看原因，或重新选择目录。"
-                        : "支持格式：EPUB · PDF · TXT · MD · MOBI / PRC / AZW / AZW3。你可以换一个文件夹，或直接单选本机文件。");
+                        : "支持 EPUB、PDF、TXT、MD、MOBI 系列、漫画压缩包、图片目录和 Venera 漫画包。你可以换一个文件夹，或直接单选本机文件。");
                 emptyPrimaryBtn.setText("重新选择文件夹");
                 emptyPrimaryBtn.setOnClickListener(v -> chooseTree());
                 emptySecondaryBtn.setText("单选本地文件");
@@ -1388,9 +1838,155 @@ public final class FolderImportActivity extends Activity {
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
 
     private interface TaskListener { void changed(); void batch(); void progress(); void finished(); }
+
+    private static final class EhViewerJob {
+        interface Listener { void changed(); void finished(); }
+
+        final Context app;
+        final Uri database;
+        final Uri tree;
+        final List<String> failures = Collections.synchronizedList(new ArrayList<String>());
+        volatile Listener listener;
+        volatile CancellationSignal signal;
+        volatile boolean running;
+        volatile boolean cancelled;
+        volatile boolean stopped;
+        volatile boolean done;
+        volatile boolean resultShown;
+        volatile int added;
+        volatile int duplicates;
+        volatile int failed;
+        volatile String current = "准备读取 EhViewer 数据库";
+        volatile BookStore.ImportPhase phase;
+        volatile long copiedBytes;
+        volatile long copyTotal;
+        volatile String fatal = "";
+
+        EhViewerJob(Context context, Uri database, Uri tree) {
+            this.app = context.getApplicationContext();
+            this.database = database;
+            this.tree = tree;
+        }
+
+        void attach(Listener value) { listener = value; }
+        void detach(Listener value) { if (listener == value) listener = null; }
+
+        void start() {
+            if (running) return;
+            running = true;
+            cancelled = false;
+            stopped = false;
+            done = false;
+            resultShown = false;
+            added = duplicates = failed = 0;
+            failures.clear();
+            fatal = "";
+            current = "准备读取 EhViewer 数据库";
+            signal = new CancellationSignal();
+            // 每次迁移只执行一个任务，完成后退出线程，避免反复导入留下空闲执行器。
+            new Thread(this::run, "openleaf-ehviewer-import").start();
+        }
+
+        private void run() {
+            try {
+                BookStore.ImportBatch batch = new BookStore(app).importEhViewer(
+                        database, tree, signal, (name, importPhase, bytes, total) -> {
+                            current = name == null || name.isEmpty() ? "正在导入漫画" : name;
+                            phase = importPhase;
+                            copiedBytes = Math.max(0L, bytes);
+                            copyTotal = Math.max(0L, total);
+                            notifyChanged();
+                        });
+                if (batch != null) {
+                    added = batch.added;
+                    duplicates = batch.duplicates;
+                    failures.addAll(batch.failures);
+                    failed = failures.size();
+                    stopped = batch.stopped;
+                }
+                if (signal != null && signal.isCanceled()) cancelled = true;
+            } catch (Exception failure) {
+                if (signal != null && signal.isCanceled()) {
+                    cancelled = true;
+                    stopped = true;
+                } else {
+                    fatal = message(failure);
+                    failed++;
+                }
+            } finally {
+                phase = null;
+                current = cancelled || stopped ? "导入已停止" : fatal.isEmpty() ? "导入完成" : "导入失败";
+                running = false;
+                done = true;
+                Listener value = listener;
+                if (value != null) value.finished();
+            }
+        }
+
+        void cancel() {
+            if (!running || cancelled) return;
+            cancelled = true;
+            stopped = true;
+            CancellationSignal value = signal;
+            if (value != null) {
+                try { value.cancel(); } catch (RuntimeException ignored) {}
+            }
+            current = "正在停止…已导入的漫画会保留";
+            notifyChanged();
+        }
+
+        String status() {
+            StringBuilder text = new StringBuilder();
+            if (cancelled && running) text.append("正在停止…\n");
+            else if (phase == BookStore.ImportPhase.COPY) text.append("正在读取：");
+            else if (phase == BookStore.ImportPhase.VALIDATE) text.append("正在校验：");
+            else if (phase == BookStore.ImportPhase.SAVE) text.append("正在保存：");
+            text.append(current);
+            if (phase == BookStore.ImportPhase.COPY && copiedBytes > 0) {
+                text.append("\n").append(progressSize(copiedBytes));
+                if (copyTotal > 0) text.append(" / ").append(progressSize(copyTotal));
+            }
+            return text.toString();
+        }
+
+        String failureText() {
+            synchronized (failures) {
+                if (failures.isEmpty()) return "";
+                StringBuilder text = new StringBuilder("\n\n失败明细：\n");
+                for (String failure : failures) {
+                    text.append("• ").append(failure).append('\n');
+                }
+                return text.toString();
+            }
+        }
+
+        private void notifyChanged() {
+            Listener value = listener;
+            if (value != null) value.changed();
+        }
+
+        private static String message(Throwable failure) {
+            String text = failure == null ? "" : failure.getMessage();
+            if (text == null || text.trim().isEmpty()) {
+                text = failure == null ? "未知错误" : failure.getClass().getSimpleName();
+            }
+            return text;
+        }
+
+        private static String progressSize(long bytes) {
+            if (bytes < 1024L) return bytes + " B";
+            if (bytes < 1024L * 1024L) return String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0);
+            if (bytes < 1024L * 1024L * 1024L)
+                return String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0));
+            return String.format(Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+        }
+    }
+
     private static final class ImportTask {
         final Context app; final Object dataLock=new Object(); final ExecutorService executor=Executors.newSingleThreadExecutor();
         volatile CancellationSignal activeSignal;
+        /** 只属于当前扫描结果；任务重试使用已确认的目录 URI，换目录或重新扫描重新自动判断。 */
+        volatile boolean wholeComicSelected;
         volatile Uri sourceTree; volatile String rootName=IMPORT_ROOT_NAME; volatile java.util.HashSet<String> enabledFormats=new java.util.HashSet<String>(); volatile long minBytes=20L*1024L; volatile long maxBytes=org.openleaf.reader.core.BookParser.MAX_IMPORT_BYTES; volatile boolean groupFolders=true;
         final List<DirectoryScanner.Candidate> candidates=new ArrayList<DirectoryScanner.Candidate>(); final java.util.HashMap<String,Boolean> selected=new java.util.HashMap<String,Boolean>(); final List<String> errorList=new ArrayList<String>();
         final Set<String> existingUris = new HashSet<>();
@@ -1431,33 +2027,151 @@ public final class FolderImportActivity extends Activity {
                 existingUris.addAll(uris);
             }
         }
+        /** 只替换漫画目录。原来勾选的一章不能自动扩大为整本，普通文件和归档的选择保持不变。 */
+        boolean regroupComics(DirectoryScanner.Result scan, boolean whole) {
+            synchronized (dataLock) {
+                if (running() || scan != scanResult || !scan.canRegroup() || whole == wholeComicSelected)
+                    return false;
+                candidates.removeIf(c -> {
+                    if (!VeneraComicsFormat.FOLDER.equals(c.format)) return false;
+                    selected.remove(c.uri.toString());
+                    return true;
+                });
+                if (whole) candidates.add(scan.wholeComic);
+                else candidates.addAll(scan.childComics);
+                wholeComicSelected = whole;
+                return true;
+            }
+        }
+
         void startScan(final Uri tree,final ContentResolver resolver){if(running())return;sourceTree=tree;scanResult=null;rootName=IMPORT_ROOT_NAME;synchronized(dataLock){candidates.clear();selected.clear();}synchronized(errorList){errorList.clear();}added=duplicates=failed=processed=visited=0;cancelled=false;current="准备扫描";scanning=true;
             final CancellationSignal fresh=new CancellationSignal(); activeSignal=fresh;
-            executor.execute(()->{try{refreshExistingUris();scanResult=DirectoryScanner.scan(resolver,tree,fresh,new DirectoryScanner.Listener(){public void onCandidate(DirectoryScanner.Candidate c){synchronized(dataLock){candidates.add(c);boolean imported=existingUris.contains(c.uri.toString());selected.put(c.uri.toString(),!imported&&enabledFormats.contains(c.format)&&c.size>0&&c.size>=minBytes&&c.size<=maxBytes&&c.size<=BookStore.importLimit(c.format));}}public void onProgress(int v,int m){visited=v;notifyChanged();}});rootName=scanResult.rootName;for(String e:scanResult.errors)addError(e);}catch(Exception e){if(!cancelled)addError("扫描失败："+msg(e));}finally{activeSignal=null;scanning=false;current=cancelled?"扫描已取消":"扫描完成";notifyFinal();}}); }
+            executor.execute(() -> {
+                try {
+                    refreshExistingUris();
+                    scanResult = DirectoryScanner.scan(resolver, tree, fresh, new DirectoryScanner.Listener() {
+                        public void onCandidate(DirectoryScanner.Candidate c) {
+                            synchronized (dataLock) {
+                                candidates.add(c);
+                                boolean imported = existingUris.contains(c.uri.toString());
+                                boolean enabled = VeneraComicsFormat.FOLDER.equals(c.format)
+                                        || VeneraComicsFormat.BUNDLE.equals(c.format) || enabledFormats.contains(c.format);
+                                selected.put(c.uri.toString(), !imported && enabled && c.size > 0 && c.size >= minBytes
+                                        && c.size <= maxBytes && c.size <= BookStore.importLimit(c.format));
+                            }
+                        }
+                        public void onProgress(int v, int m) { visited = v; notifyChanged(); }
+                    });
+                    rootName = scanResult.rootName;
+                    wholeComicSelected = scanResult.rootImages;
+                    for (String e : scanResult.errors) addError(e);
+                } catch (Exception e) {
+                    if (!cancelled) addError("扫描失败：" + msg(e));
+                } finally {
+                    activeSignal = null;
+                    scanning = false;
+                    current = cancelled ? "扫描已取消" : "扫描完成";
+                    notifyFinal();
+                }
+            });
+        }
         void startImport(){if(running()||sourceTree==null)return;cancelled=false;synchronized(errorList){errorList.clear();}added=duplicates=failed=processed=0;lastBatchNotify=0;resultShown=false;resultOpening=false;current="准备书库";importPhase=null;currentFile="";copiedBytes=copyTotal=0;importing=true;final ArrayList<DirectoryScanner.Candidate> picked=snapshotSelected();total=picked.size();final CancellationSignal fresh=new CancellationSignal();activeSignal=fresh;
             // 持久化任务与逐项检查点：进程死亡后可从 jobId 续跑
             jobId="folder-"+System.currentTimeMillis();
             ArrayList<org.openleaf.reader.core.ImportUseCase.Candidate> jobCandidates=new ArrayList<>();
             for(int seq=0;seq<picked.size();seq++){DirectoryScanner.Candidate c=picked.get(seq);jobCandidates.add(new org.openleaf.reader.core.ImportUseCase.Candidate(c.uri.toString(),c.relativePath,c.format,c.size));}
-            final int[] jobSeq={0};
-            jobRepo.create(jobId,"folder",sourceTree.toString(),org.openleaf.reader.core.ImportUseCase.toJobItems(jobCandidates));
-            jobRepo.updateState(jobId,org.openleaf.reader.core.ContentContracts.JobState.RUNNING,0,0,0,0);
-            executor.execute(()->{try{BookStore store=new BookStore(app);store.prepareImport(fresh);
-                // 落库名优先用库里已有的：SAF 显示名可能因扫描异常停在默认值，直接传会把用户已有分组改名。
-                final String storedName=store.importRootName(sourceTree);final String archiveName=storedName!=null?storedName:rootName;
-                java.util.HashMap<String,String> folderIds=new java.util.HashMap<>();for(DirectoryScanner.Candidate c:picked){if(cancelled)break;current=c.relativePath;importPhase=null;currentFile=c.relativePath;copiedBytes=copyTotal=0;
-                    // 逐项结果先攒在本地，等 processed 递增后一次性写入（单次提交，见 jobRepo.checkpoint）。
-                    final int itemSeq=jobSeq[0];
-                    String itemBook=null,itemError=null;
-                    org.openleaf.reader.core.ContentContracts.ItemState itemState=org.openleaf.reader.core.ContentContracts.ItemState.PENDING;
-                    try{int slash=c.relativePath.lastIndexOf('/');String relativeDirectory=(groupFolders&&slash>=0)?c.relativePath.substring(0,slash):"";
-                    fresh.throwIfCanceled();String folderId=folderIds.get(relativeDirectory);
-                    if(folderId==null){folderId=store.ensureImportFolder(sourceTree,archiveName,relativeDirectory);folderIds.put(relativeDirectory,folderId);}
-                    BookStore.ImportResult r=store.importUri(c.uri,fresh,folderId,(name,phase,bytes,totalBytes)->{currentFile=name==null||name.isEmpty()?c.relativePath:name;importPhase=phase;copiedBytes=Math.max(0,bytes);copyTotal=Math.max(0,totalBytes);notifyProgress();},c.name,c.format);
-                        itemBook=r.book==null?null:r.book.id;
-                        if(r.duplicate){duplicates++;itemState=org.openleaf.reader.core.ContentContracts.ItemState.DUPLICATE;}
-                        else{added++;itemState=org.openleaf.reader.core.ContentContracts.ItemState.DONE;}
-                        jobSeq[0]++;}catch(android.os.OperationCanceledException e){if(cancelled)break;failed++;itemError="操作被取消";itemState=org.openleaf.reader.core.ContentContracts.ItemState.FAILED;addError(c.relativePath+"："+itemError);jobSeq[0]++;}catch(Exception e){if(cancelled)break;failed++;itemError=PickerImport.message(e);itemState=org.openleaf.reader.core.ContentContracts.ItemState.FAILED;addError(c.relativePath+"："+itemError);jobSeq[0]++;}processed++;try{jobRepo.checkpoint(jobId,itemSeq,itemState,itemBook,itemError,cancelled?org.openleaf.reader.core.ContentContracts.JobState.PAUSED:org.openleaf.reader.core.ContentContracts.JobState.RUNNING,processed,added,duplicates,failed);}catch(RuntimeException bookkeeping){android.util.Log.w("OpenLeafImport","checkpoint failed, book already imported: "+c.relativePath,bookkeeping);/* 记账失败静默降级：书已入库，不能 failed++（否则结果页"失败数"与明细条数对不上），也不进用户可见明细。任务中心该项可能停留旧状态，但书架结果是准的。 */}importPhase=null;notifyBatch();}}catch(android.os.OperationCanceledException e){if(!cancelled)addError("导入被系统取消");}catch(Exception e){if(!cancelled)addError("准备书库失败："+msg(e));}finally{activeSignal=null;importing=false;importPhase=null;current=cancelled?"导入已取消":"导入完成";if(jobId!=null){try{jobRepo.updateState(jobId,cancelled?org.openleaf.reader.core.ContentContracts.JobState.CANCELLED:org.openleaf.reader.core.ContentContracts.JobState.DONE,processed,added,duplicates,failed);}catch(RuntimeException updateFailure){android.util.Log.w("OpenLeafImport","updateState failed",updateFailure);/* 计数落盘失败不得阻断 notifyFinal()/finished()：否则导入完成却永远不出结果页，线上零线索 */}}notifyFinal();if(!cancelled){TaskListener finished=attached;if(finished!=null)finished.finished();}}});}
+            // 保存当次确认的归档方式，而非在重试时读取可能已变化的全局偏好。
+            final boolean grouped = groupFolders;
+            jobRepo.create(jobId, grouped ? SqliteJobRepository.FOLDER : SqliteJobRepository.FLAT_FOLDER, sourceTree.toString(),
+                    org.openleaf.reader.core.ImportUseCase.toJobItems(jobCandidates));
+            jobRepo.updateState(jobId, JobState.RUNNING, 0, 0, 0, 0);
+            executor.execute(() -> runImport(picked, fresh, grouped));
+        }
+
+        /** 结果页统计实际书籍，任务中心以来源为单位，部分失败的包仍可整体重试。 */
+        private void runImport(List<DirectoryScanner.Candidate> picked, CancellationSignal fresh, boolean grouped) {
+            int doneItems = 0, duplicateItems = 0, failedItems = 0;
+            boolean broken = false;
+            try {
+                BookStore store = new BookStore(app);
+                store.prepareImport(fresh);
+                String storedName = store.importRootName(sourceTree);
+                String archiveName = storedName != null ? storedName : rootName;
+                java.util.Map<String, String> folderIds = new java.util.HashMap<>();
+                for (DirectoryScanner.Candidate c : picked) {
+                    if (cancelled) break;
+                    current = currentFile = c.relativePath;
+                    importPhase = null;
+                    copiedBytes = copyTotal = 0;
+                    String itemBook = null, itemError = null;
+                    ItemState itemState;
+                    try {
+                        int slash = c.relativePath.lastIndexOf('/');
+                        String parent = grouped && slash >= 0 ? c.relativePath.substring(0, slash) : "";
+                        fresh.throwIfCanceled();
+                        String folderId = folderIds.get(parent);
+                        if (folderId == null) {
+                            folderId = store.ensureImportFolder(sourceTree, archiveName, parent);
+                            folderIds.put(parent, folderId);
+                        }
+                        BookStore.ImportBatch batch = store.importSelection(c.uri, sourceTree, fresh, folderId,
+                                (name, phase, bytes, totalBytes) -> {
+                                    currentFile = name == null || name.isEmpty() ? c.relativePath : name;
+                                    importPhase = phase;
+                                    copiedBytes = Math.max(0, bytes);
+                                    copyTotal = Math.max(0, totalBytes);
+                                    notifyProgress();
+                                }, c.name, c.format);
+                        added += batch.added;
+                        duplicates += batch.duplicates;
+                        failed += batch.failures.size();
+                        itemBook = batch.firstBookId;
+                        itemState = batch.state();
+                        if (!batch.failures.isEmpty()) itemError = String.join("；", batch.failures);
+                    } catch (Exception error) {
+                        if (cancelled) break;
+                        failed++;
+                        itemError = PickerImport.message(error);
+                        itemState = ItemState.FAILED;
+                    }
+                    if (itemError != null) addError(c.relativePath + "：" + itemError);
+                    int seq = processed;
+                    if (itemState == ItemState.DONE) doneItems++;
+                    if (itemState == ItemState.DUPLICATE) duplicateItems++;
+                    if (itemState == ItemState.FAILED) failedItems++;
+                    if (itemState != ItemState.PENDING) processed++;
+                    try {
+                        jobRepo.checkpoint(jobId, seq, itemState, itemBook, itemError,
+                                cancelled ? JobState.PAUSED : JobState.RUNNING,
+                                processed, doneItems, duplicateItems, failedItems);
+                    } catch (RuntimeException bookkeeping) {
+                        // 已入库的书不能因任务记账失败再次记为失败。
+                        android.util.Log.w("OpenLeafImport", "checkpoint failed: " + c.relativePath, bookkeeping);
+                    }
+                    if (itemState == ItemState.PENDING) break;
+                    importPhase = null;
+                    notifyBatch();
+                }
+            } catch (Exception error) {
+                broken = !cancelled;
+                if (broken) addError("准备书库失败：" + msg(error));
+            } finally {
+                activeSignal = null;
+                importPhase = null;
+                current = cancelled ? "导入已取消" : broken ? "导入失败" : "导入完成";
+                try {
+                    jobRepo.updateState(jobId, cancelled ? JobState.CANCELLED : broken ? JobState.FAILED : JobState.DONE,
+                            processed, doneItems, duplicateItems, failedItems);
+                } catch (RuntimeException updateFailure) {
+                    android.util.Log.w("OpenLeafImport", "updateState failed", updateFailure);
+                }
+                importing = false;
+                notifyFinal();
+                TaskListener finished = attached;
+                // 停止只中止后续工作，已提交的子书仍要通过正常回调告知用户。
+                if (!broken && finished != null) finished.finished();
+            }
+        }
         void cancel(){
             if(cancelled||!running())return;
             cancelled=true;
@@ -1474,7 +2188,7 @@ public final class FolderImportActivity extends Activity {
             return ImportFolderDisplay.friendlyTreePath(docId, sourceTree.toString());
         }
         String sourceSubtitle(){
-            if(sourceTree==null)return "直接引用原文件，不复制到书库";
+            if(sourceTree==null)return "单本引用原文件，漫画目录和合集按本复制";
             return "书架归档：" + rootName + (groupFolders ? "（按子文件夹分组）" : "（直接归档）");
         }
         String status(){
@@ -1515,7 +2229,8 @@ public final class FolderImportActivity extends Activity {
             int count=0;
             try{
                 for(org.openleaf.reader.core.ContentContracts.JobItem item:jobRepo.items(jobId)){
-                    if(item.state!=org.openleaf.reader.core.ContentContracts.ItemState.FAILED)continue;
+                    if (item.state != ItemState.FAILED && !(item.state == ItemState.PENDING
+                            && item.error != null && !item.error.isEmpty())) continue;
                     count++;
                     String name=item.relativePath==null||item.relativePath.isEmpty()?item.uri:item.relativePath;
                     String reason=item.error==null||item.error.isEmpty()?"未知原因":item.error;
@@ -1531,7 +2246,9 @@ public final class FolderImportActivity extends Activity {
     private final class CandidateAdapter extends BaseAdapter {
         final Context context; String filter=""; final ArrayList<DirectoryScanner.Candidate> visible=new ArrayList<DirectoryScanner.Candidate>(); CandidateAdapter(Context c){context=c;}
         boolean matches(DirectoryScanner.Candidate c){
-            if(!filter.isEmpty()&&!filter.equals(c.format))return false;
+            if ("comic".equals(filter)) {
+                if (!VeneraComicsFormat.isComicFormat(c.format)) return false;
+            } else if (!filter.isEmpty() && !filter.equals(c.format)) return false;
             String query=fileQuery.toLowerCase(Locale.ROOT);
             return query.isEmpty()||c.name.toLowerCase(Locale.ROOT).contains(query)
                     ||(c.relativePath!=null&&c.relativePath.toLowerCase(Locale.ROOT).contains(query));
@@ -1655,7 +2372,7 @@ public final class FolderImportActivity extends Activity {
             box.setOnCheckedChangeListener(null);
             box.setChecked(task.isSelected(c));
             box.setEnabled(selectable);
-            box.setContentDescription("选择文件：" + c.name);
+            box.setContentDescription((VeneraComicsFormat.FOLDER.equals(c.format)?"选择漫画文件夹：":"选择文件：") + c.name);
             box.setOnCheckedChangeListener((button, checked) -> {
                 synchronized (task.dataLock) { task.selected.put(c.uri.toString(), checked); }
                 renderSummary();

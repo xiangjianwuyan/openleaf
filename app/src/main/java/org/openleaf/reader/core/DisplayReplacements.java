@@ -175,6 +175,16 @@ public final class DisplayReplacements {
             return low;
         }
 
+        /**
+         * 会话回放时，一处原文可能替换成跨越多行的文字。仅当旧显示位置仍映射到
+         * 同一原文字符时才保留它；规则变更或没有提示（-1）时重新按原文定位。
+         */
+        public int displayOffset(int source, int preferredDisplay) {
+            if (preferredDisplay >= 0 && preferredDisplay < text.length()
+                    && sourceOffset(preferredDisplay) == source) return preferredDisplay;
+            return displayOffset(source);
+        }
+
         public int[] sourceSpan(int start, int end) {
             int low = sourceOffset(start);
             int last = Math.min(end, text.length()) - 1;

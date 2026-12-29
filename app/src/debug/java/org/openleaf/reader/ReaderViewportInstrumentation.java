@@ -172,32 +172,23 @@ public final class ReaderViewportInstrumentation extends Instrumentation {
             ui(() -> { dialog.dismiss(); return null; });
             await("reader focused", () -> activity.hasWindowFocus());
             if (repeat == 0) {
-                // 字号快捷入口已收敛到底栏 Aa「快捷排版」；stepper 的 description 是「字号增大 / 字号减小」。
-                int size = ui(() -> number("fontSize"));
+                // 当前底栏使用 Readest 内联字号滑块；旧版“排版设置”弹窗和加减按钮已退出主路径。
                 ui(() -> {
-                    View entry = findByDescription(activity.getWindow().getDecorView(), "排版设置");
-                    require(entry != null && entry.performClick(), "quick typography entry missing");
+                    View entry = findByDescription(activity.getWindow().getDecorView(), "排版与字号");
+                    require(entry != null && entry.performClick(), "typography tab missing");
                     return null;
                 });
-                settle();
+                await("inline typography panel opens", () -> {
+                    ReadestReaderChrome chrome = (ReadestReaderChrome) field("readestChrome");
+                    return chrome.isPanelOpen() && findInWindows("字号调节滑块") != null;
+                });
                 ui(() -> {
-                    View plus = findInWindows("字号增大");
-                    require(plus != null && plus.performClick(), "font plus stepper missing");
+                    View entry = findByDescription(activity.getWindow().getDecorView(), "排版与字号");
+                    require(entry != null && entry.performClick(), "typography tab did not close panel");
                     return null;
                 });
-                await("font increases inside the quick panel", () -> !flag("restoring") && number("fontSize") == size + 2);
-                ui(() -> {
-                    View minus = findInWindows("字号减小");
-                    require(minus != null && minus.performClick(), "font minus stepper missing");
-                    return null;
-                });
-                await("font decreases without reopening", () -> !flag("restoring") && number("fontSize") == size);
-                ui(() -> {
-                    View close = findInWindows("关闭快捷排版面板");
-                    require(close != null && close.performClick(), "quick panel close missing");
-                    return null;
-                });
-                await("reader focused after quick panel", () -> activity.hasWindowFocus());
+                await("inline typography panel closes", () ->
+                        !((ReadestReaderChrome) field("readestChrome")).isPanelOpen());
             }
         }
         java.util.Collections.sort(timings);
@@ -242,7 +233,8 @@ public final class ReaderViewportInstrumentation extends Instrumentation {
             for (int y = frame[1] + frame[4] + 2; y < limit; y++) {
                 for (int x = left; x < right; x += 2) {
                     int color = bitmap.getPixel(x, y);
-                    if (color != frame[5]) {
+                    // 真机纸色背景会带设备纹理与截图抖动；只把明显偏离纸色的像素视为正文墨迹。
+                    if (paperColorDistance(color, frame[5]) > 64) {
                         try (FileOutputStream output = new FileOutputStream(new File(captures, "line-boundary-failure.png"))) {
                             bitmap.compress(Bitmap.CompressFormat.PNG, 100, output);
                         }
@@ -256,6 +248,12 @@ public final class ReaderViewportInstrumentation extends Instrumentation {
         report.append("BOTTOM boundary=").append(frame[4]).append(" viewport=").append(frame[3])
                 .append(" blankPixels=").append(compared).append('\n');
         ok("full-line boundary and no glyph pixels below it");
+    }
+
+    private static int paperColorDistance(int actual, int paper) {
+        return Math.max(Math.abs(android.graphics.Color.red(actual) - android.graphics.Color.red(paper)),
+                Math.max(Math.abs(android.graphics.Color.green(actual) - android.graphics.Color.green(paper)),
+                        Math.abs(android.graphics.Color.blue(actual) - android.graphics.Color.blue(paper))));
     }
 
     private Snapshot snapshot() throws Exception {

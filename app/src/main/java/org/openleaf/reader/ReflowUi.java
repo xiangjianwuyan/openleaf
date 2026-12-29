@@ -74,7 +74,8 @@ final class ReflowUi {
         // 标注 span：原文锚点 → 显示坐标（关闭态恒等，仅做 0.27.0 同款 clamp）
         if (records != null) {
             for (AnnotationStore.Record record : records) {
-                if (record == null || record.anchor == null || record.anchor.chapter != chapter) continue;
+                // 书签也存放在同一张表，但只负责导航；不能在正文中伪装成高亮。
+                if (!AnnotationStore.isContentAnnotation(record) || record.anchor.chapter != chapter) continue;
                 int[] span = projection.displaySpan(record.anchor.start, record.anchor.end);
                 int start = span[0], end = span[1];
                 if (end <= start) continue;

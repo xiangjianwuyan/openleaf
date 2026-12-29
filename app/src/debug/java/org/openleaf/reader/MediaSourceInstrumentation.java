@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /** Deterministic adapter round trips. No external media sites or personal data. */
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class MediaSourceInstrumentation extends Instrumentation {
     private int passed;
     private final StringBuilder report=new StringBuilder();
@@ -32,7 +33,9 @@ public final class MediaSourceInstrumentation extends Instrumentation {
     private void videoSubtitleContinuity()throws Exception{
         android.content.Context context=getTargetContext();
         require(context.getPackageName().endsWith(".localreaderqa"));
-        java.io.File video=new java.io.File(context.getCacheDir(),"qa-subtitle-continuity.mp4");
+        // 优先复用视频专项已核验的长片，避免经 shell 标准输入二次传输时截断二进制数据。
+        java.io.File fixture=new java.io.File(context.getExternalFilesDir(null),"qa-fixtures/video-b/wide.mp4");
+        java.io.File video=fixture.isFile()?fixture:new java.io.File(context.getCacheDir(),"qa-subtitle-continuity.mp4");
         require(video.isFile());
         java.io.File subtitle=java.io.File.createTempFile("qa-subtitle-",".vtt",context.getCacheDir());
         try(java.io.FileOutputStream out=new java.io.FileOutputStream(subtitle)){
@@ -49,7 +52,7 @@ public final class MediaSourceInstrumentation extends Instrumentation {
             runOnMainSync(()->{try{result.invoke(activity,8303,android.app.Activity.RESULT_OK,
                     new android.content.Intent().setData(android.net.Uri.fromFile(video)));}catch(Exception e){error.set(e);}});
             if(error.get()!=null)throw error.get();
-            OpenLeafPlayer p=(OpenLeafPlayer)field(activity,"videoPlayer");require(p!=null);
+            OpenLeafPlayer p=activity.videoSession.player;require(p!=null);
             long deadline=android.os.SystemClock.uptimeMillis()+10000;
             java.util.concurrent.atomic.AtomicBoolean prepared=new java.util.concurrent.atomic.AtomicBoolean();
             do {
@@ -60,9 +63,11 @@ public final class MediaSourceInstrumentation extends Instrumentation {
             long stop=7000;
             runOnMainSync(()->{p.pause();p.seekTo(stop);});waitForVideo(p,stop);
             runOnMainSync(()->{try{
-                java.lang.reflect.Field generation=MediaSourceActivity.class.getDeclaredField("subtitleGeneration");
-                generation.setAccessible(true);generation.set(activity,field(activity,"videoGeneration"));
+                // 对应两次真实选择：取消后再次打开，选择器应重新绑定当前会话。
+                java.lang.reflect.Field generation=MediaSourceActivity.class.getDeclaredField("pickingSession");
+                generation.setAccessible(true);generation.set(activity,activity.videoSession.state.session);
                 result.invoke(activity,8304,android.app.Activity.RESULT_CANCELED,null);
+                generation.set(activity,activity.videoSession.state.session);
             }catch(Exception e){error.set(e);}});
             if(error.get()!=null)throw error.get();
             waitForVideo(p,stop);
@@ -70,7 +75,7 @@ public final class MediaSourceInstrumentation extends Instrumentation {
                     new android.content.Intent().setData(android.net.Uri.fromFile(subtitle)));}catch(Exception e){error.set(e);}});
             if(error.get()!=null)throw error.get();
             waitForVideo(p,stop);Thread.sleep(300);waitForVideo(p,stop);
-            require(subtitle.getName().equals(field(activity,"currentSubtitleName")));
+            require(android.net.Uri.fromFile(subtitle).equals(activity.videoSession.state.subtitle));
             report.append("Local MP4: 7000 ms before, after cancel and after WebVTT attach; playWhenReady=false\n");
         }finally{
             if(opened!=null){android.app.Activity closing=opened;runOnMainSync(closing::finish);}

@@ -308,7 +308,19 @@ final class EpubPageLayout {
           }
           return null;
         }
-        function capture(){
+        // 比较的是当前排版行，不是整个可见区域。同一段下一行仍是新的跳转目标。
+        // 只有同章的显式文字跳转传入目标；保存进度和历史回放不增加测量开销。
+        function capture(path,offset){
+          var anchor=capturePosition();
+          if(!anchor||!path||paged)return anchor;
+          var first=locate(anchor.path,anchor.offset,1)[0],target=locate(path,offset,1)[0];
+          if(first&&target){
+            var a=first.getBoundingClientRect(),b=target.getBoundingClientRect();
+            anchor.sameLine=visible(b)&&Math.abs(a.top-b.top)<1;
+          }
+          return anchor;
+        }
+        function capturePosition(){
           var node=null,off=0;
           if(document.caretRangeFromPoint){
             var range=document.caretRangeFromPoint(vertical?viewW()-22:22,18+(parseFloat(getComputedStyle(content).lineHeight)||32)/2);
@@ -337,7 +349,11 @@ final class EpubPageLayout {
           return offset!==null?{path:best.getAttribute('data-cfi'),offset:offset}:null;
         }
         function restoreColumn(n){var target=Math.max(0,Math.min(count()-1,n));var metrics=go(target);return [metrics[0],metrics[1],target];}
-        function restore(path,offset,fallback,end){
+        function restoreFallback(fallback){
+          if(paged)return restoreColumn(fallback);
+          window.scrollTo(0,Math.max(0,fallback));return [0,1];
+        }
+        function restore(path,offset,fallback,end,explicitJump){
           if(end){
             if(paged)return restoreColumn(count()-1);
             window.scrollTo(0,document.scrollingElement.scrollHeight);return [0,1];
@@ -350,16 +366,19 @@ final class EpubPageLayout {
               remaining-=node.length;
               if(node.length){var tail=document.createRange();tail.setStart(node,node.length-1);tail.setEnd(node,node.length);last=tail.getBoundingClientRect();}
             }
+            // 恰在文字末端仍是合法边界。越界时，显式跳转与段落缺失走同一分支：
+            // 书签可使用同模式快照；必须命中字符的标注由宿主回滚。普通进度仍可贴近段尾。
+            var matched=!!r||!!last&&remaining===0;
+            if(!matched&&explicitJump)return restoreFallback(fallback);
             if((!r||(!r.width&&!r.height))&&last&&(last.width||last.height))r=last;
             if(!r||(!r.width&&!r.height)){var rects=e.getClientRects();r=rects.length?rects[0]:null;}
             if(r){if(paged){
               var pageAtRect=vertical?Math.floor((width()-(r.left+window.scrollX))/width())
                 :Math.floor((r.left+window.scrollX)/width());
-              var restored=restoreColumn(pageAtRect);restored.push(true);return restored;
-            }window.scrollTo(0,Math.max(0,r.top+window.scrollY-16));return [0,1,0,true];}
+              var restored=restoreColumn(pageAtRect);restored.push(matched);return restored;
+            }window.scrollTo(0,Math.max(0,r.top+window.scrollY-16));return [0,1,0,matched];}
           }
-          if(paged)return restoreColumn(fallback);
-          window.scrollTo(0,Math.max(0,fallback));return [0,1];
+          return restoreFallback(fallback);
         }
         function resize(path,offset,fallback){fitColumns();return restore(path,offset,fallback,false);}
         function illustrationAt(x,y){
@@ -447,6 +466,8 @@ final class EpubPageLayout {
             remaining-=n.data.length;
           }
           if(!sn){
+            // 与跳转使用相同的段内边界，失效偏移不能把高亮画到下一段。
+            if(remaining>0)return [];
             var fresh=document.createTreeWalker(e,NodeFilter.SHOW_TEXT),last=null;
             while(n=fresh.nextNode())if(n.data.length)last=n;
             if(!last)return [];sn=last;so=last.data.length;

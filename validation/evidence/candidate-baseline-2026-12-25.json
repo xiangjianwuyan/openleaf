@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-25",
+  "project": {
+    "root": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "head": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "workingTreeStatusEntriesBeforeThisEvidence": 45,
+    "workingTreeIncludesUncommittedChanges": true
+  },
+  "checks": [
+    {
+      "id": "BASELINE-CORE-001",
+      "status": "PASS",
+      "command": "python validation/run-core-tests.py --output-dir build/next-work-core-baseline",
+      "passed": 157,
+      "failed": 0,
+      "total": 157,
+      "evidence": "build/next-work-core-baseline/results.json"
+    },
+    {
+      "id": "BASELINE-ANDROID-COMPILE-001",
+      "status": "PASS",
+      "command": "Gradle 9.4.1 --no-daemon --offline :app:compileDebugJavaWithJavac :app:compileDebugKotlin :app:compileDebugAndroidTestJavaWithJavac :app:lintDebug --max-workers=2",
+      "details": "Java, Kotlin, AndroidTest Java compilation and lintDebug completed successfully."
+    },
+    {
+      "id": "BASELINE-ANDROID-PACKAGE-001",
+      "status": "BLOCKED",
+      "command": "Gradle 9.4.1 --no-daemon --offline -PlocalReaderQa :app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2",
+      "reason": "configureCMakeDebug[arm64-v8a] failed while launching the Prefab CLI; the Windows child command was corrupted under the non-ASCII user path. The existing APK was not replaced by this attempt."
+    },
+    {
+      "id": "BASELINE-ANDROID-PACKAGE-002",
+      "status": "BLOCKED",
+      "command": "Gradle 9.4.1 --no-daemon --offline -PlocalReaderQa :app:assembleDebug :app:assembleDebugAndroidTest -x :app:configureCMakeDebug[arm64-v8a] --max-workers=2",
+      "reason": "Skipping CMake configuration was insufficient: buildCMakeDebug[arm64-v8a] could not start ninja.exe because cached native build metadata referenced Y:\\AppData\\Local\\Android\\Sdk, which is not accessible in this session. Creating a temporary Y: mapping was denied by Windows. Existing APK outputs were unchanged."
+    },
+    {
+      "id": "BASELINE-ANDROID-TEST-PACKAGE-003",
+      "status": "PASS",
+      "command": "ANDROID_USER_HOME=.android-task-home Gradle 9.4.1 --no-daemon --offline -PlocalReaderQa :app:assembleDebugAndroidTest --max-workers=2 (excluding configureCMakeDebug/buildCMakeDebug tasks for all ABIs)",
+      "details": "AndroidTest APK rebuilt successfully. Its signing certificate fingerprint matches the QA APK signing certificate. This does not establish that the QA APK was rebuilt from current sources."
+    },
+    {
+      "id": "BASELINE-ANDROID-PACKAGE-004",
+      "status": "REJECTED_AND_ROLLED_BACK",
+      "command": "Gradle 9.4.1 --no-daemon --offline -PlocalReaderQa :app:assembleDebug with configureCMakeDebug/buildCMakeDebug excluded for all ABIs",
+      "reason": "The generated APK failed validation because lib/arm64-v8a/libappmodules.so was missing. It was not retained as a candidate; the prior QA APK was restored from its hash-matching backup."
+    },
+    {
+      "id": "BASELINE-ANDROID-PACKAGE-005",
+      "status": "BLOCKED",
+      "command": "python -B validation/build-android-windows.py --android-test",
+      "reason": "The existing helper attempted all configured temporary drive letters but could not create a profile alias, so Gradle did not start. The Windows user profile has no usable ASCII 8.3 short path. APK outputs were not touched."
+    },
+    {
+      "id": "BASELINE-APK-BUNDLE-001",
+      "status": "PASS",
+      "command": "python validation/check-rn-apk.py app/build/outputs/apk/debug",
+      "details": "The existing QA APK contains the exact current index.android.bundle and required native runtime libraries for all checked ABIs. Its SHA-256 matches build/player-ux-1225/before/qa.apk; it was not rebuilt from current sources in this session."
+    },
+    {
+      "id": "BASELINE-DEVICE-001",
+      "status": "BLOCKED",
+      "deviceSerial": "39e2e16f",
+      "command": "adb -P 50357 -s 39e2e16f get-state",
+      "reason": "ADB reported that device 39e2e16f was not found. A subsequent adb -P 50357 devices -l listing was also empty."
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "applicationId": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "bytes": 132954326,
+      "sha256": "796f7558a7ae7e9bd04a5304854e7079f0b5ec75cc139934f7ca940019899f37",
+      "containsCurrentBundle": true,
+      "containsTextCleanerActivityDescriptor": true,
+      "containsTextCleaningPolicyDescriptor": true,
+      "rebuildInThisSession": false
+    },
+    {
+      "path": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "bytes": 228234,
+      "sha256": "de53d26970b467279b72a52a66cc058d8e99cafbaccaee08b026fd5cb55418fa",
+      "rebuildInThisSession": true,
+      "applicationId": "org.openleaf.reader.localreaderqa.test",
+      "signingCertificateMatchesQaApk": true
+    },
+    {
+      "path": "app/src/main/assets/index.android.bundle",
+      "bytes": 1095064,
+      "sha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213"
+    }
+  ],
+  "limitations": [
+    "The QA APK is a hash-matched restored candidate output, not a current-source rebuild. The AndroidTest APK was rebuilt in this session. Bundle equality and Text Cleaner class descriptors were verified, but a complete current-source-to-QA-APK build link is not established.",
+    "The project's existing Windows path-mapped build helper could not create a temporary drive alias in this session; a Windows session that permits the helper's temporary mapping is required for the complete native rebuild.",
+    "An APK produced while CMake tasks were skipped was rejected because it lacked libappmodules.so and was rolled back. The .cxx cache was restored from backup and its JSON validated.",
+    "The working tree already had mixed uncommitted changes. This evidence does not attribute those changes to a single feature or author.",
+    "No application data or personal library content was accessed or changed."
+  ],
+  "release": {
+    "versionChanged": false,
+    "published": false
+  }
+}

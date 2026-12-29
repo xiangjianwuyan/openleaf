@@ -1,0 +1,567 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + 本地修改，build/rnav26/work 独立快照"
+  },
+  "change": {
+    "goal": "减少长书滚动保存、重建索引和逐章检索时的重复计算，统一朗读写回坐标",
+    "expected": "作品级原文锚点与改动前一致，正文和进退不漂移；滚动不再重建整本书的章节对象",
+    "actual": "旧代码每次保存为全书创建 ChapterMeta 数组并遍历，逐章查起点则反复扫描前序章",
+    "rootCauseEvidence": "build/rnav26/reader-final.patch、Measure.java、before.txt 和 after.txt；按预热后 9 批的中位数比较。",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/ReaderActivity.java",
+      "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java",
+      "app/src/main/java/org/openleaf/reader/TtsPlaybackService.java",
+      "app/src/debug/java/org/openleaf/reader/PlaybackInstrumentation.java",
+      "app/src/main/java/org/openleaf/reader/core/SourceOffset.java",
+      "app/src/main/java/org/openleaf/reader/core/LazyChapterBook.java",
+      "app/src/main/java/org/openleaf/reader/ReaderCoordinator.java",
+      "core-tests/SourceOffsetTest.java",
+      "app/src/debug/java/org/openleaf/reader/IndexCrossEntryInstrumentation.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "MuMu 22041211A, 1920×1080, arm64-v8a",
+    "androidApi": "35",
+    "adbSerial": "127.0.0.1:16576",
+    "python": "3.13.0",
+    "sdk": "C:/dev/android-sdk",
+    "npm": "11.20.0",
+    "typescript": "Version 6.0.3",
+    "adb": "Version 37.0.3-16887417"
+  },
+  "commands": [
+    "python build/rnav26/run.py init",
+    "python build/rnav26/run.py classify",
+    "python build/rnav26/run.py qaBefore",
+    "python build/rnav26/run.py core",
+    "python build/rnav26/run.py rn",
+    "python build/rnav26/run.py coreFinal",
+    "python build/rnav26/run.py debug",
+    "python build/rnav26/run.py qa",
+    "python build/rnav26/run.py classify2",
+    "python build/rnav26/run.py debug2",
+    "python build/rnav26/run.py qa2",
+    "python build/rnav26/measure.py before",
+    "python build/rnav26/measure.py after",
+    "bash validation/run-import-compat-tests.sh (work)",
+    "bash validation/run-audio-tests.sh (work)",
+    "python build/rnav26/gate2.py debug2 qa2",
+    "python build/rnav26/compare.py qaBefore prior qa2",
+    "npm run visualize",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\rnav26\\prior-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\rnav26\\prior-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r -e suite smoke org.openleaf.reader.localreaderqa/org.openleaf.reader.VideoSessionInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am start -W -n org.openleaf.reader.localreaderqa/org.openleaf.reader.EpubQaBootstrapActivity",
+    "adb -s 127.0.0.1:16576 shell logcat -b crash -d -T '12-26 11:50:13.000'",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\rnav26\\qaBefore-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\rnav26\\qaBefore-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r -e only progress org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s 127.0.0.1:16576 shell logcat -b crash -d -T '12-26 11:57:19.000'",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\rnav26\\qa-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\rnav26\\qa-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r -e backOnly true org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r -e only readerSettings org.openleaf.reader.localreaderqa.test/org.openleaf.reader.EpubOptimizationInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.IndexCrossEntryInstrumentation",
+    "adb -s 127.0.0.1:16576 install -r --abi arm64-v8a C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\rnav26\\qa2-apks\\debug\\app-debug.apk",
+    "adb -s 127.0.0.1:16576 install -r C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf\\build\\rnav26\\qa2-apks\\androidTest\\debug\\app-debug-androidTest.apk",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderChromeInteractionInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.ReaderViewportInstrumentation",
+    "adb -s 127.0.0.1:16576 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.PlaybackInstrumentation",
+    "adb -s 127.0.0.1:16576 shell logcat -b crash -d -T '12-26 12:26:18.000'",
+    "python build/rnav26/batch.py qa2 install smoke progress back readerSettings IndexCrossEntry ReaderChromeInteraction ReaderViewport Playback",
+    "adb -s 127.0.0.1:16576 shell input keyevent 4",
+    "python build/rnav26/batch.py qa2 flow crash",
+    "python -X utf8 build/rnav26/evidence2.py"
+  ],
+  "checks": [
+    {
+      "id": "G1",
+      "name": "路径分类及门禁自测",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/classify2.json",
+        "build/rnav26/gate.log",
+        "build/rnav26/required2.log"
+      ]
+    },
+    {
+      "id": "G2",
+      "name": "JVM 全量自动发现，按默认配置排除 CatalogProtocolTest",
+      "status": "PASS",
+      "passed": 161,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/coreFinal/results.json",
+        "build/rnav26/coreFinal.log"
+      ]
+    },
+    {
+      "id": "G3",
+      "name": "导入兼容专项（与 core 有重叠）",
+      "status": "PASS",
+      "passed": 30,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/compat.log"
+      ]
+    },
+    {
+      "id": "G4",
+      "name": "音频 5 套 × 2 轮",
+      "status": "PASS",
+      "passed": 10,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/audio.log"
+      ]
+    },
+    {
+      "id": "G5",
+      "name": "RN、类型和打包，bundle 与工作区一致",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/rn.log",
+        "build/rnav26/tsrn.log",
+        "build/rnav26/bundlern.log"
+      ]
+    },
+    {
+      "id": "G6",
+      "name": "Android 单测、Lint、两种调试构建及 ABI",
+      "status": "PASS",
+      "passed": 55,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/debug2.log",
+        "build/rnav26/debug2-lint.xml",
+        "build/rnav26/debug2-apk.log",
+        "build/rnav26/qa2.log",
+        "build/rnav26/qa2-apk.log",
+        "build/rnav26/required2.log"
+      ]
+    },
+    {
+      "id": "P1",
+      "name": "长书原文位置与逐章起点校验，前后两组校验和一致",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/Measure.java",
+        "build/rnav26/measure.py",
+        "build/rnav26/before.txt",
+        "build/rnav26/after.txt",
+        "build/rnav26/perf.json"
+      ]
+    },
+    {
+      "id": "D1",
+      "name": "隔离包：打开 TXT / MOBI / EPUB、再开 EPUB",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-install.log",
+        "build/rnav26/qa2-run-smoke.log",
+        "build/rnav26/qa2-smoke.log"
+      ]
+    },
+    {
+      "id": "D2",
+      "name": "分页与滚屏、末屏、历史、512 章 TXT 源位置、键盘及读屏动作",
+      "status": "PASS",
+      "passed": 9,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-progress.log",
+        "build/rnav26/qa2-run-progress.log"
+      ]
+    },
+    {
+      "id": "D3",
+      "name": "系统返回",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-back.log",
+        "build/rnav26/qa2-run-back.log"
+      ]
+    },
+    {
+      "id": "D4",
+      "name": "阅读设置及保持阅读位置",
+      "status": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-readerSettings.log",
+        "build/rnav26/qa2-run-readerSettings.log"
+      ]
+    },
+    {
+      "id": "D5",
+      "name": "跨入口索引、搜索及封面缓存",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-IndexCrossEntry.log",
+        "build/rnav26/qa2-run-IndexCrossEntry.log"
+      ]
+    },
+    {
+      "id": "D6",
+      "name": "面板交互专项",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-ReaderChromeInteraction.log",
+        "build/rnav26/qa2-run-ReaderChromeInteraction.log"
+      ]
+    },
+    {
+      "id": "D7",
+      "name": "字号和视口专项",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-ReaderViewport.log",
+        "build/rnav26/qa2-run-ReaderViewport.log"
+      ]
+    },
+    {
+      "id": "D8",
+      "name": "朗读服务及进度写回",
+      "status": "PASS",
+      "passed": 10,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-Playback.log",
+        "build/rnav26/qa2-run-Playback.log"
+      ]
+    },
+    {
+      "id": "D9",
+      "name": "同位置双章 EPUB 12 帧的正文、视口和导航状态，精确跳转和进退",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/comparison-qa2.json",
+        "build/rnav26/qa2-flow.log",
+        "build/rnav26/prior-flow-resumed.log"
+      ]
+    },
+    {
+      "id": "D10",
+      "name": "本轮 crash 缓冲未见 OpenLeaf 应用崩溃",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/rnav26/qa2-crash.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/rnav26/prior-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "56661be2f3add43b0945174f080cbbc453cc2a7c89a14304f3a2cba3489cec84",
+      "bytes": 247586
+    },
+    {
+      "path": "build/rnav26/prior-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "ce186e0ce1c1a34dd962a8ae735729176c35740cbae592d1c4ea56d77c0e1507",
+      "bytes": 133063891
+    },
+    {
+      "path": "build/rnav26/qaBefore-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "8a994eaac4571c7ed92ac647ae993a278b399c686fe8b29cc7692930c43a3287",
+      "bytes": 252678
+    },
+    {
+      "path": "build/rnav26/qaBefore-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "0795f70acccc2ac0405e9d026bf0ec25cccd97ef9064e32e8010fac934c258f5",
+      "bytes": 133063891
+    },
+    {
+      "path": "build/rnav26/qa-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "725ddb08d2f7d0a60caf05d9748aa88abcc4f41e1e898124ade5ae1ef5595689",
+      "bytes": 252506
+    },
+    {
+      "path": "build/rnav26/qa-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "acaf196426500ffc593ff726eb07a4236d27704a046ca5fffa8e62e99e404850",
+      "bytes": 133063891
+    },
+    {
+      "path": "build/rnav26/debug2-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "725ddb08d2f7d0a60caf05d9748aa88abcc4f41e1e898124ade5ae1ef5595689",
+      "bytes": 252506
+    },
+    {
+      "path": "build/rnav26/debug2-apks/debug/app-armeabi-v7a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "dc6332038ac45e6a81a24bb9aaf733d63d12a083b3ad8398fc68ff22f5ac0154",
+      "bytes": 34125709
+    },
+    {
+      "path": "build/rnav26/debug2-apks/debug/app-arm64-v8a-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "1822c3a48009b087d06af53034e18c5f37661d27adab6f3144793af7c1bad19a",
+      "bytes": 46853033
+    },
+    {
+      "path": "build/rnav26/debug2-apks/debug/app-x86-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "de755422e3482955b0dc360ce9f0a1b2a73984193f68cbd9a278229dbaa55d4e",
+      "bytes": 46989177
+    },
+    {
+      "path": "build/rnav26/debug2-apks/debug/app-x86_64-debug.apk",
+      "packageName": "org.openleaf.reader.w05comparenew",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "a0b71dca2de9454c0107646a007e0297833ade2214b2083c0a6f3d4191ff6dd3",
+      "bytes": 46226034
+    },
+    {
+      "path": "build/rnav26/qa2-apks/androidTest/debug/app-debug-androidTest.apk",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": "",
+      "versionCode": "0",
+      "sha256": "725ddb08d2f7d0a60caf05d9748aa88abcc4f41e1e898124ade5ae1ef5595689",
+      "bytes": 252506
+    },
+    {
+      "path": "build/rnav26/qa2-apks/debug/app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": "84",
+      "sha256": "86467ad065035eb9f67e773130325b829cfbe11236a2faf7920a839db46a2995",
+      "bytes": 133063891
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "name": "smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "name": "smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "name": "bench.txt",
+      "sha256": "4dfe571f87cf79a2ba3627c68f2cce1fe4f00edb85bbf9098a301478a6552638"
+    },
+    {
+      "name": "qa-two-chapters.epub",
+      "sha256": "5cab8208876640d6ed5379f6f65a4de9e83ddfe0bdc3c5bab2d3b4655e2b7935"
+    }
+  ],
+  "limitations": [
+    "仅 MuMu API 35 隔离应用，非真机；未人工实听 TalkBack，未覆盖所有小窗尺寸或长时间大书滚动。",
+    "评测为本机 JVM 原文位置计算开销，不是设备帧率、总内存或整书搜索耗时。",
+    "本轮插桩的 TXT、EPUB 含 UUID，以相同生成规则和断言比较；固定双章 EPUB、基础冒烟样书按哈希比较。",
+    "设备首轮覆盖安装后遇到 QA 通知弹窗，返回键退出后继续同包验证。界面采集进程退出异常仅按进程归因；截图、XML 由脚本检查。",
+    "本包基于隔离构建快照，另有书库、导入和视频等改动见 unrelatedSourceDrift。未改版本、数据库、缓存文件格式、依赖、权限或签名配置；未发布。",
+    "G1–G6、P1 和 qaBefore 为上轮原始记录复核；本轮实跑的是 qa2 设备 D1–D10，录制前按返回关闭了 QA 的系统权限请求。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false,
+    "signingChanged": false
+  },
+  "sourceBeforeAfterSha256": {
+    "app/src/main/java/org/openleaf/reader/ReaderActivity.java": [
+      "621f8ea502eb4f35107514775194fcd638a507f99f218fa651a99589931a6e73",
+      "245044f90385e200e3483282dc326f490c42456b884648abca425f7521997a3c"
+    ],
+    "app/src/androidTest/java/org/openleaf/reader/EpubOptimizationInstrumentation.java": [
+      "aa3d6714e6d29bcbf722b6fa761765cf6b8ebad203d6ccbbbad90d11e3a3bb73",
+      "9896ffad72d8db45f917abc8e81867ffc766e084700d84ca70fdf088793c6bac"
+    ],
+    "app/src/main/java/org/openleaf/reader/TtsPlaybackService.java": [
+      "f72861d64fc005b0531ec340c3fcbf36b4712c32f944db4e85554556cb2f6c0c",
+      "909980d52b0a3cfeb030b49062111403ab1b250b96a0593dd88ff5ca64caa7e2"
+    ],
+    "app/src/debug/java/org/openleaf/reader/PlaybackInstrumentation.java": [
+      "866cdc190dda851ba447ad5bbc8bdd6e127b9833950aef0e71f5344e7ca80585",
+      "294d5c212f51d1a7baba3c8e4ffb7510cd1487632505ffe3790cfd161c85a75a"
+    ],
+    "app/src/main/java/org/openleaf/reader/core/SourceOffset.java": [
+      "4e0c905afce9bbb26933a5f0661a747a5af904c9c1890cc26b431fd5a29c7f33",
+      "bc06f7509e940e2dc73212cf1da8ae473e819003b3a40f9391511daf28084278"
+    ],
+    "app/src/main/java/org/openleaf/reader/core/LazyChapterBook.java": [
+      "13297e0fe751f6bf29097f15301bc401f63f7f49c19a7e41d60e781a1860bfcb",
+      "2a0500e19c0a90b3b163966a6a119844a5df4a58437b97f83bd8bd6c343dce98"
+    ],
+    "app/src/main/java/org/openleaf/reader/ReaderCoordinator.java": [
+      "04da19c7cdc844fd316b90de7e318467dde6f7ed53bc64c1586ea1ea0453b695",
+      "f4eb6b59ef05db653bfa3ae8d225cc1e5b10fd03e19ca27b37a28d7af6c82a4c"
+    ],
+    "core-tests/SourceOffsetTest.java": [
+      "463eb3b5abbd2bcbde042ce6b19557b0c1e276d0a251942966b7c9f09e24a2d6",
+      "b2bb3ad75567acdb37fe731497b36e17383773f766481756520a2ed2fb28bc54"
+    ],
+    "app/src/debug/java/org/openleaf/reader/IndexCrossEntryInstrumentation.java": [
+      "5fd4a99c6cf8303859335a9f742f8f6817fb4fd85e91de537657bfefec2ee14e",
+      "53619697ba23ae4f0b0fa2252dc488b2d04fb8c07e2931de3261e58cf3ea2c0c"
+    ]
+  },
+  "performance": {
+    "before": {
+      "anchors256": {
+        "medianNanos": 74742100,
+        "medianBytes": 71684096,
+        "check": 71328940
+      },
+      "starts10000": {
+        "medianNanos": 39795400,
+        "medianBytes": 0,
+        "check": 2828184040
+      }
+    },
+    "after": {
+      "anchors256": {
+        "medianNanos": 28800,
+        "medianBytes": 0,
+        "check": 71328940
+      },
+      "starts10000": {
+        "medianNanos": 70000,
+        "medianBytes": 0,
+        "check": 2828184040
+      }
+    },
+    "sha256": "4dfe571f87cf79a2ba3627c68f2cce1fe4f00edb85bbf9098a301478a6552638",
+    "warmups": 4,
+    "repeats": 9,
+    "chapters": 10000,
+    "unit": "每批 256 次保存位置坐标或 10000 个章首，均不含打开书、UI、持久化时间"
+  },
+  "previousEvidence": "validation/evidence/reader-navigation-continue-2026-12-26.json",
+  "unrelatedSourceDrift": [
+    "app/src/main/java/org/openleaf/reader/BookStore.java",
+    "app/src/main/java/org/openleaf/reader/FolderImportActivity.java",
+    "app/src/main/java/org/openleaf/reader/MainActivity.java",
+    "app/src/main/java/org/openleaf/reader/PickerImport.java",
+    "app/src/main/java/org/openleaf/reader/RnShellActivity.kt",
+    "app/src/main/java/org/openleaf/reader/VideoControlsView.java",
+    "app/src/main/java/org/openleaf/reader/core/VideoViewportPolicy.java",
+    "app/src/debug/java/org/openleaf/reader/VeneraImportChecks.java",
+    "app/src/debug/java/org/openleaf/reader/VideoSessionInstrumentation.java"
+  ],
+  "excluded": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  },
+  "bundleSha256": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+  "lint": {
+    "priorIssues": 296,
+    "issues": 296,
+    "newByRuleFileMessage": 0,
+    "severities": {
+      "Warning": 296
+    }
+  },
+  "baseline": {
+    "status": "PASS",
+    "passed": 9,
+    "failed": 0,
+    "scope": "改造前快照加入两项设备场景；最终长书用例额外等动画完成才关闭阅读页",
+    "evidence": [
+      "build/rnav26/qaBefore-install.log",
+      "build/rnav26/qaBefore-smoke.log",
+      "build/rnav26/qaBefore-progress.log",
+      "build/rnav26/qaBefore-crash.log"
+    ]
+  },
+  "regression": {
+    "status": "FAIL",
+    "classification": "测试契约过期",
+    "reason": "第 5 项用图片张数断言按字节计费的缓存；前四项通过。仅更新 debug 测试，以不同尺寸、实际占用和淘汰复核。",
+    "evidence": [
+      "build/rnav26/qa-IndexCrossEntry.log"
+    ],
+    "recheck": "D5"
+  },
+  "crashProcesses": [
+    "uiautomator"
+  ],
+  "commandFiles": [
+    "build/rnav26/commands.txt",
+    "build/rnav26/adb.log",
+    "build/rnav26/run.py",
+    "build/rnav26/batch.py",
+    "build/rnav26/flow.py"
+  ]
+}

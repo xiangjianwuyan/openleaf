@@ -23,6 +23,18 @@ public final class ComicInfoTest {
         fixture(new String[]{"comicinfo.XML"}, new byte[][]{bytes("<ComicInfo><Penciller>乙</Penciller></ComicInfo>")}, info -> {
             eq("乙", info.author); eq("档名", info.titleOr("档名"));
         });
+        // Next 会同时写入同名 Title 和 Series。不能把书名重复放进简介，也不能丢掉卷号。
+        fixture(new String[]{"ComicInfo.xml"}, new byte[][]{bytes("<ComicInfo><Title>月</Title><Series>月</Series>"
+                + "<Volume>2</Volume><Summary>序言</Summary></ComicInfo>")}, info ->
+                eq("卷号：2\n\n序言", info.description));
+        // Next 的 Notes 中章名本身可以包含冒号，页数必须独立与实际页表核对。
+        fixture(new String[]{"ComicInfo.xml"}, new byte[][]{bytes("<ComicInfo><Genre>日常, 喜剧</Genre>"
+                + "<Tags>单行本</Tags><PageCount>2</PageCount><Notes>Chapters: 上: 初遇: 1-1; 下: 2-2</Notes>"
+                + "</ComicInfo>")}, info -> {
+            eq(java.util.List.of("日常", "喜剧", "单行本"), info.tags());
+            eq(2, info.chapterRanges(2).size());
+            eq(true, info.chapterRanges(3).isEmpty());
+        });
         ignored(new String[0], new byte[0][]);
         ignored(new String[]{"nested/ComicInfo.xml"}, new byte[][]{bytes(XML)});
         ignored(new String[]{"ComicInfo.xml", "comicinfo.xml"}, new byte[][]{bytes(XML), bytes(XML)});

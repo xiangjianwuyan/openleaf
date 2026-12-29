@@ -17,6 +17,7 @@ public final class VideoResumePolicyTest {
         testMediaKey();
         testCompletionAndResume();
         testEncodeDecode();
+        testPreferenceFiltering();
         testLruEviction();
         System.out.println("VideoResumePolicyTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
@@ -70,6 +71,18 @@ public final class VideoResumePolicyTest {
         check("corrupted string returns null", VideoResumePolicy.decode("v1|bad|1|1.0|0") == null);
         check("unknown version returns null", VideoResumePolicy.decode("v2|10|20|1.0|0") == null);
         check("negative pos returns null", VideoResumePolicy.decode("v1|-5|20|1.0|0") == null);
+    }
+
+    private static void testPreferenceFiltering() {
+        Map<String, Object> values = new HashMap<>();
+        values.put("v_old", VideoResumePolicy.encode(new Entry(10_000L, 100L, 1f, 0)));
+        values.put("v_new", VideoResumePolicy.encode(new Entry(20_000L, 200L, 1f, 0)));
+        values.put("theme", "dark");
+        values.put("reader_font_size", 18);
+        values.put("v_corrupt", "not-a-video-entry");
+        Map<String, Long> timestamps = VideoResumePolicy.validEntryTimestamps(values);
+        check("preference filter keeps valid video entries only",
+                timestamps.size() == 2 && timestamps.get("v_old") == 100L && timestamps.get("v_new") == 200L);
     }
 
     private static void testLruEviction() {

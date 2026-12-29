@@ -63,14 +63,14 @@ export default function ShelfScreen(): React.JSX.Element {
   const [fmtOpen, setFmtOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [picked, setSelected] = useState<Set<string>>(new Set());
   const [folderSheet, setFolderSheet] = useState(false);
   const [importMenuOpen, setImportMenuOpen] = useState(false);
   const [pasteSheetOpen, setPasteSheetOpen] = useState(false);
   const [batchTagOpen, setBatchTagOpen] = useState(false);
   const [editFolder, setEditFolder] = useState<LibraryFolder | null>(null);
   const [message, setMessage] = useState('');
-  const selecting = selectMode || selected.size > 0;
+  const selecting = selectMode;
   const exitSelect = () => { setSelectMode(false); setSelected(new Set()); };
   useBackClose(selecting, exitSelect);
   const books = library.books;
@@ -122,6 +122,27 @@ export default function ShelfScreen(): React.JSX.Element {
   }, [books, query, status, tab, folderId, fmt, tag, sort, showFolderOverview]);
 
   const [shown, setShown] = useState(PAGE_SIZE);
+  // 翻页和排序保留选择；换查询范围时退出多选，不能让旧 ID 悄悄参与下一次批量操作。
+  const changeQuery = (text: string) => {
+    if (text !== query) exitSelect();
+    setQuery(text);
+  };
+  useEffect(() => {
+    setSelected(new Set());
+    setSelectMode(false);
+  }, [status, fmt, tag, tab, folderId]);
+  // 书库回前台可在不改变筛选条件时替换数据。所有操作当帧就只认仍在结果中的书。
+  const selected = useMemo(() => {
+    if (!picked.size) return picked;
+    const remaining = new Set(visible.filter(b => picked.has(b.id)).map(b => b.id));
+    return remaining.size === picked.size ? picked : remaining;
+  }, [picked, visible]);
+  useEffect(() => {
+    if (selected !== picked) setSelected(prev => prev === picked ? selected : prev);
+  }, [picked, selected]);
+  const allSelected = visible.length > 0 && visible.every(b => selected.has(b.id));
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(visible.map(b => b.id)));
+  const allLabel = allSelected ? '取消全选' : `全选匹配的 ${visible.length} 本`;
   // A foreground refresh replaces the book array without changing the user's filters.
   useEffect(() => setShown(PAGE_SIZE), [query, status, tab, folderId, fmt, tag, sort]);
   const rendered = visible.slice(0, shown);
@@ -162,7 +183,7 @@ export default function ShelfScreen(): React.JSX.Element {
     });
   const onCardPress = (b: LibraryBook) => (selecting ? toggleSelect(b.id) : openBook(b));
   const onCardLong = (b: LibraryBook) => { setSelectMode(true); toggleSelect(b.id); };
-  const resetFilters = () => { setStatus('all'); setFmt('ALL'); setTag(null); setQuery(''); };
+  const resetFilters = () => { exitSelect(); setStatus('all'); setFmt('ALL'); setTag(null); setQuery(''); };
   const pickTab = (t: Tab) => { setTab(t); navigateFolder(null); };
   const openTool = (screen: Parameters<typeof openNativeScreen>[0], params?: Parameters<typeof openNativeScreen>[1]) => {
     setOpsOpen(false);
@@ -192,9 +213,12 @@ export default function ShelfScreen(): React.JSX.Element {
     });
   const confirmBatchDelete = () => {
     if (!selIds.length) return;
+    // 提示与提交共用本次选择快照；短列表逐本展示，长列表同时标出剩余数量。
+    const names = visible.filter(b => selected.has(b.id)).slice(0, 3).map(b => `《${b.title}》`).join('、');
+    const summary = selIds.length > 3 ? `${names} 等 ${selIds.length} 本` : names;
     Alert.alert(
       `从书库删除 ${selIds.length} 本书？`,
-      '原位引用的手机本地文件不会被删除；仅移除书架记录与应用内副本。',
+      `${summary}\n原位引用的手机本地文件不会被删除；仅移除书架记录与应用内副本。`,
       [
         {text: '取消', style: 'cancel'},
         {
@@ -202,7 +226,15 @@ export default function ShelfScreen(): React.JSX.Element {
           style: 'destructive',
           onPress: () =>
             void run('删除书籍', async () => {
-              await OpenLeafNativeModule.deleteBooks(selIds);
+              try {
+                const removed = await OpenLeafNativeModule.deleteBooks(selIds);
+                if (removed !== selIds.length) throw new Error(`实际移除 ${removed}/${selIds.length} 本，请核对书库`);
+              } catch (error) {
+                // 原生逐本提交，部分成功或异常都要重新取库，避免再次提交旧记录。
+                exitSelect();
+                await reload();
+                throw error;
+              }
               exitSelect();
             }),
         },
@@ -267,7 +299,7 @@ export default function ShelfScreen(): React.JSX.Element {
               <Icon name="Search" size={16} color={p.muted} />
               <TextInput
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={changeQuery}
                 placeholder={`搜索 ${books.length} 本书…`}
                 placeholderTextColor={p.muted}
                 multiline={false}
@@ -276,7 +308,7 @@ export default function ShelfScreen(): React.JSX.Element {
                 style={[styles.searchInput, {color: p.ink}]}
               />
               {query ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="清空搜索" hitSlop={8} onPress={() => setQuery('')}>
+                <Pressable accessibilityRole="button" accessibilityLabel="清空搜索" hitSlop={8} onPress={() => changeQuery('')}>
                   <Icon name="X" size={15} color={p.muted} />
                 </Pressable>
               ) : null}
@@ -292,15 +324,12 @@ export default function ShelfScreen(): React.JSX.Element {
             {selecting ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="全选当前书籍"
-                onPress={() => {
-                  const allIds = visible.map(b => b.id);
-                  setSelected(selected.size === allIds.length && allIds.length > 0 ? new Set() : new Set(allIds));
-                }}
+                accessibilityLabel={allLabel}
+                onPress={toggleAll}
                 style={[styles.outlineBtn, {backgroundColor: p.accentSoft, borderColor: p.cloth}]}
               >
                 <Text style={[styles.outlineText, {color: p.cloth}]}>
-                  {selected.size === visible.length && visible.length > 0 ? '取消全选' : '全选'}
+                  {allLabel}
                 </Text>
               </Pressable>
             ) : (
@@ -479,14 +508,11 @@ export default function ShelfScreen(): React.JSX.Element {
           <View style={styles.batchHeaderRow}>
             <Text style={[styles.batchCount, {color: p.ink}]}>已选 {selected.size} 本</Text>
             <Pressable
-              onPress={() => {
-                const allIds = visible.map(b => b.id);
-                setSelected(selected.size === allIds.length && allIds.length > 0 ? new Set() : new Set(allIds));
-              }}
+              onPress={toggleAll}
               hitSlop={6}
             >
               <Text style={[styles.batchLink, {color: p.cloth}]}>
-                {selected.size === visible.length && visible.length > 0 ? '取消全选' : '全选'}
+                {allLabel}
               </Text>
             </Pressable>
           </View>

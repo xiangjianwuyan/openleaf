@@ -314,12 +314,17 @@ public final class SpeechText {
         public enum Kind { OFF, MINUTES, CHAPTER_END }
         private Kind kind = Kind.OFF;
         private long deadlineRealtime;
+        private int configuredMinutes;
 
         public void setMinutes(long nowRealtime, int minutes) {
             if (minutes <= 0) { off(); return; }
             this.kind = Kind.MINUTES;
+            this.configuredMinutes = minutes;
             this.deadlineRealtime = nowRealtime + minutes * 60_000L;
         }
+
+        /** 菜单切档依据用户设定的时长而非剩余秒数；关闭或章末模式没有分钟档。 */
+        public int configuredMinutes() { return kind == Kind.MINUTES ? configuredMinutes : 0; }
 
         public void setChapterEnd() { this.kind = Kind.CHAPTER_END; this.deadlineRealtime = 0; }
         public void off() { this.kind = Kind.OFF; this.deadlineRealtime = 0; }

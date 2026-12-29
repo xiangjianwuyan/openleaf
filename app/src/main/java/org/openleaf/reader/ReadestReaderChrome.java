@@ -2,6 +2,7 @@ package org.openleaf.reader;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -28,6 +29,9 @@ import org.openleaf.reader.core.EinkMode;
 import org.openleaf.reader.core.ThemePalette;
 import org.openleaf.reader.core.TocFilter;
 import org.openleaf.reader.core.Direction;
+import org.openleaf.reader.core.ReaderNavigationState;
+import org.openleaf.reader.core.ReaderJumpTarget;
+import org.openleaf.reader.core.TypographyIntent;
 import org.openleaf.reader.core.UiTokens;
 
 import java.util.ArrayList;
@@ -73,18 +77,25 @@ final class ReadestReaderChrome {
         void onNextChapter();
         void onJumpBack();
         void onJumpForward();
-        boolean canJumpBack();
-        boolean canJumpForward();
-        boolean hasPrevNavigation();
-        boolean hasNextNavigation();
+        /** 一次刷新只取一个快照，章节、页、历史和跳转入口共享同一组就绪条件。 */
+        ReaderNavigationState navigationState();
+        boolean hasProgressIndex();
+        String getProgressChapterTitle(int index);
+        String getProgressPreviewForPercent(int percent);
+        String getProgressHistoryLabel();
+        void onSeekChapterPage(int chapterIndex, int pageIndex);
 
         // 排版面板状态与动作
         int getFontSizeSp();
-        void onSetFontSizeSp(int sp, boolean finished);
-        int getMarginDp();
-        void onSetMarginDp(int dp, boolean finished);
+        void onSetFontSizeSp(int sp);
+        // TXT 使用实际边距和行距，EPUB 使用共享排版档位，不能把档位当作 dp 写回。
+        int getMarginLevel();
+        int maxMarginLevel();
+        void onSetMarginLevel(int value);
         int getLineLevel();
-        void onSetLineLevel(int level, boolean finished);
+        int maxLineLevel();
+        void onSetLineLevel(int level);
+        boolean canOverrideSpacing();
         void onOpenMoreTypographySettings();
 
         // 亮度与主题面板状态与动作
@@ -185,6 +196,9 @@ final class ReadestReaderChrome {
         bottomContainer = Ui.column(activity);
 
         panelSlot = new FrameLayout(activity);
+        // 禁用的动作不响应点击，面板空白和禁用区域也不能把点按传到底下的正文。
+        panelSlot.setClickable(true);
+        panelSlot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         panelSlot.setVisibility(View.GONE);
         bottomContainer.addView(panelSlot, new LinearLayout.LayoutParams(-1, -2));
 
@@ -210,7 +224,7 @@ final class ReadestReaderChrome {
                 false, 0, () -> toggleInlineTab(TAB_TYPOGRAPHY), "排版与字号");
 
         tabTts = ReadestIcons.iconButton(activity, ReadestIcons.Kind.HEADPHONES, 22, iconColor,
-                false, 0, () -> { collapsePanel(); host.onOpenSpeech(); }, "听书控制");
+                false, 0, () -> { collapsePanel(); host.onOpenSpeech(); }, activity.getString(R.string.reader_speech));
 
         LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 48), 1f);
         navBar.addView(tabToc, tabLp);
@@ -292,14 +306,17 @@ final class ReadestReaderChrome {
     void syncDynamicState() {
         refreshBookmarkIcon();
         if (activeTab == TAB_PROGRESS) {
-            if (progressPill != null) progressPill.setText(host.getProgressPillLabel());
-            if (progressSlider != null) progressSlider.setValue(host.getProgressPercent());
             refreshProgressNavButtons();
         } else if (activeTab == TAB_TYPOGRAPHY) {
             if (fontSlider != null) fontSlider.setValue(host.getFontSizeSp());
-            if (marginSlider != null) marginSlider.setValue(host.getMarginDp());
+            if (marginSlider != null) marginSlider.setValue(host.getMarginLevel());
             if (lineSlider != null) lineSlider.setValue(host.getLineLevel());
         }
+    }
+
+    /** 同章滚动不会改变书签或排版；只刷新可见的进度面板，避免逐帧读取整本书的标注。 */
+    void syncScrollProgress() {
+        if (activeTab == TAB_PROGRESS) refreshProgressNavButtons();
     }
 
     private void clearPanelRefs() {
@@ -338,38 +355,45 @@ final class ReadestReaderChrome {
         panel.setPadding(padH, Ui.dp(activity, 18), padH, Ui.dp(activity, 10));
 
         fontSlider = new ReadestPillSlider(activity);
-        fontSlider.configureRange(12, 36, host.getFontSizeSp());
+        fontSlider.configureRange(TypographyIntent.FONT_MIN, TypographyIntent.FONT_MAX, host.getFontSizeSp());
         fontSlider.setEndLabels("A", 13f, "A", 19f);
         fontSlider.setThumbNumeric(false);
         fontSlider.applyColors(darkChrome, einkChrome);
         fontSlider.setContentDescription("字号调节滑块");
-        fontSlider.setListener((val, finished) -> host.onSetFontSizeSp(val, finished));
+        // 移动时只更新滑块，重排会重建面板并打断尚未结束的拖动。
+        fontSlider.setListener((val, finished) -> { if (finished) host.onSetFontSizeSp(val); });
         panel.addView(fontSlider, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 46)));
 
         Ui.gap(panel, 14);
 
         LinearLayout secondRow = Ui.row(activity);
         marginSlider = new ReadestPillSlider(activity);
-        marginSlider.configureRange(0, 48, host.getMarginDp());
+        marginSlider.configureRange(0, host.maxMarginLevel(), host.getMarginLevel());
         marginSlider.setEndLabels("小", 13f, "大", 13f);
         marginSlider.setThumbIcon(ReadestIcons.Kind.MARGIN_BOX);
         marginSlider.applyColors(darkChrome, einkChrome);
         marginSlider.setContentDescription("页边距滑块");
-        marginSlider.setListener((val, finished) -> host.onSetMarginDp(val, finished));
+        marginSlider.setListener((val, finished) -> { if (finished) host.onSetMarginLevel(val); });
 
         lineSlider = new ReadestPillSlider(activity);
-        lineSlider.configureRange(0, 20, host.getLineLevel());
+        lineSlider.configureRange(0, host.maxLineLevel(), host.getLineLevel());
         lineSlider.setEndLabels("小", 13f, "大", 13f);
         lineSlider.setThumbIcon(ReadestIcons.Kind.LINE_SPACING);
         lineSlider.applyColors(darkChrome, einkChrome);
         lineSlider.setContentDescription("行距滑块");
-        lineSlider.setListener((val, finished) -> host.onSetLineLevel(val, finished));
+        lineSlider.setListener((val, finished) -> { if (finished) host.onSetLineLevel(val); });
 
         LinearLayout.LayoutParams halfLeft = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
         halfLeft.rightMargin = Ui.dp(activity, 12);
         secondRow.addView(marginSlider, halfLeft);
         secondRow.addView(lineSlider, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
         panel.addView(secondRow);
+        if (!host.canOverrideSpacing()) {
+            setNavButtonState(marginSlider, false);
+            setNavButtonState(lineSlider, false);
+            panel.addView(Ui.text(activity, activity.getString(R.string.reader_original_spacing_hint),
+                    12, secondaryIconColor()));
+        }
 
         Ui.gap(panel, 10);
 
@@ -396,16 +420,18 @@ final class ReadestReaderChrome {
         return panel;
     }
 
-    /** 截图 3：Readest 进度面板（居中白色页码胶囊 + 百分比胶囊滑块 + 六键导航行）。 */
+    /** 当前位置打开精确跳转；全书滑块和六个常用导航动作始终留在原面板。 */
     private View buildProgressPanel() {
         LinearLayout panel = Ui.column(activity);
-        int padH = Ui.dp(activity, 16);
-        panel.setPadding(padH, Ui.dp(activity, 16), padH, Ui.dp(activity, 8));
+        int width = activity.getResources().getConfiguration().screenWidthDp;
+        int padH = Ui.dp(activity, width < 320 ? 8 : 16);
+        panel.setPadding(padH, Ui.dp(activity, 10), padH, Ui.dp(activity, 8));
 
         // 居中页码白色胶囊（1 / 1146）
         LinearLayout pillRow = Ui.row(activity);
         pillRow.setGravity(Gravity.CENTER);
         progressPill = new TextView(activity);
+        progressPill.setId(R.id.readerProgressPill);
         progressPill.setText(host.getProgressPillLabel());
         progressPill.setTextSize(15f);
         progressPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -417,76 +443,206 @@ final class ReadestReaderChrome {
         if (einkChrome) pillBg.setStroke(Ui.dp(activity, 1), 0xFF111111);
         progressPill.setBackground(pillBg);
         progressPill.setElevation(einkChrome ? 0f : Ui.dp(activity, 2));
+        progressPill.setClickable(true);
+        progressPill.setFocusable(true);
+        progressPill.setMinHeight(Ui.dp(activity, 48));
+        progressPill.setGravity(Gravity.CENTER);
+        progressPill.setOnClickListener(v -> showProgressNavigator());
         pillRow.addView(progressPill);
         panel.addView(pillRow);
 
-        Ui.gap(panel, 14);
-
-        // 全宽百分比胶囊滑块
+        Ui.gap(panel, 6);
         progressSlider = new ReadestPillSlider(activity);
+        progressSlider.setId(R.id.readerProgressSlider);
         progressSlider.configureRange(0, 100, host.getProgressPercent());
         progressSlider.setThumbNumeric(true);
         progressSlider.applyColors(darkChrome, einkChrome);
         progressSlider.setContentDescription("全书阅读进度滑块");
-        progressSlider.setListener((pct, finished) -> {
-            if (progressPill != null && !finished) {
-                progressPill.setText(pct + "%");
+        // 读屏双击和键盘确认没有轨道坐标，复用页码入口；指定数值、相对翻页仍各走原路径。
+        progressSlider.setOnClickListener(v -> showProgressNavigator());
+        progressSlider.setListener(new ReadestPillSlider.Listener() {
+            @Override public void onChanged(int pct, boolean finished) {
+                if (progressPill != null && !finished) {
+                    progressPill.setText(host.getProgressPreviewForPercent(pct));
+                }
+                if (finished) {
+                    host.onSeekProgressPercent(pct, true);
+                    refreshProgressNavButtons();
+                }
             }
-            host.onSeekProgressPercent(pct, finished);
+
+            @Override public void onCancelled(int value) {
+                refreshProgressNavButtons();
+            }
         });
-        panel.addView(progressSlider, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 42)));
+        panel.addView(progressSlider, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 48)));
 
-        Ui.gap(panel, 10);
-
-        // 六键导航行：«  ‹  ↶  ↷  ›  »
-        LinearLayout navRow = Ui.row(activity);
-        navRow.setGravity(Gravity.CENTER_VERTICAL);
+        Ui.gap(panel, 6);
         int ic = primaryIconColor();
         navPrevChapter = ReadestIcons.iconButton(activity, ReadestIcons.Kind.DOUBLE_LEFT, 20, ic,
                 false, 0, host::onPrevChapter, "上一章");
+        navPrevChapter.setId(R.id.readerPrevChapter);
         navPrevPage = ReadestIcons.iconButton(activity, ReadestIcons.Kind.SINGLE_LEFT, 20, ic,
                 false, 0, host::onPrevPage, "上一页");
         navUndo = ReadestIcons.iconButton(activity, ReadestIcons.Kind.UNDO, 20, ic,
                 false, 0, host::onJumpBack, "返回上次位置");
+        navUndo.setId(R.id.readerJumpBack);
         navRedo = ReadestIcons.iconButton(activity, ReadestIcons.Kind.REDO, 20, ic,
                 false, 0, host::onJumpForward, "前进到下次位置");
+        navRedo.setId(R.id.readerJumpForward);
         navNextPage = ReadestIcons.iconButton(activity, ReadestIcons.Kind.SINGLE_RIGHT, 20, ic,
                 false, 0, host::onNextPage, "下一页");
         navPrevPage.setId(R.id.readerPrevPage);
         navNextPage.setId(R.id.readerNextPage);
         navNextChapter = ReadestIcons.iconButton(activity, ReadestIcons.Kind.DOUBLE_RIGHT, 20, ic,
                 false, 0, host::onNextChapter, "下一章");
+        navNextChapter.setId(R.id.readerNextChapter);
+        progressSlider.setStepButtons(navPrevPage, navNextPage);
 
-        for (View button : new View[]{navPrevChapter, navPrevPage, navUndo, navRedo, navNextPage, navNextChapter}) {
-            navRow.addView(button, new LinearLayout.LayoutParams(0, Ui.dp(activity, 48), 1f));
+        // 窄分屏放不下六个 48dp 触区时折成两行；大字号下保留图标、长按说明和完整读屏名称。
+        int columns = width < 304 ? 3 : 6;
+        boolean labels = activity.getResources().getConfiguration().fontScale <= 1.2f;
+        FrameLayout[] buttons = {navPrevChapter, navPrevPage, navUndo, navRedo, navNextPage, navNextChapter};
+        String[] names = {"上一章", "上一页", "后退", "前进", "下一页", "下一章"};
+        for (int start = 0; start < buttons.length; start += columns) {
+            LinearLayout row = Ui.row(activity);
+            for (int i = start; i < start + columns; i++) {
+                FrameLayout button = buttons[i];
+                button.setTooltipText(button.getContentDescription());
+                if (labels) {
+                    button.getChildAt(0).setTranslationY(-Ui.dp(activity, 8));
+                    TextView name = Ui.text(activity, names[i], 11, ic);
+                    name.setSingleLine(true);
+                    name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                    lp.bottomMargin = Ui.dp(activity, 3);
+                    button.addView(name, lp);
+                }
+                row.addView(button, new LinearLayout.LayoutParams(0, Ui.dp(activity, 48), 1f));
+            }
+            panel.addView(row);
         }
-        panel.addView(navRow);
 
         refreshProgressNavButtons();
         return panel;
     }
 
     private void refreshProgressNavButtons() {
-        if (navUndo != null) {
-            boolean canBack = host.canJumpBack();
-            navUndo.setEnabled(canBack);
-            navUndo.setAlpha(canBack ? 1f : 0.35f);
-        }
-        if (navRedo != null) {
-            boolean canFwd = host.canJumpForward();
-            navRedo.setEnabled(canFwd);
-            navRedo.setAlpha(canFwd ? 1f : 0.35f);
-        }
-        if (navPrevChapter != null) {
-            boolean hp = host.hasPrevNavigation();
-            navPrevChapter.setAlpha(hp ? 1f : 0.35f);
-            if (navPrevPage != null) navPrevPage.setAlpha(hp ? 1f : 0.35f);
-        }
-        if (navNextChapter != null) {
-            boolean hn = host.hasNextNavigation();
-            navNextChapter.setAlpha(hn ? 1f : 0.35f);
-            if (navNextPage != null) navNextPage.setAlpha(hn ? 1f : 0.35f);
-        }
+        if (progressPill == null || progressSlider == null) return;
+        ReaderNavigationState state = host.navigationState();
+        boolean indexed = host.hasProgressIndex();
+        boolean seek = state.canSeek() && (indexed || state.chapterCount() > 1 || state.localPageCount() > 1);
+        setNavButtonState(navPrevChapter, state.canPreviousChapter());
+        setNavButtonState(navPrevPage, state.canPreviousPage());
+        setNavButtonState(navUndo, state.canJumpBack());
+        setNavButtonState(navRedo, state.canJumpForward());
+        setNavButtonState(navNextPage, state.canNextPage());
+        setNavButtonState(navNextChapter, state.canNextChapter());
+        boolean paged = state.localPageCount() > 0;
+        setPageName(navPrevPage, paged ? "上一页" : "上一屏");
+        setPageName(navNextPage, paged ? "下一页" : "下一屏");
+        setNavButtonState(progressSlider, seek && indexed);
+        progressPill.setEnabled(seek);
+        progressPill.setClickable(seek);
+        progressPill.setFocusable(seek);
+        if (progressSlider.isTracking()) return;
+        String label = host.getProgressPillLabel();
+        if (!TextUtils.equals(label, progressPill.getText())) progressPill.setText(label);
+        progressPill.setContentDescription(seek ? activity.getString(R.string.reader_jump_hint, label) : label);
+        progressSlider.setValue(host.getProgressPercent());
+    }
+
+    private void setPageName(FrameLayout button, String label) {
+        if (TextUtils.equals(label, button.getContentDescription())) return;
+        button.setContentDescription(label);
+        button.setTooltipText(label);
+        if (button.getChildCount() > 1 && button.getChildAt(1) instanceof TextView name) name.setText(label);
+    }
+
+    /** 同时切断点击、焦点和按压反馈，避免禁用图标继续把触摸透传给正文。 */
+    private void setNavButtonState(View button, boolean enabled) {
+        if (button == null) return;
+        button.setEnabled(enabled);
+        button.setClickable(enabled);
+        button.setFocusable(enabled);
+        button.setAlpha(enabled ? 1f : 0.35f);
+    }
+
+    /** 对话框只收集目标；空白输入框不会把当前位置混入百分比请求。 */
+    private void showProgressNavigator() {
+        ReaderNavigationState state = host.navigationState();
+        if (!state.canSeek()) return;
+        boolean paged = state.localPageCount() > 0;
+        boolean indexed = host.hasProgressIndex();
+        LinearLayout body = Ui.column(activity);
+        body.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 4), Ui.dp(activity, 20), 0);
+        String hint = paged ? "填章节号可跳到章首，单填页码跳到本章指定页。" : "填章节号可跳到章首。";
+        body.addView(Ui.micro(activity, hint + (indexed ? "全书百分比请单独填写。" : "当前没有可用的全书进度索引。")));
+        LinearLayout fields = Ui.row(activity);
+        body.addView(fields);
+        EditText chapter = progressInput(fields, "章节号", true);
+        EditText page = progressInput(fields, "页码", paged);
+        EditText percent = progressInput(fields, "全书%", indexed);
+        TextView preview = Ui.text(activity, "", 14, secondaryIconColor());
+        preview.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 6));
+        preview.setMinHeight(Ui.dp(activity, 48));
+        preview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        body.addView(preview);
+        body.addView(Ui.micro(activity, host.getProgressHistoryLabel()));
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.addView(body);
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(R.string.reader_jump_title)
+                .setView(scroll).setNegativeButton("取消", null).setPositiveButton(R.string.reader_jump_action, null).create();
+        dialog.setOnShowListener(d -> {
+            View submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            // 提交前再取一次快照，防止键盘弹出引起的重排改变页数。
+            java.util.function.Supplier<ReaderJumpTarget> refresh = () -> {
+                ReaderNavigationState current = host.navigationState();
+                ReaderJumpTarget target = ReaderJumpTarget.parse(chapter.getText().toString(),
+                        page.getText().toString(), percent.getText().toString(), current, host.hasProgressIndex());
+                submit.setEnabled(target.error == null);
+                if (target.error != null) preview.setText(target.error);
+                else if (target.percent >= 0) preview.setText(host.getProgressPreviewForPercent(target.percent));
+                else {
+                    String position = target.page < 0 ? "章首" : "第 " + (target.page + 1) + " 页";
+                    if (target.page >= 0 && target.chapter != current.chapterIndex())
+                        position += "（超出时定位到该章末页）";
+                    preview.setText(activity.getString(R.string.reader_jump_preview, target.chapter + 1,
+                            position, host.getProgressChapterTitle(target.chapter)));
+                }
+                return target;
+            };
+            TextWatcher watcher = new TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                public void onTextChanged(CharSequence s, int start, int before, int count) { refresh.get(); }
+                public void afterTextChanged(Editable s) { }
+            };
+            chapter.addTextChangedListener(watcher);
+            page.addTextChangedListener(watcher);
+            percent.addTextChangedListener(watcher);
+            refresh.get();
+            submit.setOnClickListener(v -> {
+                ReaderJumpTarget target = refresh.get();
+                if (target.error != null) return;
+                if (target.percent >= 0) host.onSeekProgressPercent(target.percent, true);
+                else host.onSeekChapterPage(target.chapter, target.page);
+                dialog.dismiss();
+            });
+        });
+        dialog.show();
+    }
+
+    private EditText progressInput(LinearLayout row, String hint, boolean visible) {
+        EditText input = new EditText(activity);
+        input.setHint(hint);
+        input.setTextSize(14f);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setSelectAllOnFocus(true);
+        input.setContentDescription(hint);
+        input.setMinHeight(Ui.dp(activity, 52));
+        if (visible) row.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
+        return input;
     }
 
     /** 亮度与主题内联面板（☀ 选中态）。 */
@@ -502,6 +658,7 @@ final class ReadestReaderChrome {
         brightRow.setGravity(Gravity.CENTER_VERTICAL);
 
         brightnessSlider = new ReadestPillSlider(activity);
+        brightnessSlider.setLiveValue(true);
         brightnessSlider.configureRange(5, 100, level[0]);
         brightnessSlider.setEndLabels("暗", 12f, "亮", 12f);
         brightnessSlider.setThumbText(follow[0] ? "自动" : (level[0] + "%"));
@@ -608,6 +765,7 @@ final class ReadestReaderChrome {
         if (tabToc != null) ReadestIcons.tintIconButton(tabToc, ReadestIcons.Kind.TOC, 22, normal);
         if (tabBrightness != null) ReadestIcons.tintIconButton(tabBrightness, ReadestIcons.Kind.SUN, 22,
                 activeTab == TAB_BRIGHTNESS ? active : normal);
+        if (tabProgress != null) tabProgress.setSelected(activeTab == TAB_PROGRESS);
         if (tabProgress != null) ReadestIcons.tintIconButton(tabProgress, ReadestIcons.Kind.PROGRESS, 23,
                 activeTab == TAB_PROGRESS ? active : normal);
         if (tabTypography != null) ReadestIcons.tintIconButton(tabTypography, ReadestIcons.Kind.FONT_A, 22,

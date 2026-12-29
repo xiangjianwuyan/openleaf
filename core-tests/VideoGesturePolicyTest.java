@@ -54,10 +54,13 @@ public final class VideoGesturePolicyTest {
     /** 验证窗口末端仍可合并，超时或跨区的两次点按应分别处理。 */
     private static void testDoubleTapBoundaries() {
         long limit = VideoGesturePolicy.DOUBLE_TAP_WINDOW_MS;
-        check("end of window still matches", VideoGesturePolicy.isDoubleTap(limit, -95f, 96f));
-        check("expired tap remains separate", !VideoGesturePolicy.isDoubleTap(limit + 1, 0f, 96f));
-        check("distance boundary stays separate", !VideoGesturePolicy.isDoubleTap(20, 96f, 96f));
-        check("out of order taps stay separate", !VideoGesturePolicy.isDoubleTap(-1, 0f, 96f));
+        check("end of window still matches", VideoGesturePolicy.isDoubleTap(limit, -95f, 1f, 96f));
+        check("expired tap remains separate", !VideoGesturePolicy.isDoubleTap(limit + 1, 0f, 0f, 96f));
+        check("distance boundary stays separate", !VideoGesturePolicy.isDoubleTap(20, 96f, 0f, 96f));
+        check("out of order taps stay separate", !VideoGesturePolicy.isDoubleTap(-1, 0f, 0f, 96f));
+        check("同列远隔的点击不合并", !VideoGesturePolicy.isDoubleTap(60, 0f, -120f, 96f));
+        check("斜向距离超过半径不合并", !VideoGesturePolicy.isDoubleTap(60, 70f, 70f, 96f));
+        check("手指轻微移位仍为双击", VideoGesturePolicy.isDoubleTap(60, 12f, -16f, 96f));
     }
 
     private static void testComputeSeekTarget() {
@@ -95,7 +98,7 @@ public final class VideoGesturePolicyTest {
 
     private static void testResizeAndSpeedAndTime() {
         check("FIT -> ZOOM", VideoGesturePolicy.nextResizeMode(VideoGesturePolicy.RESIZE_FIT) == VideoGesturePolicy.RESIZE_ZOOM);
-        check("ZOOM -> FILL", VideoGesturePolicy.nextResizeMode(VideoGesturePolicy.RESIZE_ZOOM) == VideoGesturePolicy.RESIZE_FILL);
+        check("ZOOM -> FIT", VideoGesturePolicy.nextResizeMode(VideoGesturePolicy.RESIZE_ZOOM) == VideoGesturePolicy.RESIZE_FIT);
         check("FILL -> FIT", VideoGesturePolicy.nextResizeMode(VideoGesturePolicy.RESIZE_FILL) == VideoGesturePolicy.RESIZE_FIT);
         check("resize labels",
                 "画面：完整".equals(VideoGesturePolicy.resizeModeLabel(VideoGesturePolicy.RESIZE_FIT))

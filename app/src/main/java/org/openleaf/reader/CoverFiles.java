@@ -13,7 +13,8 @@ import java.util.UUID;
 
 /** Private, bounded JPEG copies; never modifies the image picked by the user. */
 final class CoverFiles {
-    private static final int MAX_BYTES=12*1024*1024;
+    /** 从归档读取封面时，先用同一字节上限检查条目，再分配内存。 */
+    static final int MAX_BYTES=12*1024*1024;
     private CoverFiles(){}
     static File file(Context context,String name)throws IOException{
         if(name==null||!name.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.jpg"))

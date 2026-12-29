@@ -126,7 +126,10 @@ public final class MainActivity extends Activity {
     /** 拖拽结果 Dialog 旋转恢复：generation 双检 + Bundle 落盘，避免旧 Activity 回调 BadTokenException。 */
     private volatile long dropGeneration;
     private static final String KEY_DROP_RESULT = "openleaf.dropResult";
+    /** 文件选择导入回执与拖拽回执一样属于一次性 UI 状态，旋转时必须保留统计和失败明细。 */
+    private static final String KEY_LOCAL_IMPORT_RESULT = "openleaf.localImportResult";
     private Bundle pendingDropResult;
+    private Bundle pendingLocalImportResult;
     private static Bundle retainedDropResult; // worker 完成时旧 Activity 已销毁的进程内兜底
     private OpenWithRequest openWith;
     private boolean startupReopenPending;
@@ -187,6 +190,11 @@ public final class MainActivity extends Activity {
             pendingDropResult = restoredDrop;
             presentDropResult();
             pendingDropResult = null;
+        }
+        Bundle restoredLocalImport = state == null ? null : state.getBundle(KEY_LOCAL_IMPORT_RESULT);
+        if (restoredLocalImport != null) {
+            pendingLocalImportResult = restoredLocalImport;
+            presentLocalImportResult();
         }
         SharedPreferences reading = getSharedPreferences("reader", MODE_PRIVATE);
         boolean reopen = state == null && restoredDrop == null && launchRoute == null && launch != null
@@ -410,23 +418,6 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) { /* 提示失败不影响书库加载 */ }
     }
 
-    private AlertDialog importDialog;
-    private TextView importStatus;
-    private ProgressBar importBar;
-    private final Runnable importListener = this::renderPickerImport;
-
-    @Override protected void onStart() {
-        super.onStart();
-        attachPickerImport();
-    }
-
-    @Override protected void onStop() {
-        PickerImport task = PickerImport.active;
-        if (task != null && task.listener == importListener) task.listener = null;
-        closeImportDialog();
-        super.onStop();
-    }
-
     private static final int REQUEST_RECOVERY_FILE = 54;
     private String recoveryTarget;
 
@@ -536,6 +527,7 @@ public final class MainActivity extends Activity {
         out.putStringArrayList("ancestorIds", new ArrayList<>(ancestorIds));
         out.putStringArrayList("ancestorLabels", new ArrayList<>(ancestorLabels));
         if (pendingDropResult != null) out.putBundle(KEY_DROP_RESULT, pendingDropResult);
+        if (pendingLocalImportResult != null) out.putBundle(KEY_LOCAL_IMPORT_RESULT, pendingLocalImportResult);
     }
 
     @Override public void onBackPressed() {
@@ -3051,85 +3043,41 @@ public final class MainActivity extends Activity {
             return;
         }
         if (result != RESULT_OK || data == null) return;
-        List<Uri> uris = new ArrayList<>();
-        if (data.getClipData() != null) {
-            for (int i = 0; i < Math.min(20, data.getClipData().getItemCount()); i++)
-                uris.add(data.getClipData().getItemAt(i).getUri());
-        } else if (data.getData() != null) uris.add(data.getData());
-        for(Uri uri:uris){
-            try{
-                getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            }catch(SecurityException|IllegalArgumentException unavailable){/* The importer checks durable permission and reports the affected file. */}
-        }
-        if (uris.isEmpty() || PickerImport.active != null) return;
-        PickerImport.active = new PickerImport(this, uris);
-        attachPickerImport();
+        // 授权页已完成导入。这里只刷新书架并显示回执，不能再次读取来源或重复入库。
+        // 先复制到 Bundle；旋转或系统重建后不能依赖已经失效的回调参数。
+        showLocalImportResult(data);
     }
 
-    private void attachPickerImport() {
-        PickerImport task = PickerImport.active;
-        if (task == null) return;
-        task.listener = importListener;
-        renderPickerImport();
+    /** 将授权页的一次性回执复制到可序列化状态，避免旋转后丢失导入统计和失败明细。 */
+    private void showLocalImportResult(Intent data) {
+        if (data == null) return;
+        Bundle result = new Bundle();
+        result.putInt("added", data.getIntExtra("added", 0));
+        result.putInt("duplicates", data.getIntExtra("duplicates", 0));
+        result.putInt("failed", data.getIntExtra("failed", 0));
+        result.putInt("overflow", data.getIntExtra("overflow", 0));
+        result.putBoolean("stopped", data.getBooleanExtra("stopped", false));
+        String errors = data.getStringExtra("errors");
+        result.putString("errors", errors == null ? "" : errors);
+        pendingLocalImportResult = result;
+        presentLocalImportResult();
     }
 
-    private void closeImportDialog() {
-        if (importDialog != null) importDialog.dismiss();
-        importDialog = null;
-        importStatus = null;
-        importBar = null;
-    }
-
-    private void renderPickerImport() {
-        PickerImport task = PickerImport.active;
-        if (task == null || isDestroyed() || isFinishing()) return;
-        if (task.done) {
-            task.listener = null;
-            PickerImport.active = null;
-            closeImportDialog();
-            bookPage = 0;
-            show();
-            String summary = (task.stopping ? "已停止 · " : "") + "已添加 " + task.added + " 本，跳过重复 "
-                    + task.duplicates + " 本，失败 " + task.failed + " 本";
-            final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("导入结果").create();
-            dialog.setView(importResultCard(summary, task.added, task.duplicates, task.failed,
-                    task.errors.isEmpty() ? null : task.errors, "知道了", () -> dialog.dismiss(), null));
-            dialog.show();
-            return;
-        }
-        if (importDialog == null) {
-            LinearLayout content = Ui.column(this);
-            Ui.pad(content, 20);
-            importStatus = Ui.text(this, "", 14, Ui.INK);
-            importStatus.setMaxLines(4);
-            importStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            content.addView(importStatus);
-            Ui.gap(content, 12);
-            importBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            importBar.setMax(100);
-            content.addView(importBar);
-            importDialog = new AlertDialog.Builder(this).setTitle("导入到书架").setView(content)
-                    .setCancelable(false).setNegativeButton("停止导入", null).create();
-            importDialog.show();
-            importDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> task.stop());
-        }
-        String state = "准备书库…";
-        boolean determinate = !task.stopping && task.phase == BookStore.ImportPhase.COPY && task.size > 0;
-        if (task.stopping) state = "正在停止…已经导入的书籍会保留。";
-        else if (task.item > 0) {
-            state = "第 " + task.item + " / " + task.total + " 个文件";
-            if (!task.name.isEmpty()) state += "\n" + task.name;
-            if (task.phase == BookStore.ImportPhase.COPY) {
-                state += "\n正在读取";
-                if (task.bytes > 0 || determinate) state += " · " + android.text.format.Formatter.formatFileSize(this, task.bytes);
-                if (determinate) state += " / " + android.text.format.Formatter.formatFileSize(this, task.size);
-            } else if (task.phase == BookStore.ImportPhase.VALIDATE) state += "\n正在校验文件…";
-            else if (task.phase == BookStore.ImportPhase.SAVE) state += "\n正在更新书库…";
-        }
-        importStatus.setText(state);
-        importBar.setIndeterminate(!determinate);
-        if (determinate) importBar.setProgress((int) Math.min(100, task.bytes * 100 / task.size));
-        importDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!task.stopping);
+    /** 显示文件选择导入回执；确认后清除 Bundle，避免下一次旋转重复弹出旧结果。 */
+    private void presentLocalImportResult() {
+        if (pendingLocalImportResult == null || isFinishing() || isDestroyed()) return;
+        bookPage = 0;
+        show();
+        Intent result = new Intent().putExtras(pendingLocalImportResult);
+        String errors = result.getStringExtra("errors");
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("导入结果").create();
+        dialog.setView(importResultCard(PickerImport.summary(result), result.getIntExtra("added", 0),
+                result.getIntExtra("duplicates", 0), result.getIntExtra("failed", 0),
+                errors == null || errors.isEmpty() ? null : errors, "知道了", () -> {
+                    pendingLocalImportResult = null;
+                    dialog.dismiss();
+                }, null));
+        dialog.show();
     }
 
     private void network() {

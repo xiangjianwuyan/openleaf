@@ -7,24 +7,31 @@ import android.os.Looper;
 
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
-import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.ByteArrayDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioOffloadSupport;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.extractor.Extractor;
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
+import androidx.media3.extractor.text.SubtitleExtractor;
 
 import org.openleaf.reader.core.AudioDsp;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -36,6 +43,7 @@ import java.util.Locale;
  * 音频焦点 / becoming-noisy 沿用 0.13.0 Activity 原逻辑（封装只暴露 setVolume 供 ducking），
  * 避免 ExoPlayer 内部焦点处理与既有回调双重管理造成行为漂移。</p>
  */
+@androidx.annotation.OptIn(markerClass = UnstableApi.class)
 public final class OpenLeafPlayer {
     /** debug-only 播放状态日志 tag；所有日志由 debugLog 守卫。 */
     private static final String TAG = "OL-PlaybackState";
@@ -54,12 +62,13 @@ public final class OpenLeafPlayer {
     }
 
     private final ExoPlayer player;
+    private final Context appContext;
     /** 阶段 2-A 音效链；null 表示未启用（老构造路径，零回归）。 */
     private final AudioProcessorChain audioChain;
     private final Handler fadeHandler = new Handler(Looper.getMainLooper());
     private Runnable fadeRunnable;
     private Listener listener;
-    private MediaItem.SubtitleConfiguration subtitle;
+    private VideoSubtitle subtitle;
     private boolean preparedNotified, endedNotified;
 
     /** 原构造路径：无音效链，行为与 0.31.0 逐字一致。 */
@@ -70,6 +79,7 @@ public final class OpenLeafPlayer {
      * 并显式关闭 audio offload —— 否则 processor 会被静默绕过、开关无效且无报错。
      */
     @UnstableApi public OpenLeafPlayer(Context context, AudioProcessorChain chain) {
+        appContext = context.getApplicationContext();
         this.debugLog = (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         this.audioChain = chain;
         AudioAttributes attributes = new AudioAttributes.Builder()
@@ -137,21 +147,9 @@ public final class OpenLeafPlayer {
 
     public void setListener(Listener l) { listener = l; }
 
-    /** 设置字幕（SAF 选 .srt/.vtt）；在 setMediaItem 之前或之后调用均可。 */
-    public void setSubtitle(Uri uri, String mime) {
-        if (uri == null) return;
-        String kind = mime;
-        if (kind == null || kind.isEmpty()) {
-            String name = uri.getLastPathSegment();
-            String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
-            kind = lower.endsWith(".vtt") ? MimeTypes.TEXT_VTT
-                    : lower.endsWith(".srt") ? MimeTypes.APPLICATION_SUBRIP : MimeTypes.TEXT_VTT;
-        }
-        subtitle = new MediaItem.SubtitleConfiguration.Builder(uri)
-                .setMimeType(kind)
-                .setLanguage("zh")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build();
+    /** 下次装载只使用已成功读取的字幕。移除或读取失败时传空，释放上次读取的内容。 */
+    void setSubtitle(VideoSubtitle value) {
+        subtitle = value;
     }
 
     /** 装载媒体并立即 prepare；重复调用会替换当前 item（Activity 切歌走 release + 重建）。 */
@@ -159,7 +157,7 @@ public final class OpenLeafPlayer {
         setMediaItem(uri, mime, C.TIME_UNSET);
     }
 
-    /** Explicit position for re-preparing the current video with a new subtitle. */
+    /** 重新准备视频时直接从指定毫秒位置开始，避免先播片头再定位。 */
     public void setMediaItem(Uri uri, String mime, long startPositionMs) {
         if (uri == null) throw new IllegalArgumentException("uri 不能为空");
         if (debugLog) {
@@ -170,11 +168,27 @@ public final class OpenLeafPlayer {
         }
         MediaItem.Builder builder = new MediaItem.Builder().setUri(uri);
         if (mime != null && !mime.isEmpty()) builder.setMimeType(mime);
-        if (subtitle != null) builder.setSubtitleConfigurations(Collections.singletonList(subtitle));
         preparedNotified = false;
         endedNotified = false;
-        player.setMediaItem(builder.build(), startPositionMs);
+        if (subtitle == null) player.setMediaItem(builder.build(), startPositionMs);
+        else player.setMediaSource(withSubtitle(builder.build(), subtitle), startPositionMs);
         player.prepare();
+    }
+
+    /**
+     * Media3 默认按主片起点延迟加载外挂字幕。起点晚于最后一条字幕时，首次提取
+     * 没有输出样本，向前回看仍可能无字幕。让独立的 SRT/VTT 源从文件头准备索引，
+     * 主片仍按原位置装载一次；普通跳转不重开主片，也不改变无字幕视频或音频的路径。
+     */
+    private MediaSource withSubtitle(MediaItem video, VideoSubtitle caption) {
+        Format format = new Format.Builder().setSampleMimeType(caption.mime())
+                .setLanguage("zh").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build();
+        // 合并源会等待字幕准备。即使重新定位，也只读本次拿到的字节，不再向提供器发起请求。
+        var captions = new ProgressiveMediaSource.Factory(() -> new ByteArrayDataSource(caption.bytes()),
+                () -> new Extractor[]{new SubtitleExtractor(new DefaultSubtitleParserFactory().create(format), format)})
+                .createMediaSource(MediaItem.fromUri(caption.uri()));
+        var picture = new DefaultMediaSourceFactory(appContext).createMediaSource(video);
+        return new MergingMediaSource(picture, captions);
     }
 
     public void play() { player.play(); }
@@ -294,6 +308,7 @@ public final class OpenLeafPlayer {
         if (debugLog) android.util.Log.d(TAG, "release");
         fadeHandler.removeCallbacks(fadeRunnable);
         fadeRunnable = null;
+        subtitle = null;
         listener = null;
         player.release();
     }

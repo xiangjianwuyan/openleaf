@@ -220,7 +220,7 @@ public final class EpubOriginalStyleInstrumentation extends Instrumentation {
         jumpToAnchor();
         String anchor = captureCfi();
         saveCfi(anchor);
-        toggle("原书样式", false);
+        toggle(activity.getString(R.string.reader_original_style), false);
         require(!(Boolean) field("bookCss") && !prefs.getBoolean("epubBookCss_" + bookId, true), "Original style switch did not persist false");
         assertCfiNear(anchor, "style-off");
         top();
@@ -232,7 +232,7 @@ public final class EpubOriginalStyleInstrumentation extends Instrumentation {
         screenshot("scroll-ordinary");
         jumpToAnchor();
         String plainAnchor = captureCfi();
-        toggle("原书样式", true);
+        toggle(activity.getString(R.string.reader_original_style), true);
         assertCfiNear(plainAnchor, "style-on");
         require(prefs.getBoolean("epubBookCss_" + bookId, false), "Original style true not persisted");
         saveCfi(captureCfi());
@@ -336,10 +336,10 @@ public final class EpubOriginalStyleInstrumentation extends Instrumentation {
         require((Integer) field("pageIndex") == page, "Paged position changed across reopen");
         assertCfiNear(visiblePagedAnchor, "paged-reopen");
         record("paged capture before=" + js("(function(){var a=window.__openleafReader.capture(),e=a&&document.querySelector('[data-cfi=\"'+a.path+'\"]'),w=e&&document.createTreeWalker(e,NodeFilter.SHOW_TEXT),n,k=a?a.offset:0,r=null;while(w&&(n=w.nextNode())){if(k<n.length){var z=document.createRange();z.setStart(n,k);z.setEnd(n,Math.min(n.length,k+1));var q=z.getBoundingClientRect();r={left:q.left,right:q.right,top:q.top,bottom:q.bottom,column:Math.floor((q.left+scrollX)/innerWidth)};break;}k-=n.length;}return JSON.stringify({anchor:a,index:window.__openleafReader.index(),x:scrollX,rect:r});})()"));
-        toggle("原书样式", false);
+        toggle(activity.getString(R.string.reader_original_style), false);
         require((Integer) field("pageCount") > 2 && (Integer) field("pageIndex") > 0, "Ordinary paged layout lost content/position");
         screenshot("paged-ordinary-middle");
-        toggle("原书样式", true);
+        toggle(activity.getString(R.string.reader_original_style), true);
         require((Integer) field("pageCount") == count && (Integer) field("pageIndex") == page,
                 "Original pagination not stable after style round trip: before=" + page + "/" + count
                         + " after=" + field("pageIndex") + "/" + field("pageCount")
@@ -355,8 +355,8 @@ public final class EpubOriginalStyleInstrumentation extends Instrumentation {
         require(field("styleRestoredPage") == null, "Real page turn retained the old style marker");
         String turnedAnchor = captureCfi();
         saveCfi(turnedAnchor);
-        toggle("原书样式", false);
-        toggle("原书样式", true);
+        toggle(activity.getString(R.string.reader_original_style), false);
+        toggle(activity.getString(R.string.reader_original_style), true);
         require((Integer) field("pageCount") == count && (Integer) field("pageIndex") == page + 1,
                 "Style round trip lost the page reached by a real turn: " + styleState());
         screenshot("paged-after-real-turn");
@@ -379,8 +379,8 @@ public final class EpubOriginalStyleInstrumentation extends Instrumentation {
         require(field("styleRestoredPage") == restoredPage && endAnchor.equals(field("styleAnchor"))
                         && (Integer) field("pageIndex") == endPage && (Integer) field("pageCount") == endCount,
                 "Failed book-end turn discarded the unchanged position: " + styleState());
-        toggle("原书样式", false);
-        toggle("原书样式", true);
+        toggle(activity.getString(R.string.reader_original_style), false);
+        toggle(activity.getString(R.string.reader_original_style), true);
         require((Integer) field("pageIndex") == endPage && (Integer) field("pageCount") == endCount,
                 "Book-end style round trip changed the unchanged page: " + styleState());
         record("failed book-end turn preserved anchor and page=" + endPage);

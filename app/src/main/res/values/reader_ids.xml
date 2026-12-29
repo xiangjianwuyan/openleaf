@@ -4,4 +4,10 @@
     <item name="readerPrevPage" type="id" />
     <item name="readerToc" type="id" />
     <item name="readerNextPage" type="id" />
+    <item name="readerPrevChapter" type="id" />
+    <item name="readerJumpBack" type="id" />
+    <item name="readerJumpForward" type="id" />
+    <item name="readerNextChapter" type="id" />
+    <item name="readerProgressPill" type="id" />
+    <item name="readerProgressSlider" type="id" />
 </resources>

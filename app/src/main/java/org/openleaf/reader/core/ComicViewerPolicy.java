@@ -241,16 +241,19 @@ public final class ComicViewerPolicy {
         return new CropRect(left, top, right, bottom, true);
     }
 
-    /** 过滤并自然排序文件夹中的图片文件名（排除隐藏文件与非图片）。 */
+    /** 扫描计数与实际打包共用同一条件，避免隐藏缩略图改变默认分册方式。 */
+    public static boolean isFolderImage(String name) {
+        return VeneraComicsFormat.safeArchiveEntry(name) && !VeneraComicsFormat.hidden(name) && ComicFlow.isImage(name);
+    }
+
+    /** 过滤并自然排序图片相对路径；路径参与排序可让嵌套章节在同一漫画中保持稳定顺序。 */
     public static List<String> filterAndSortFolderImages(List<String> names) {
         if (names == null || names.isEmpty()) return Collections.emptyList();
         List<String> out = new ArrayList<>();
         for (String name : names) {
-            if (name == null || name.isEmpty()) continue;
-            if (name.startsWith(".")) continue;
-            if (ComicFlow.isImage(name)) out.add(name);
+            if (isFolderImage(name)) out.add(name);
         }
-        Collections.sort(out, ComicFlow::naturalCompare);
+        Collections.sort(out, VeneraComicsFormat::comparePaths);
         return Collections.unmodifiableList(out);
     }
 

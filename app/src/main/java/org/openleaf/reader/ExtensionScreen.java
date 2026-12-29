@@ -110,11 +110,11 @@ final class ExtensionScreen {
                 .show();
     }
 
-    /** 0.67.0 AI 与离线模型中心：本地提纲（零下载内置）+ 可选 AI API 配置 + 离线模型预留槽位。 */
+    /** AI 与离线模型中心：本地提纲（零下载内置）+ 可选 AI API 配置 + 离线模型预留槽位。 */
     static void showSourceAndAiPlaceholders(Activity a, LinearLayout body) {
         body.addView(Ui.sectionTitle(a, "AI 与离线模型"));
         Ui.gap(body, 4);
-        body.addView(Ui.micro(a, "不下载模型、不配密钥也可使用本地提纲；API 与离线模型均按需启用，不主动上传正文。"));
+        body.addView(Ui.micro(a, "不下载模型、不配密钥也可使用本地提纲；API 与本地兼容模型均按需启用，文本清洁只在用户主动预览时处理正文。"));
         Ui.gap(body, 10);
         AiClient.Settings settings = AiClient.snapshot(a);
         boolean apiReady = settings.ready();
@@ -131,7 +131,7 @@ final class ExtensionScreen {
                         .show(),
                 "查看离线本地提纲说明"));
         Ui.gap(card, 2);
-        card.addView(Ui.groupRow(a, "A", "AI API（翻译 / 总结 / 思维导图）", apiSub,
+        card.addView(Ui.groupRow(a, "A", "AI API（翻译 / 总结 / 导图 / 文本清洁）", apiSub,
                 () -> showAiApiDialog(a),
                 "配置 OpenAI 兼容 AI 接口与密钥"));
         Ui.gap(card, 2);
@@ -155,7 +155,7 @@ final class ExtensionScreen {
         box.setPadding(pad, Ui.dp(a, 12), pad, Ui.dp(a, 8));
 
         android.widget.CheckBox enableBox = new android.widget.CheckBox(a);
-        enableBox.setText("启用 AI API（仅在手动触发翻译/总结/导图时调用）");
+        enableBox.setText("启用 AI API（仅在手动触发翻译/总结/导图/文本清洁时调用）");
         AiClient.Settings dialogSettings = AiClient.snapshot(a);
         enableBox.setChecked(dialogSettings.enabled());
         box.addView(enableBox);

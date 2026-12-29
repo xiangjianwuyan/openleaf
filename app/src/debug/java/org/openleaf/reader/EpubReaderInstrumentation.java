@@ -456,6 +456,12 @@ public final class EpubReaderInstrumentation extends Instrumentation {
         return null;
     }
 
+    /** 共享底栏的更多设置直接展开高级排版，无需再次点击折叠开关。 */
+    private void openAdvancedLayout() {
+        clickContentsNode("排版与字号");
+        clickContentsNode("更多排版与字体设置");
+    }
+
     private void clickContentsNode(String label) {
         AccessibilityNodeInfo node = contentsNode(label);
         while (node != null && !node.isClickable()) node = node.getParent();
@@ -527,10 +533,7 @@ public final class EpubReaderInstrumentation extends Instrumentation {
             long deadline = SystemClock.uptimeMillis() + 5000;
             while (intField("pageIndex") != 0 && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50);
             require(intField("pageIndex") == 0 && intField("pageCount") > 1, "volume fixture needs two pages");
-            View entry = findViewByDescription(activity.getWindow().getDecorView(), "排版设置");
-            require(entry != null, "missing EPUB typesetting entry");
-            tap(entry);
-            clickContentsNode("高级排版");
+            openAdvancedLayout();
             require(!prefs.getBoolean(key, false), "EPUB volume keys default on");
             clickContentsNode("音量键翻页");
             require(prefs.getBoolean(key, false), "volume switch did not persist");
@@ -557,8 +560,7 @@ public final class EpubReaderInstrumentation extends Instrumentation {
             deadline = SystemClock.uptimeMillis() + 5000;
             while (web().getScrollY() != 0 && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50);
             require(web().getScrollY() == 0, "volume up did not scroll back");
-            tap(entry);
-            clickContentsNode("高级排版");
+            openAdvancedLayout();
             clickContentsNode("音量键翻页");
             require(!prefs.getBoolean(key, true), "volume switch did not turn off");
             clickContentsNode("完成");
@@ -590,9 +592,7 @@ public final class EpubReaderInstrumentation extends Instrumentation {
         prefs.edit().putBoolean("readerEinkMode", false).apply();
         setBooleanField("einkMode", false);
         invoke("refreshPalette");
-        View entry = findViewByDescription(activity.getWindow().getDecorView(), "排版设置");
-        require(entry != null, "missing EPUB typesetting entry");
-        tap(entry);
+        openAdvancedLayout();
         int generation = intField("generation");
         clickContentsNode(step);
         require(awaitReload(generation, 15_000), "first font adjustment did not reflow");
@@ -604,9 +604,8 @@ public final class EpubReaderInstrumentation extends Instrumentation {
         generation = intField("generation");
         clickContentsNode("切换主题");
         require(awaitReload(generation, 15_000) && oldTheme != intField("theme"), "theme did not change");
-        clickContentsNode("高级排版");
         generation = intField("generation");
-        clickContentsNode("原书样式");
+        clickContentsNode(activity.getString(R.string.reader_original_style));
         require(awaitReload(generation, 15_000) && oldCss != boolField("bookCss"), "publisher CSS did not toggle");
         // 墨水屏：同一面板内切换后必须重渲染成纯黑白并写回共享开关；关闭后回到原主题颜色。
         String themedColor = unquote(evaluate("getComputedStyle(document.body).color"));

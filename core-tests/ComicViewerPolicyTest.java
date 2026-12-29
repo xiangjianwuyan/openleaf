@@ -197,5 +197,9 @@ public final class ComicViewerPolicyTest {
                 "folder images filtered and naturally sorted");
         checkEq(ComicViewerPolicy.filterAndSortFolderImages(Collections.emptyList()).size(), 0,
                 "empty folder returns empty");
+        checkEq(ComicViewerPolicy.filterAndSortFolderImages(Arrays.asList(
+                        "第10话/10.jpg", "第2话/10.jpg", "第2话/2.jpg", ".cache/1.jpg", "第1话/note.txt")),
+                Arrays.asList("第2话/2.jpg", "第2话/10.jpg", "第10话/10.jpg"),
+                "nested images stay together and sort by their complete natural path");
     }
 }

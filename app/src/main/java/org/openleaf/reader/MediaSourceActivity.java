@@ -10,10 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.widget.*;
 import android.view.*;
-import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.ui.AspectRatioFrameLayout;
-import androidx.media3.ui.PlayerView;
 import org.json.JSONObject;
 import org.openleaf.reader.application.ServiceRegistry;
 import org.openleaf.reader.core.ContentContracts;
@@ -21,12 +18,14 @@ import org.openleaf.reader.core.DownloadPolicy;
 import org.openleaf.reader.core.DownloadUseCase;
 import org.openleaf.reader.core.MediaDownloads;
 import java.io.*;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 
 /** Search, chapter browsing and foreground playback for user-configured JSON adapters. */
-@UnstableApi
+// 仅页面内部使用 Media3，供书库和 RN 调用的 Intent 工厂不暴露实验接口。
+@androidx.annotation.OptIn(markerClass = UnstableApi.class)
 public final class MediaSourceActivity extends Activity {
     static final String ACTION_PLAY_LOCAL_VIDEO="org.openleaf.reader.action.PLAY_LOCAL_VIDEO";
     private static final String ACTION_BROWSE_SOURCES="org.openleaf.reader.action.BROWSE_MEDIA_SOURCES";
@@ -106,27 +105,43 @@ public final class MediaSourceActivity extends Activity {
         }
     }
     private OpenLeafPlayer player;private boolean prepared,foreground;private SeekBar seek;private TextView time;private Button play;
-    // T03 视频模式（与音频/漫画图片互斥）：复用 OpenLeafPlayer，PlayerView 只在本页承载视频。
-    private OpenLeafPlayer videoPlayer;private PlayerView videoView;private TextView videoStatus;private Button videoTracks;
-    private Uri currentVideo;private String videoStatusOverride;private int videoGeneration,subtitleGeneration,selectedVideoTrack;
-    // V1：统一音轨/字幕面板。videoPrepared 仅在播放器就绪时置位，面板可打开；currentSubtitleName 为已加载字幕名。
-    private boolean videoPrepared;private String currentSubtitleName;
+    // 内嵌页交给全屏时先保留精确快照，再释放解码器。返回必须同时匹配会话与片源。
+    private static final int FULL_VIDEO = 8306;
+    private ScrollView scroll;
+    private TextView videoStatus;
+    private VideoControlsView videoControls;
+    private LinearLayout videoQuickActions;
+    VideoPlayback videoSession;
+    private VideoPlaybackSnapshot waiting;
+    // 只代表本次全屏读取预检。不能借用搜索任务的 signal，搜索取消会连同播放器一起清理。
+    private CancellationSignal handoffCheck;
+    // 云端提供器不一定响应取消。允许一次被卡住的旧请求与新请求并行，既不挤占目录和下载
+    // 的串行队列，也不为每次重试无限创建线程或积压早已失效的全屏操作。
+    private static final Executor HANDOFF_IO = new ThreadPoolExecutor(0, 2, 30, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), task -> new Thread(task, "OpenLeaf-video-check"));
+    private static final long HANDOFF_TIMEOUT_MS = 8000;
+    private final Runnable handoffTimeout = () -> {
+        cancelHandoffCheck();
+        videoStatus.setText("读取视频超时，仍可在这里播放，请稍后重试全屏。");
+    };
+    /**
+     * 全屏返回时的兼容兜底快照。
+     *
+     * <p>Android 通常先回调 {@code onActivityResult} 再恢复父页，但不同 ROM
+     * 可能先让父页获得焦点。父页先恢复时只暂停展示该快照，同时保留
+     * 会话副本；迟到的结果仍可按 session 精确覆盖，不会把旧位置误当成新结果。</p>
+     */
+    private VideoPlaybackSnapshot fullscreenFallback;
+    private String pickingSession;
+    // 系统向前台页面投递旧小窗结果时也会短暂暂停它。仅在这对暂停/恢复之间记住被打断的新片。
+    private String playingBeforeResult;
+    private boolean resumed;
     private enum VideoOrigin { SOURCE, LOCAL, DOWNLOADED }
     private VideoOrigin videoOrigin;
     private static final String TX_VIDEO_READY="视频已就绪 · 共 %d 条音轨";
     private static final String TX_VIDEO_ENDED="播放结束 · 可在播放器内重播";
-    private static final String TX_SUBTITLE_OK="已加载字幕：%s";
-    private static final String TX_SUBTITLE_FAIL="字幕文件无法读取（%s），视频仍可播放。";
-    private static final String TX_TRACKS="音轨 · %s（%d 条）";
-    private static final String TX_TRACK_AND_SUBTITLE="音轨与字幕";
-    private static final String TX_TRACK_ONLY_ONE="仅 1 条音轨（%s），无需切换。";
-    private static final String TX_SUBTITLE_NONE="未加载字幕";
-    private static final String TX_SUBTITLE_AUTH_FAIL="字幕授权已失效，请重新选择字幕文件";
-    private static final String TX_VIDEO_FAIL="视频无法播放（%s）。可返回来源，或换一个文件。";
     private static final String TX_NO_COMPONENT="播放组件未就绪，请检查应用安装是否完整。";
-    private static final String TX_LEFT="已暂停播放（离开页面自动暂停）。";
     private static final String TX_PICK_VIDEO="本地视频";
-    private static final String TX_PICK_SUBTITLE="选择字幕";
     // 1B 视频落盘
     private static final String TX_DL_TO_LOCAL="下载到本地";
     private static final String TX_DL_SAVED="已下载";
@@ -190,8 +205,10 @@ public final class MediaSourceActivity extends Activity {
         status=Ui.text(this,"",12,Ui.MUTED);status.setPadding(Ui.dp(this,4),Ui.dp(this,10),Ui.dp(this,4),Ui.dp(this,2));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         browseControls.addView(status);
-        ScrollView scroll=new ScrollView(this);body=Ui.column(this);Ui.pad(body,12);scroll.addView(body);
+        scroll=new ScrollView(this);body=Ui.column(this);Ui.pad(body,12);scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateViewport());
+        if (state != null && restoreVideo(state)) return;
         Uri local=intent.getData();
         if(openedFromFiles){
             if(local==null||!"content".equals(local.getScheme())){finish();return;}
@@ -740,59 +757,47 @@ public final class MediaSourceActivity extends Activity {
         try{startActivityForResult(intent,8303);}catch(ActivityNotFoundException absent){(videoStatus!=null?videoStatus:status).setText("系统视频文件选择器不可用");}
     }
     private void startVideo(Uri uri,String title,VideoOrigin origin,VideoCtx ctx){
-        cancel();stopAudio();stopVideo();clearBody();videoOrigin=origin;videoCtx=ctx;
-        browseControls.setVisibility(View.GONE);screenTitle.setText("视频播放");topBack.setText(openedFromFiles?"返回本地文件":localVideoOnly?"返回本地视频":"返回来源");
-        FrameLayout surface=new FrameLayout(this);surface.setBackgroundColor(android.graphics.Color.BLACK);
-        int widthDp=getResources().getConfiguration().screenWidthDp;
-        int heightDp=getResources().getConfiguration().screenHeightDp;
-        int playerHeight=Math.min(Math.max(144,heightDp*2/3),Math.min(400,Math.max(144,(widthDp-44)*9/16)));
-        body.addView(surface,new LinearLayout.LayoutParams(-1,Ui.dp(this,playerHeight)));
-        Ui.gap(body,10);
-        body.addView(Ui.title(this,title==null?"视频":title,19));
-        videoStatus=Ui.text(this,"正在准备视频…",13,Ui.INK);Ui.gap(body,4);body.addView(videoStatus);
+        // 只有确认打开新片才交还旧小窗的播放权。取消选片、父页重建和全屏返回均不走这里。
+        if (waiting != null) VideoPlayerActivity.finishReplacedPip(waiting);
+        String source = ctx != null ? "接口来源 · " + ctx.sourceName
+                : origin == VideoOrigin.DOWNLOADED ? "来源 · 已下载视频" : "来源 · 本地文件";
+        startVideo(new VideoPlaybackSnapshot(this, uri, title == null ? "视频" : title, source, -1), origin, ctx, false);
+    }
 
-        Ui.gap(body,12);
-        LinearLayout actions=Ui.column(this);actions.setBackground(Ui.outline(this,Ui.BG,12));Ui.pad(actions,12);body.addView(actions);
-        actions.addView(Ui.title(this,"来源与播放设置",16));
-        String source=ctx!=null?"接口来源 · "+ctx.sourceName:origin==VideoOrigin.DOWNLOADED?"来源 · 已下载视频":"来源 · 本地文件";
-        actions.addView(Ui.text(this,source,14,Ui.MUTED));Ui.gap(actions,10);
-        LinearLayout tracks=Ui.row(this);
-        videoTracks=Ui.button(this,TX_TRACK_AND_SUBTITLE,this::showVideoTracksPanel,TX_TRACK_AND_SUBTITLE);
-        videoTracks.setEnabled(false);tracks.addView(videoTracks,Ui.weight());
-        LinearLayout quickRow=Ui.row(this);
-        Button pictureMode=Ui.button(this,"画面：完整",()->{});
-        pictureMode.setEnabled(false);
-        pictureMode.setOnClickListener(v->{
-            PlayerView active=videoView;
-            if(active==null||!videoPrepared)return;
-            boolean fill=active.getResizeMode()!=AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
-            active.setResizeMode(fill?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT);
-            ((Button)v).setText(fill?"画面：填满":"画面：完整");
-        });
-        final float[] speeds={1.0f,1.25f,1.5f,2.0f,0.75f};
-        final int[] speedIdx={0};
-        Button speedBtn=Ui.button(this,"倍速：1.0×",()->{});
-        speedBtn.setOnClickListener(v->{
-            OpenLeafPlayer active=videoPlayer;
-            if(active==null)return;
-            speedIdx[0]=(speedIdx[0]+1)%speeds.length;
-            float sp=speeds[speedIdx[0]];
-            try{active.setPlaybackSpeed(sp);}catch(Exception ignored){}
-            ((Button)v).setText("倍速："+sp+"×");
-        });
-        Button brightBtn=Ui.button(this,"☀ 亮度",()->ReaderBrightness.showDialog(this,null));
-        quickRow.addView(pictureMode,Ui.weight());Ui.hgap(quickRow,6);
-        quickRow.addView(speedBtn,Ui.weight());Ui.hgap(quickRow,6);
-        quickRow.addView(brightBtn);
-        actions.addView(quickRow);Ui.gap(actions,6);
-        actions.addView(Ui.button(this,"全屏沉浸播放（手势/画中画）",()->{
-            long pos=0L;
-            if(videoPlayer!=null){
-                try{pos=Math.max(0L,videoPlayer.position());videoPlayer.pause();}catch(Exception ignored){}
-            }
-            startActivity(VideoPlayerActivity.createIntent(this,uri,title,source,pos));
-        },"进入独立全屏视频播放器"));Ui.gap(actions,6);
-        actions.addView(tracks);Ui.gap(actions,6);
+    private void updateViewport() {
+        if (videoControls != null) videoControls.viewport(scroll.getHeight() - body.getPaddingTop() - body.getPaddingBottom());
+    }
+
+    private void startVideo(VideoPlaybackSnapshot state, VideoOrigin origin, VideoCtx ctx, boolean awaitResult) {
+        cancel(); stopAudio(); stopVideo(); clearBody();
+        videoOrigin = origin;
+        videoCtx = ctx;
+        browseControls.setVisibility(View.GONE);
+        screenTitle.setText(state.title);
+        screenTitle.setSingleLine(true);
+        screenTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        topBack.setText("←");
+        topBack.setOnClickListener(v -> onBackPressed());
+        videoControls = new VideoControlsView(this, false, this::enterFullscreen, this::openSubtitlePicker);
+        body.addView(videoControls, new LinearLayout.LayoutParams(-1, -2));
+        updateViewport();
+        videoStatus = Ui.text(this, "正在准备视频…", 13, Ui.INK);
+        Ui.gap(body, 8);
+        body.addView(videoStatus);
+        Ui.gap(body, 12);
+        LinearLayout actions = Ui.column(this);
+        actions.setBackground(Ui.outline(this, Ui.BG, 12));
+        Ui.pad(actions, 12);
+        body.addView(actions);
+        actions.addView(Ui.text(this, state.source, 14, Ui.MUTED));
+        Ui.gap(actions, 8);
+        LinearLayout quick = Ui.row(this);
+        videoQuickActions = quick;
+        quick.addView(Ui.button(this, "亮度", () -> ReaderBrightness.showDialog(this, null)), Ui.weight());
+        Ui.hgap(quick, 6);
+        quick.addView(Ui.button(this, "更多", videoControls::more), Ui.weight());
+        actions.addView(quick);
+        Ui.gap(actions, 6);
         if(ctx!=null){
             String key=MediaDownloads.key(ctx.sourceId,ctx.itemId);
             boolean saved=getSharedPreferences(MediaDownloads.PREFS,0).contains(key),downloading=downloadingVideos.contains(key);
@@ -805,50 +810,169 @@ public final class MediaSourceActivity extends Activity {
         }else{
             actions.addView(Ui.button(this,"选择其他本地视频",this::pickLocalVideo));
         }
-        final int token=++videoGeneration;currentVideo=uri;videoStatusOverride=null;
-        videoPrepared=false;currentSubtitleName=null;
-        try{
-            videoView=new PlayerView(this);videoView.setUseController(true);
-            videoView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
-            surface.addView(videoView,new FrameLayout.LayoutParams(-1,-1));
-            OpenLeafPlayer candidate=new OpenLeafPlayer(this);videoPlayer=candidate;
-            videoView.setPlayer(candidate.underlying());
-            candidate.setListener(new OpenLeafPlayer.Listener(){
-                public void onPrepared(){if(!currentVideoPlayer(token,candidate))return;
-                    videoPrepared=true;pictureMode.setEnabled(true);videoTracks.setEnabled(true);updateVideoTracks(candidate.audioTracks());
-                    boolean loadingSubtitle=videoStatusOverride!=null;
-                    if(loadingSubtitle){videoStatus.setText(videoStatusOverride);videoStatusOverride=null;}
-                    else videoStatus.setText(String.format(Locale.ROOT,TX_VIDEO_READY,candidate.audioTracks().size()));
-                    if(foreground&&!loadingSubtitle)candidate.play();}
-                public void onCompletion(){}
-                public void onError(String reason){if(currentVideoPlayer(token,candidate)){
-                    videoPrepared=false;videoStatusOverride=null;videoStatus.setText(String.format(Locale.ROOT,TX_VIDEO_FAIL,reason));pictureMode.setEnabled(false);videoTracks.setEnabled(false);
-                }}
-                public void onTracksChanged(){if(currentVideoPlayer(token,candidate))updateVideoTracks(candidate.audioTracks());}
+        if (awaitResult) waiting = state;
+        else mountVideo(state);
+    }
+
+    private void mountVideo(VideoPlaybackSnapshot state) {
+        videoControls.setVisibility(View.VISIBLE);
+        videoQuickActions.setVisibility(View.VISIBLE);
+        videoStatus.setText("正在准备视频…");
+        try {
+            if (videoSession != null) {
+                videoSession.release(false);
+                videoSession = null;
+            }
+            videoSession = new VideoPlayback(this, videoControls, state, () -> {
+                if (videoSession == null) return;
+                var player = videoSession.player;
+                if (state.ended) videoStatus.setText(TX_VIDEO_ENDED);
+                else if (player.underlying().getPlayerError() != null) videoStatus.setText("播放失败，可重试或返回列表");
+                else if (player.underlying().getPlaybackState() == androidx.media3.common.Player.STATE_READY)
+                    videoStatus.setText(String.format(Locale.ROOT, TX_VIDEO_READY, player.audioTracks().size()));
             });
-            // The shared player reports completion once per item. The video controls can replay it.
-            candidate.underlying().addListener(new Player.Listener(){
-                @Override public void onEvents(Player player,Player.Events events){
-                    if(!currentVideoPlayer(token,candidate)||!videoPrepared)return;
-                    if(events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)&&player.getPlaybackState()==Player.STATE_ENDED){
-                        videoStatus.setText(TX_VIDEO_ENDED);
-                    }else if(events.contains(Player.EVENT_IS_PLAYING_CHANGED)&&player.isPlaying()
-                            &&TX_VIDEO_ENDED.contentEquals(videoStatus.getText())){
-                        videoStatus.setText(String.format(Locale.ROOT,TX_VIDEO_READY,candidate.audioTracks().size()));
-                    }
-                }
-            });
-            candidate.setMediaItem(uri,null);
-        }catch(LinkageError|RuntimeException missing){
-            releaseVideoPlayer();videoStatus.setText(TX_NO_COMPONENT);
+            videoSession.start(resumed);
+        } catch (LinkageError | RuntimeException e) {
+            if (videoSession != null) videoSession.release(false);
+            videoSession = null;
+            videoStatus.setText(TX_NO_COMPONENT);
         }
     }
-    private boolean currentVideoPlayer(int token,OpenLeafPlayer candidate){return !isDestroyed()&&token==videoGeneration&&videoPlayer==candidate;}
-    private void updateVideoTracks(List<OpenLeafPlayer.AudioTrack> tracks){
-        String selected=null;
-        for(var track:tracks)if(track.selected){selected=track.label;break;}
-        String label=tracks.isEmpty()?"未检测到音轨":selected==null?"未选中音轨":selected;
-        videoTracks.setText(TX_TRACK_AND_SUBTITLE+" · "+label+(tracks.size()>1?"（"+tracks.size()+" 条）":""));
+
+    private void enterFullscreen() {
+        VideoPlayback current = videoSession;
+        if (current == null || waiting != null || handoffCheck != null || !resumed || isFinishing()) return;
+        Uri uri = current.state.uri;
+        if (!"content".equalsIgnoreCase(uri.getScheme())) {
+            launchFullscreen();
+            return;
+        }
+        // 云端文档即使只打开描述符也可能等待下载。预检期间继续使用原播放器，
+        // 同一请求只排队一次；换片、离页或打开其他窗口时让迟到结果失效。
+        CancellationSignal check = new CancellationSignal();
+        handoffCheck = check;
+        current.view.rotate.setEnabled(false);
+        handler.postDelayed(handoffTimeout, HANDOFF_TIMEOUT_MS);
+        // 阻塞的读取只能持有应用级 resolver，不能连同原页面和解码器一起滞留。
+        var resolver = getApplicationContext().getContentResolver();
+        var owner = new WeakReference<>(this);
+        var session = new WeakReference<>(current);
+        Handler main = handler;
+        try {
+            HANDOFF_IO.execute(() -> {
+                boolean readable = canReadForHandoff(resolver, uri, check);
+                main.post(() -> {
+                    var page = owner.get();
+                    if (page != null) page.finishHandoffCheck(check, session.get(), readable);
+                });
+            });
+        } catch (RejectedExecutionException busy) {
+            cancelHandoffCheck();
+            videoStatus.setText("文件服务繁忙，请稍后重试全屏。");
+        }
+    }
+
+    /** 仅当前检查有权恢复按钮和打开全屏，迟到的结果不能撤销新请求的超时保护。 */
+    private void finishHandoffCheck(CancellationSignal check, VideoPlayback current, boolean readable) {
+        if (handoffCheck != check) return;
+        handler.removeCallbacks(handoffTimeout);
+        handoffCheck = null;
+        videoControls.rotate.setEnabled(true);
+        if (current == null || videoSession != current || !resumed || isFinishing() || isDestroyed()) return;
+        if (!readable) {
+            videoStatus.setText("当前视频无法读取，请重新选择文件后再进入全屏。");
+            return;
+        }
+        launchFullscreen();
+    }
+
+    private void cancelHandoffCheck() {
+        CancellationSignal check = handoffCheck;
+        if (check == null) return;
+        handler.removeCallbacks(handoffTimeout);
+        handoffCheck = null;
+        videoControls.rotate.setEnabled(true);
+        check.cancel();
+    }
+
+    /** 只在交出解码器的瞬间取快照，包含等待期间的走时、暂停、拖动与倍速调整。 */
+    private void launchFullscreen() {
+        // 新一轮全屏交接开始前，旧的延迟结果已经不能再覆盖当前会话。
+        fullscreenFallback = null;
+        waiting = videoSession.snapshot();
+        videoSession.release(false);
+        videoSession = null;
+        try {
+            startActivityForResult(VideoPlayerActivity.handoff(this, waiting), FULL_VIDEO);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            // 全屏启动被系统拒绝时，恢复暂停的内嵌会话，保留重新选片入口。
+            returnFromFullscreen(null);
+            if (videoStatus != null) videoStatus.setText("无法打开全屏视频，请重新选择文件。");
+        }
+    }
+
+    /** 在工作线程打开并立即归还描述符；部分提供器不响应取消，因此主线程还会核对请求身份。 */
+    private static boolean canReadForHandoff(ContentResolver resolver, Uri uri, CancellationSignal check) {
+        if (check.isCanceled()) return false;
+        try (android.content.res.AssetFileDescriptor ignored =
+                     resolver.openAssetFileDescriptor(uri, "r", check)) {
+            return ignored != null;
+        } catch (IOException | RuntimeException denied) {
+            return false;
+        }
+    }
+
+    private void returnFromFullscreen(VideoPlaybackSnapshot result) {
+        VideoPlaybackSnapshot base = waiting;
+        if (base == null) {
+            base = fullscreenFallback;
+            if (base == null) {
+                // 换片已经完成。旧小窗结果不携带新片的进度或意图；只撤销系统为投递
+                // 结果而触发的暂停。真正离页、用户已暂停或中途再次换片时均不恢复。
+                if (result != null && videoSession != null && videoSession.state.session.equals(playingBeforeResult)
+                        && !result.session.equals(playingBeforeResult)) videoSession.state.play = true;
+                return;
+            }
+        }
+        if (result != null && !base.matches(result)) return;
+        waiting = null;
+        fullscreenFallback = null;
+        if (result == null) {
+            // 系统关闭小窗时可能只返回取消。复制最近一次快照，避免反向修改仍在退出的窗口。
+            result = VideoPlaybackSnapshot.read(base.bundle());
+            result.play = false;
+        }
+        mountVideo(result);
+    }
+
+    /** 先恢复来源与目录，再重建控件；全屏仍在栈顶时不能抢占解码器。 */
+    private boolean restoreVideo(Bundle saved) {
+        var state = VideoPlaybackSnapshot.read(saved.getBundle(VideoPlaybackSnapshot.EXTRA));
+        if (state == null) return false;
+        VideoOrigin origin = VideoOrigin.valueOf(saved.getString("videoOrigin"));
+        VideoCtx ctx = null;
+        if (origin == VideoOrigin.SOURCE) {
+            ctx = new VideoCtx(saved.getString("sourceId"), saved.getString("sourceName"),
+                    saved.getString("itemId"), state.title, state.uri.toString());
+            query.setText(saved.getString("source_query_draft", ""));
+            try {
+                sources.addAll(MediaSourceClient.parsePack(getSharedPreferences("media_sources", 0).getString("pack", "")));
+                for (var source : sources) if (source.id.equals(ctx.sourceId)) selectedSource = source;
+                if (saved.getBoolean(SourceSearchIntent.OPEN_ITEM)) selectedItem = new MediaSourceClient.Item(
+                        new JSONObject().put("id", ctx.itemId).put("title", state.title));
+            } catch (Exception ignored) { /* 源可能已被移除，仍允许恢复现有视频。 */ }
+        }
+        if (saved.containsKey("tree")) {
+            videoTreeUri = Uri.parse(saved.getString("tree"));
+            videoFolderStack.addAll(saved.getStringArrayList("folderStack"));
+            videoFolderNames.addAll(saved.getStringArrayList("folderNames"));
+        }
+        // 全屏仍在播放时，系统可能先重建被覆盖的媒体页。保留等待态，避免提前占用
+        // 解码器或丢弃稍后送达的新位置；没有结果时等窗口获得焦点再暂停恢复。
+        startVideo(state, origin, ctx, saved.getBoolean("awaitResult"));
+        pickingSession = saved.getString("pickingSession");
+        scroll.post(() -> scroll.scrollTo(0, saved.getInt("videoScroll")));
+        return true;
     }
     private void leaveVideo(){
         if(openedFromFiles){stopVideo();finish();return;}
@@ -857,65 +981,25 @@ public final class MediaSourceActivity extends Activity {
         returnToSources();
         if(wasDownload)showDownloads();
     }
-    private void openSubtitlePicker(int request){
-        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        try{subtitleGeneration=videoGeneration;startActivityForResult(intent,request);}catch(ActivityNotFoundException absent){if(videoStatus!=null)videoStatus.setText(TX_NO_COMPONENT);}
+    private void openSubtitlePicker() {
+        if (videoSession == null) return;
+        pickingSession = videoSession.state.session;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(intent, 8304); }
+        catch (ActivityNotFoundException e) { pickingSession = null; videoStatus.setText("系统文件选择器不可用"); }
     }
-    @UnstableApi private void loadVideoSubtitle(android.net.Uri subtitle){
-        if(videoPlayer==null||currentVideo==null||subtitle==null)return;
-        String name=subtitle.getLastPathSegment();if(name==null)name="字幕";
-        try{
-            long position=Math.max(0,videoPlayer.position());
-            videoPlayer.setSubtitle(subtitle,getContentResolver().getType(subtitle));
-            videoPlayer.pause();
-            videoStatusOverride=String.format(Locale.ROOT,TX_SUBTITLE_OK,name);
-            videoPlayer.setMediaItem(currentVideo,null,position);
-            currentSubtitleName=name;
-        }catch(RuntimeException failure){
-            videoStatusOverride=null;
-            String why=failure instanceof SecurityException?TX_SUBTITLE_AUTH_FAIL:"未知错误（"+failure.getClass().getSimpleName()+"）";
-            videoStatus.setText(String.format(Locale.ROOT,TX_SUBTITLE_FAIL,why));
-        }
-    }
-    @UnstableApi private void showVideoTracksPanel(){
-        OpenLeafPlayer candidate=videoPlayer;
-        if(candidate==null||!videoPrepared)return;
-        final int token=videoGeneration;
-        final var tracks=candidate.audioTracks();
-        final AlertDialog[] holder=new AlertDialog[1];
-        LinearLayout panel=Ui.column(this);Ui.pad(panel,16);
-        panel.addView(Ui.title(this,"音轨",15));Ui.gap(panel,8);
-        if(tracks.isEmpty())panel.addView(Ui.text(this,"未检测到音轨",13,Ui.MUTED));
-        for(var track:tracks){
-            String label=(track.selected?"✓ ":"")+track.label+(track.supported?"":"（不支持）");
-            var option=Ui.button(this,label,()->{
-                if(holder[0]!=null)holder[0].dismiss();
-                if(!currentVideoPlayer(token,candidate))return;
-                if(!candidate.selectAudioTrack(track))videoStatus.setText("音轨已变化或不受支持");
-            },"选择音轨 "+track.label);
-            option.setEnabled(track.supported);
-            panel.addView(option);Ui.gap(panel,4);
-        }
-        Ui.gap(panel,12);
-        panel.addView(Ui.title(this,"字幕",15));Ui.gap(panel,8);
-        panel.addView(Ui.text(this,currentSubtitleName==null?TX_SUBTITLE_NONE:String.format(Locale.ROOT,TX_SUBTITLE_OK,currentSubtitleName),13,Ui.MUTED));
-        Ui.gap(panel,8);
-        panel.addView(Ui.button(this,TX_PICK_SUBTITLE,()->{
-            if(holder[0]!=null)holder[0].dismiss();
-            openSubtitlePicker(8304);
-        },"选择本地字幕文件"));
-        holder[0]=new AlertDialog.Builder(this).setTitle(TX_TRACK_AND_SUBTITLE).setView(panel).setNegativeButton("关闭",null).create();
-        holder[0].show();
-    }
-    private void releaseVideoPlayer(){
-        if(videoView!=null){videoView.setPlayer(null);videoView=null;}
-        if(videoPlayer!=null){videoPlayer.release();videoPlayer=null;}
-    }
-    private void stopVideo(){
-        videoGeneration++;currentVideo=null;videoStatusOverride=null;videoPrepared=false;currentSubtitleName=null;
-        releaseVideoPlayer();
-        videoCtx=null;videoDownload=null;downloadStatus=null;videoStatus=null;videoTracks=null;
+
+    private void stopVideo() {
+        cancelHandoffCheck();
+        if (videoSession != null) videoSession.release(!isChangingConfigurations());
+        videoSession = null;
+        waiting = null;
+        fullscreenFallback = null;
+        pickingSession = null;
+        videoControls = null;
+        videoQuickActions = null;
+        videoCtx = null; videoDownload = null; downloadStatus = null; videoStatus = null;
         if(videoOrigin!=null){
             videoOrigin=null;browseControls.setVisibility(View.VISIBLE);screenTitle.setText(browseTitle());topBack.setText("返回");
         }
@@ -1014,6 +1098,22 @@ public final class MediaSourceActivity extends Activity {
     }
     private void document(boolean export){if(export&&sources.isEmpty()){status.setText("没有可导出的源");return;}try{Intent i=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");if(export)i.putExtra(Intent.EXTRA_TITLE,"openleaf-media-sources.json");startActivityForResult(i,export?EXPORT:IMPORT);}catch(ActivityNotFoundException e){status.setText("系统文件选择器不可用");}}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
+        // 全屏结果没有 data URI；取消字幕选择也需要先清掉待选状态。
+        if (req == FULL_VIDEO) {
+            returnFromFullscreen(result == RESULT_OK && data != null
+                    ? VideoPlaybackSnapshot.read(data.getBundleExtra(VideoPlaybackSnapshot.EXTRA)) : null);
+            return;
+        }
+        if (req == 8304) {
+            boolean current = videoSession != null && videoSession.state.session.equals(pickingSession);
+            pickingSession = null;
+            if (!current || result != RESULT_OK || data == null || data.getData() == null) return;
+            Uri caption = data.getData();
+            try { getContentResolver().takePersistableUriPermission(caption, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (SecurityException ignored) { /* 临时授权可用于当前播放。 */ }
+            videoSession.attach(caption, false);
+            return;
+        }
         if(req==PICK_VIDEO_FOLDER){
             if(result!=RESULT_OK||data==null||data.getData()==null){
                 if(videoTreeUri!=null)loadVideoFolder();else showVideoFolderHome();
@@ -1039,27 +1139,86 @@ public final class MediaSourceActivity extends Activity {
             return;
         }
         if(result!=RESULT_OK||data==null||data.getData()==null)return;android.net.Uri uri=data.getData();
-        if(req==8303||req==8304){
-            if(req==8304&&(subtitleGeneration!=videoGeneration||videoPlayer==null))return;
+        if(req==8303){
             try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
-            if(req==8303)startVideo(uri,TX_PICK_VIDEO,VideoOrigin.LOCAL,null);else loadVideoSubtitle(uri);return;}
+            startVideo(uri,TX_PICK_VIDEO,VideoOrigin.LOCAL,null);return;}
         if(req==EXPORT){try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("不能写入");out.write(MediaSourceClient.pack(sources).getBytes(StandardCharsets.UTF_8));status.setText("源包已导出");}catch(Exception e){status.setText(message(e));}}else if(req==IMPORT){task("正在读取源包…",(token,active)->{byte[] bytes;try(InputStream in=getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){if(in==null)throw new IOException("不能读取源包");byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){active.throwIfCanceled();if(out.size()+n>256*1024)throw new IOException("源包超过256 KiB");out.write(b,0,n);}bytes=out.toByteArray();}List<MediaSourceClient.Source> parsed=MediaSourceClient.parsePack(new String(bytes,StandardCharsets.UTF_8));runOnUiThread(()->{if(!valid(token))return;new AlertDialog.Builder(this).setTitle("导入 "+parsed.size()+" 个媒体源？").setMessage("同 id 的现有源保留。配置仅在搜索或播放时访问接口。").setNegativeButton("取消",(d,w)->refreshSources()).setPositiveButton("导入",(d,w)->{HashSet<String> known=new HashSet<>();for(MediaSourceClient.Source s:sources)known.add(s.id);ArrayList<MediaSourceClient.Source> added=new ArrayList<>();for(MediaSourceClient.Source s:parsed)if(known.add(s.id))added.add(s);if(sources.size()+added.size()>100){status.setText("合并后超过100个源，本次未导入");return;}sources.addAll(added);save();refreshSources();}).show();});});}}
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
+        VideoPlaybackSnapshot state = waiting != null ? waiting : videoSession == null ? null : videoSession.snapshot();
+        if (state != null) {
+            out.putBundle(VideoPlaybackSnapshot.EXTRA, state.bundle());
+            out.putBoolean("awaitResult", waiting != null);
+            out.putString("videoOrigin", videoOrigin.name());
+            out.putInt("videoScroll", scroll.getScrollY());
+            out.putString("pickingSession", pickingSession);
+            if (videoCtx != null) {
+                out.putString("sourceId", videoCtx.sourceId);
+                out.putString("sourceName", videoCtx.sourceName);
+                out.putString("itemId", videoCtx.itemId);
+            }
+            if (videoTreeUri != null) {
+                out.putString("tree", videoTreeUri.toString());
+                out.putStringArrayList("folderStack", videoFolderStack);
+                out.putStringArrayList("folderNames", videoFolderNames);
+            }
+        }
         out.putBoolean(SourceSearchIntent.OPEN_ITEM,selectedItem!=null);
         out.putBoolean("item_unavailable",itemUnavailable);
         if(query!=null)out.putString("source_query_draft",query.getText().toString());
         if(selectedSource!=null)out.putString("selected_source_id",selectedSource.id);
     }
     @Override protected void onStart(){super.onStart();foreground=true;}
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        playingBeforeResult = null;
+        if (hasWindowFocus()) recoverMissingResult();
+        if (videoSession != null) videoSession.foreground(true, false);
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        // 通知栏、对话框等可能只夺走窗口焦点，不触发 onPause。先撤销当前拖动，
+        // 避免重新获焦后迟到的抬手提交预览位置；只给已挂载的播放器恢复隐藏计时。
+        if (!focused) {
+            cancelHandoffCheck();
+            if (videoSession != null) videoSession.view.interrupt();
+        } else if (resumed) {
+            recoverMissingResult();
+            if (videoSession != null) videoSession.view.schedule();
+        }
+    }
+
+    /** 被全屏覆盖的 Activity 重建也会短暂收到 onResume，但不会获得窗口焦点。
+     * 仅在两者均成立且还没有返回结果时挂载暂停预览，保留迟到结果的匹配依据。 */
+    private void recoverMissingResult() {
+        if (waiting == null) return;
+        // 系统允许媒体页与小窗同时可见。小窗仍拥有本会话，不能用旧的入场位置
+        // 再创建一个暂停播放器，也不能让下方的“更多”操作已经解绑的控件。
+        var pip = VideoPlayerActivity.pipSession(waiting);
+        if (pip != null) {
+            waiting = pip;
+            videoControls.setVisibility(View.GONE);
+            videoQuickActions.setVisibility(View.GONE);
+            videoStatus.setText("视频已进入画中画，可在小窗中操作");
+            return;
+        }
+        fullscreenFallback = waiting;
+        waiting = null;
+        fullscreenFallback.play = false;
+        mountVideo(fullscreenFallback);
+    }
+    @Override protected void onPause() {
+        resumed = false;
+        cancelHandoffCheck();
+        playingBeforeResult = videoSession != null && videoSession.playingIntent() ? videoSession.state.session : null;
+        if (videoSession != null) videoSession.foreground(false, pickingSession != null || isChangingConfigurations());
+        super.onPause();
+    }
     @Override protected void onStop(){
         foreground=false;
+        playingBeforeResult = null;
         if(player!=null){player.pause();if(play!=null)play.setText("播放");}
-        if(videoPlayer!=null){
-            boolean wantedPlayback=videoPlayer.wantsPlayback();
-            videoPlayer.pause();
-            if(wantedPlayback&&videoStatus!=null)videoStatus.setText(TX_LEFT);
-        }
         super.onStop();
     }
     @Override protected void onDestroy(){cancel();stopAudio();stopVideo();worker.shutdownNow();if(bitmap!=null){body.removeAllViews();bitmap.recycle();bitmap=null;}super.onDestroy();}

@@ -4,6 +4,8 @@
 
 完整开发流程见 [`DEVELOPMENT_WORKFLOW.md`](DEVELOPMENT_WORKFLOW.md)。重复流程已拆成项目级 Skills，位于 [`skills/`](skills/)；需求澄清使用 `openleaf-change-intake`，core 回归使用 `openleaf-core-regression`，构建使用 `openleaf-build-pipeline`，设备验收使用 `openleaf-device-gate`，交付记录使用 `openleaf-evidence-ledger`。
 
+Pull request 使用 [评审模板](.github/pull_request_template.md)。提交前写清 base/head/共同祖先、变更文件作用、工作区快照或提交 SHA、验收 ID、原始失败和修复后证据、回退步骤及发布边界。远端分支保护和 Required checks 只能以仓库设置与实际 PR 结果为准；本地分类通过不代表远端保护已启用。
+
 新增或实质修改源码时，使用中文注释说明文件和关键逻辑的职责，并在变更说明中逐个列出文件名及作用；新增代码按现有功能模块和平台边界拆分。详细约定与 Java、Kotlin、TypeScript 示例见 [`docs/DEVELOPMENT_CONVENTIONS.md`](docs/DEVELOPMENT_CONVENTIONS.md)。
 
 开发环境与 [CI](.github/workflows/android.yml) 对齐，使用 Node.js 22.x（至少 22.13.0）、npm、Python 3.12、JDK 17、Android SDK Platform 37.0 和 Build Tools 37.0.0。RN 启动入口依赖 NDK 27.0.12077973 和 CMake 3.22.1。项目使用 Gradle Wrapper 9.4.1 和 AGP 9.2.1 内置的 Kotlin 支持。`minSdk 26`、`targetSdk 35`、`compileSdk 37` 与版本号以 [app/build.gradle](app/build.gradle) 为准。使用 API 26 不提供的 Java 标准库方法前，需配置并验证 desugaring。
@@ -24,18 +26,22 @@ Windows 下核心测试无需模拟器，可直接运行自动发现的纯 JVM �
 python validation/run-core-tests.py
 ```
 
-首次构建或锁文件变化后运行 `npm ci`。RN 变更依次运行以下三项。Android 宿主读取 APK 内的 bundle，Gradle 不会自动刷新它。
+以下步骤适用于含 RN 的工作树。原生 `main` 的工具链、影子模式和必需检查见[两条开发线的区别](DEVELOPMENT_WORKFLOW.md#ci-变更类型门禁)。首次构建或锁文件变化后运行 `npm ci`。RN 变更先运行以下检查。Android 宿主读取 APK 内的 bundle，Gradle 不会自动刷新它。
 
 ```powershell
 npm test
 npm run typecheck
-npm run bundle:android
+python -B validation/check_rn_bundle.py
 ```
+
+提交前执行 `python -B validation/check_rn_bundle.py`。该命令和 Windows ASCII QA、CI 的应用构建一致：在 `build/` 下的独立空目录重打包并比较 SHA-256，保留原始输入。若不一致，先核实 Node 版本和锁文件安装，再执行 `npm run bundle:android` 并审查差异。不要在检查前自动覆盖原文件。
+
+所有生成 APK 的 CI 任务均安装锁定依赖并检查源码与 bundle；仅 Android 的任务仍跳过 RN 单测和类型检查。Gradle 使用通过比较的输入，构建后由 `validation/check-rn-apk.py` 核对包内字节和原生库。需要 MOBI 时按 [设备测试说明](TESTING.md) 启用专项验库。
 
 Android 变更执行 Debug 构建、单元测试和 Lint。若同时修改了 RN，先完成上述打包。
 
 ```powershell
-.\gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
+.\gradlew.bat --no-daemon :app:compileDebugAndroidTestJavaWithJavac :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
 python validation/check-rn-apk.py
 ```
 

@@ -22,7 +22,15 @@ adb -s <serial> logcat -b crash -d
 
 ## 安装隔离 QA 包示例
 
-验证 MOBI 前先检查 `adb -s <serial> shell getprop ro.product.cpu.abilist`。当前 [MOBI 构建配置](app/src/main/cpp/Application.mk) 仅提供 ARM64 和 ARMv7 组件。若模拟器首选 x86_64 且列表中有 `arm64-v8a`，将下方应用安装命令改为 `adb -s <serial> install -r --abi arm64-v8a app\build\outputs\apk\debug\app-debug.apk`，再查 `dumpsys package org.openleaf.reader.localreaderqa` 的 `primaryCpuAbi`。单独记录默认架构下的结果。仅支持 x86 的环境无法覆盖 MOBI 阅读。
+先用 `adb devices -l` 选定空闲的隔离设备，再查 `adb -s <serial> shell getprop ro.product.cpu.abilist`。安装参数无法给单架构 APK 增加缺失的库。Windows 上做完整冒烟时按设备选一个目标（下例为 x86_64，ARM64 用 `arm64-v8a`）：
+
+```powershell
+.\validation\build-current-ascii-android.ps1 -TargetAbi x86_64 -RequireMobi
+```
+
+脚本优先使用已有的 ARM 预编译库。缺库时用 [Android.mk](app/src/main/cpp/Android.mk) 只编目标 ABI，通过 [QA 专用配置](validation/mobi-qa.init.gradle) 将暂存目录 `build/mobi-lib` 加入 debug 包。`--require-mobi` 会拒绝缺库或空库。普通构建和 `-SnapshotOnly` 不能证明具备 MOBI 冒烟条件。
+
+在输出的暂存目录内执行下方安装命令。安装前核对 `output-metadata.json` 的 `applicationId`、版本和 `build/<运行名>/workspace-manifest.json` 中登记的 APK 摘要；安装后用 `dumpsys package` 核对 `primaryCpuAbi`、版本，并对 `pm path` 返回的 `base.apk` 计算 SHA-256。仅运行基础冒烟时无需安装测试 APK。以下 Gradle 命令供已有目标库、直接运行 instrumentation 时使用，已由脚本构建的包无需重打。
 
 ```powershell
 .\gradlew.bat --no-daemon -PlocalReaderQa :app:assembleDebug :app:assembleDebugAndroidTest --console=plain

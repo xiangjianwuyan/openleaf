@@ -27,6 +27,7 @@ import android.speech.tts.UtteranceProgressListener;
 
 import org.openleaf.reader.core.LazyChapterBook;
 import org.openleaf.reader.core.ProgressModel;
+import org.openleaf.reader.core.SourceOffset;
 import org.openleaf.reader.core.ReadingAnchor;
 import org.openleaf.reader.core.ReadingLedger;
 import org.openleaf.reader.core.SpeechText;
@@ -123,6 +124,10 @@ public final class TtsPlaybackService extends Service {
     private static volatile Snapshot snapshot = EMPTY;
     /** 当前服务里载入的书；供阅读页判断是否仍在后台写同一本书的位置。 */
     private static volatile String activeBookId;
+    /** 每次换源都替换令牌，暂停、调速和跨章不变。弹窗只持有令牌，不持有正文或服务。 */
+    private static volatile Object sourceToken = new Object();
+
+    static Object currentSourceToken() { return sourceToken; }
     /** 本次会话开书时的索引身份：暂停/跨章都不重算，关书即失效。 */
     private volatile TextIndexSpec sessionSpec;
     private static final CopyOnWriteArrayList<Listener> LISTENERS = new CopyOnWriteArrayList<>();
@@ -649,7 +654,8 @@ public final class TtsPlaybackService extends Service {
         try {
             LazyChapterBook.Section section = book.meta(chapter);
             int effective = Math.max(0, Math.min(offset, section.charCount));
-            long sourceOffset = section.sourceStart >= 0 ? section.sourceStart + effective : -1;
+            // 阅读页与朗读共用归一化正文坐标，旧索引的 sourceStart 只用于判断是否提供源位置。
+            long sourceOffset = section.sourceStart >= 0 ? SourceOffset.of(book, chapter, effective) : -1;
             ReadingAnchor anchor = ReadingAnchor.text(section.chapterKey, chapter, section.spineIndex,
                     sourceOffset, effective, false, 0f);
             SharedPreferences.Editor editor = context.getSharedPreferences(PREFS, 0).edit()
@@ -842,6 +848,9 @@ public final class TtsPlaybackService extends Service {
 
     private void closeSource() {
         settleStats(SystemClock.elapsedRealtime());
+        // 从书籍切到临时文本也会经过这里，旧书不能再响应阅读页的暂停或接续操作。
+        activeBookId = null;
+        sourceToken = new Object();
         if (source != null) {
             try { source.close(); } catch (RuntimeException ignored) { }
             source = null;
@@ -856,7 +865,8 @@ public final class TtsPlaybackService extends Service {
         index = -1;
         chapter = -1;
         bookId = null;
-        activeBookId = null;
+        // 通知仍可见的朗读弹窗立即撤下定时入口，不沿用 pause() 发布的旧书快照。
+        notifyListeners();
         stopForeground(true);
         stopSelf();
     }
@@ -877,7 +887,6 @@ public final class TtsPlaybackService extends Service {
             mediaSession = null;
         }
         io.shutdownNow();
-        activeBookId = null;
         resetStatics();
         super.onDestroy();
     }

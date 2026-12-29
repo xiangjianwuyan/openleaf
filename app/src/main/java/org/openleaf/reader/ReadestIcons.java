@@ -47,7 +47,21 @@ final class ReadestIcons {
         DOUBLE_RIGHT,
         BOOK_OPEN,
         CLOCK,
-        SPARKLES
+        SPARKLES,
+        PLAY,
+        PAUSE,
+        SHUFFLE,
+        REPEAT,
+        REPEAT_ONE,
+        MORE,
+        PLUS,
+        STOP,
+        LOCK,
+        UNLOCK,
+        ROTATE,
+        PIP,
+        FULLSCREEN,
+        CAPTIONS
     }
 
     private ReadestIcons() { }
@@ -241,6 +255,117 @@ final class ReadestIcons {
                     c.drawRoundRect(rect, 1.6f * u, 1.6f * u, stroke);
                     rect.set(16f * u, 12.5f * u, 19.5f * u, 18.8f * u);
                     c.drawRoundRect(rect, 1.6f * u, 1.6f * u, stroke);
+                    break;
+                }
+                case PLAY: {
+                    path.moveTo(9f * u, 6f * u);
+                    path.lineTo(18f * u, 12f * u);
+                    path.lineTo(9f * u, 18f * u);
+                    path.close();
+                    c.drawPath(path, fill);
+                    break;
+                }
+                case PAUSE: {
+                    c.drawRoundRect(new RectF(7f * u, 5f * u, 10.5f * u, 19f * u),
+                            1.2f * u, 1.2f * u, fill);
+                    c.drawRoundRect(new RectF(13.5f * u, 5f * u, 17f * u, 19f * u),
+                            1.2f * u, 1.2f * u, fill);
+                    break;
+                }
+                case SHUFFLE: {
+                    path.moveTo(4f * u, 7f * u);
+                    path.cubicTo(9f * u, 7f * u, 12f * u, 17f * u, 17f * u, 17f * u);
+                    path.moveTo(4f * u, 17f * u);
+                    path.cubicTo(9f * u, 17f * u, 12f * u, 7f * u, 17f * u, 7f * u);
+                    c.drawPath(path, stroke);
+                    path.moveTo(15f * u, 4.5f * u);
+                    path.lineTo(19.5f * u, 7f * u);
+                    path.lineTo(15f * u, 9.5f * u);
+                    path.moveTo(15f * u, 14.5f * u);
+                    path.lineTo(19.5f * u, 17f * u);
+                    path.lineTo(15f * u, 19.5f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                case REPEAT:
+                case REPEAT_ONE: {
+                    path.moveTo(7f * u, 8f * u);
+                    path.lineTo(17f * u, 8f * u);
+                    path.lineTo(14.5f * u, 5.5f * u);
+                    path.moveTo(17f * u, 8f * u);
+                    path.lineTo(14.5f * u, 10.5f * u);
+                    path.moveTo(17f * u, 16f * u);
+                    path.lineTo(7f * u, 16f * u);
+                    path.lineTo(9.5f * u, 13.5f * u);
+                    path.moveTo(7f * u, 16f * u);
+                    path.lineTo(9.5f * u, 18.5f * u);
+                    c.drawPath(path, stroke);
+                    if (kind == Kind.REPEAT_ONE) {
+                        text.setTextSize(8f * u);
+                        c.drawText("1", 12f * u, 14.2f * u, text);
+                    }
+                    break;
+                }
+                case MORE: {
+                    c.drawCircle(6.5f * u, 12f * u, 1.4f * u, fill);
+                    c.drawCircle(12f * u, 12f * u, 1.4f * u, fill);
+                    c.drawCircle(17.5f * u, 12f * u, 1.4f * u, fill);
+                    break;
+                }
+                case PLUS: {
+                    c.drawLine(12f * u, 5f * u, 12f * u, 19f * u, stroke);
+                    c.drawLine(5f * u, 12f * u, 19f * u, 12f * u, stroke);
+                    break;
+                }
+                case STOP: {
+                    c.drawRoundRect(new RectF(6f * u, 6f * u, 18f * u, 18f * u),
+                            2f * u, 2f * u, fill);
+                    break;
+                }
+                case LOCK:
+                case UNLOCK: {
+                    rect.set(5.5f * u, 10f * u, 18.5f * u, 19f * u);
+                    c.drawRoundRect(rect, 2f * u, 2f * u, stroke);
+                    rect.set(8f * u, 5f * u, 16f * u, 13f * u);
+                    c.drawArc(rect, 180f, kind == Kind.LOCK ? 180f : 100f, false, stroke);
+                    break;
+                }
+                case ROTATE: {
+                    path.moveTo(8f * u, 6f * u);
+                    path.lineTo(5f * u, 9f * u);
+                    path.lineTo(8f * u, 12f * u);
+                    path.moveTo(5.5f * u, 9f * u);
+                    path.cubicTo(7f * u, 5f * u, 14f * u, 4.5f * u, 17f * u, 8f * u);
+                    path.moveTo(16f * u, 18f * u);
+                    path.lineTo(19f * u, 15f * u);
+                    path.lineTo(16f * u, 12f * u);
+                    path.moveTo(18.5f * u, 15f * u);
+                    path.cubicTo(17f * u, 19f * u, 10f * u, 19.5f * u, 7f * u, 16f * u);
+                    c.drawPath(path, stroke);
+                    break;
+                }
+                // 四角扩展表示进入全屏；保留环形箭头专用于窗口转向。
+                case FULLSCREEN: {
+                    for (int i = 0; i < 4; i++) {
+                        c.drawLine(4*u, 4*u, 10*u, 4*u, stroke);
+                        c.drawLine(4*u, 4*u, 4*u, 10*u, stroke);
+                        c.rotate(90, 12*u, 12*u);
+                    }
+                    break;
+                }
+                case CAPTIONS: {
+                    rect.set(2*u, 5*u, 22*u, 19*u);
+                    c.drawRoundRect(rect, 2*u, 2*u, stroke);
+                    c.drawLine(6*u, 11*u, 11*u, 11*u, stroke);
+                    c.drawLine(14*u, 11*u, 18*u, 11*u, stroke);
+                    c.drawLine(6*u, 15*u, 18*u, 15*u, stroke);
+                    break;
+                }
+                case PIP: {
+                    rect.set(4.5f * u, 5.5f * u, 19.5f * u, 18.5f * u);
+                    c.drawRoundRect(rect, 2f * u, 2f * u, stroke);
+                    c.drawRoundRect(new RectF(11f * u, 12f * u, 18f * u, 17f * u),
+                            1f * u, 1f * u, fill);
                     break;
                 }
                 case CHEVRON_LEFT: {

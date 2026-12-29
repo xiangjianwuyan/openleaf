@@ -1,0 +1,461 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-26",
+  "workspace": {
+    "path": "C:/Users/欧阳/Documents/ChatGPT/openleaf/OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "dirty": true,
+    "candidate": "release-candidate-20261226",
+    "frozenAt": "2026-12-26T11:02:12.724699+08:00",
+    "manifestSha256": "e869b05c2865d3e001133ee2e1082fca41829fea4555e3b3e9ea72bf3061de22"
+  },
+  "change": {
+    "goal": "第2轮确认三条必查项；第3轮针对冻结候选核对并判定发布。",
+    "expected": "受支持清单可处理，悬挂统计不回滚有效数据，AI 外发有先行告知，密钥不入备份或日志。",
+    "actual": "合成版本、悬挂统计、假密钥抽查通过；扩展设置与 TXT 外发缺少前置告知，阻断发布。",
+    "rootCauseEvidence": "AI 共享开关可以从扩展页打开；单章摘要才引用 PRIVACY_NOTICE。翻译入口先排队再弹窗；实际请求层没有通过 AiRouter.selectMode。",
+    "files": [
+      "validation/fixtures/backup/BackupAiProbe.java",
+      "validation/fixtures/backup/prepare-probe.py",
+      "validation/evidence/backup-ai-r23-2026-12-26.json",
+      "报告/备份与AI隐私第2至3轮核对-2026-12-26.md"
+    ]
+  },
+  "environment": {
+    "os": "Windows 11 10.0.26300",
+    "jdk": "Microsoft OpenJDK 17.0.21.1",
+    "node": "26.13.1",
+    "gradle": "9.4.1",
+    "androidCompileSdk": "37",
+    "deviceModel": "sdk_gphone64_x86_64 (LeafBackupQA26, fresh AVD)",
+    "androidApi": "37",
+    "adbSerial": "emulator-5582",
+    "npm": "11.20.0",
+    "initialForeground": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity",
+    "databaseVersion": 20,
+    "backupManifestVersion": 6
+  },
+  "commands": [
+    "python validation/run-core-tests.py --output-dir build/backup-ai-r23-20261226/core",
+    "adb devices -l",
+    "adb -s emulator-5582 emu avd name",
+    "adb -s emulator-5582 shell pm list instrumentation",
+    "adb -s emulator-5582 shell dumpsys activity activities",
+    "adb -s emulator-5582 shell sha256sum <QA/test base.apk>",
+    "adb -s emulator-5582 shell am instrument -w -r org.openleaf.reader.localreaderqa/org.openleaf.reader.BackupRoundtripInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.BackupReadbackInstrumentation",
+    "adb -s emulator-5582 shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.AiReaderCancellationInstrumentation",
+    "python validation/fixtures/backup/prepare-probe.py --source build/release-candidate-20261226/source-snapshot --name r23-probe26",
+    "[build/r23-probe26; profile_alias] gradlew.bat --offline --no-daemon --max-workers=2 -PlocalReaderQa :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests org.openleaf.reader.AiHttpTransportTest --console=plain",
+    "adb -s emulator-5582 install -r -t build/r23-probe26/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+    "adb -s emulator-5582 shell am instrument -w -r org.openleaf.reader.localreaderqa.test/org.openleaf.reader.BackupAiProbe",
+    "adb -s emulator-5582 logcat -d -b all -v threadtime (count in memory only)",
+    "adb -s emulator-5582 shell am start -W -S -n org.openleaf.reader.localreaderqa/org.openleaf.reader.MainActivity --es openleaf.extra.legacyEntry plugin",
+    "adb -s emulator-5582 exec-out uiautomator dump /dev/tty",
+    "adb -s emulator-5582 exec-out screencap -p",
+    "python -B -m unittest discover -s validation -p test_classify_change_types.py",
+    "python validation/classify_change_types.py --paths-file build/backup-ai-r23-20261226/paths.json --evidence build/backup-ai-r23-20261226/classification.json",
+    "[work] python validation/run-core-tests.py --output-dir build/r23-core",
+    "[work] npm ci --no-audit --no-fund",
+    "[work] npm test",
+    "[work] npm run typecheck",
+    "[work] npm run bundle:android",
+    "[work; profile_alias] gradlew.bat --no-daemon --offline --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain",
+    "[work] python validation/check-rn-apk.py",
+    "python validation/require_checks.py (local-checks.json via CHECK_RESULTS)"
+  ],
+  "checks": [
+    {
+      "id": "CORE-W",
+      "name": "工作区 core 类",
+      "status": "PASS",
+      "passed": 161,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/core/results.json"
+      ]
+    },
+    {
+      "id": "CORE-C",
+      "name": "冻结候选 core 类",
+      "status": "PASS",
+      "passed": 161,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/work/build/r23-core/results.json"
+      ]
+    },
+    {
+      "id": "B-RT",
+      "name": "候选备份往返",
+      "status": "PASS",
+      "passed": 8,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/BackupRoundtripInstrumentation.log"
+      ]
+    },
+    {
+      "id": "B-RB",
+      "name": "候选导出读回与恢复边界",
+      "status": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/BackupReadbackInstrumentation.log"
+      ]
+    },
+    {
+      "id": "AI-CANCEL",
+      "name": "候选阅读器 AI 取消（未发网）",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/AiReaderCancellationInstrumentation.log"
+      ]
+    },
+    {
+      "id": "B-VER-FK",
+      "name": "合成版本门禁及支持版本悬挂统计提交",
+      "status": "PASS",
+      "passed": 9,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/BackupAiProbe.log"
+      ]
+    },
+    {
+      "id": "B-HIST",
+      "name": "真实历史备份跨版恢复",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "未取得 ol037 backup-v6.zip 与真实旧版导出；派生包沿用合成 v6 形状。",
+      "evidence": []
+    },
+    {
+      "id": "B-UI",
+      "name": "悬挂提示可见性、非统计表坏引用",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "已检查非致命 Issue，未通过界面导入含悬挂行的样本。",
+      "evidence": []
+    },
+    {
+      "id": "AI-NOTICE",
+      "name": "共享配置与 TXT 翻译、导图外发告知",
+      "status": "FAIL",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "共享开关可直接启用；TXT 翻译先排队，章节导图缺发送范围说明。",
+      "evidence": [
+        "build/backup-ai-r23-20261226/extensions-api.xml",
+        "build/backup-ai-r23-20261226/ai-config.xml",
+        "build/backup-ai-r23-20261226/ai-config.png",
+        "build/backup-ai-r23-20261226/AiReaderCancellationInstrumentation.log"
+      ]
+    },
+    {
+      "id": "AI-KEY",
+      "name": "保存假 key 后全项导出逐条扫描及本次日志扫描",
+      "status": "PASS",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/BackupAiProbe.log",
+        "build/backup-ai-r23-20261226/key-log-scan.json",
+        "build/backup-ai-r23-20261226/after-cancel.json"
+      ]
+    },
+    {
+      "id": "AI-NET",
+      "name": "成功响应、服务端错误及崩溃等日志",
+      "status": "NOT RUN",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "限受控回环失败和取消，未连接外部模型。",
+      "evidence": []
+    },
+    {
+      "id": "QA-STATE",
+      "name": "取消测试结束后配置还原",
+      "status": "FAIL",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "新 AVD 仍有取消夹具假 key，清除后已回读；不代表泄漏。",
+      "evidence": [
+        "build/backup-ai-r23-20261226/after-cancel.json",
+        "build/backup-ai-r23-20261226/after-ui-clear.json",
+        "build/backup-ai-r23-20261226/ai-config.xml"
+      ]
+    },
+    {
+      "id": "AI-HTTP",
+      "name": "AI 传输本地单测",
+      "status": "PASS",
+      "passed": 5,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/probe-build-alias.log",
+        "build/backup-ai-r23-20261226/work/app/build/test-results/testDebugUnitTest/TEST-org.openleaf.reader.AiHttpTransportTest.xml"
+      ]
+    },
+    {
+      "id": "RN",
+      "name": "候选 RN 测试、类型及 bundle",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/candidate-rn.log",
+        "build/backup-ai-r23-20261226/candidate-typecheck.log",
+        "build/backup-ai-r23-20261226/candidate-bundle.log"
+      ]
+    },
+    {
+      "id": "ANDROID",
+      "name": "候选副本构建、单测、Lint、四 ABI 与本地 required checks",
+      "status": "PASS",
+      "passed": 55,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/backup-ai-r23-20261226/candidate-gradle.log",
+        "build/backup-ai-r23-20261226/candidate-apk.log",
+        "build/backup-ai-r23-20261226/classification.json",
+        "build/backup-ai-r23-20261226/local-checks.json",
+        "build/backup-ai-r23-20261226/required.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/lane-apk-20261226/work/app/build/outputs/apk/debug/app-debug.apk",
+      "role": "qa",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "600e760ee202eb99a001d433335f447d1ed2c105855e0e6968b3f73b2538db78",
+      "deviceShaVerified": true
+    },
+    {
+      "path": "build/lane-apk-20261226/work/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "role": "androidTest",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "versionName": null,
+      "versionCode": null,
+      "sha256": "636dfe7e26106c40fe32ec4dd5aa15d804e92f2354a83613bff918ed54d46156",
+      "deviceShaVerified": true
+    },
+    {
+      "path": "build/r23-probe26/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+      "role": "separate probe test APK only",
+      "packageName": "org.openleaf.reader.localreaderqa.test",
+      "sha256": "499d105fd4c9a41f40fe2e6a58c68e36fc50ab9935173a25270e67478e81d561",
+      "deviceShaVerified": true
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "validation/fixtures/backup/corrupt-bad-hash.zip",
+      "sha256": "a4dc741dc9efddb7fbbf72e3ebd38b361d51c9dd6ca37d11ad3dfd83ffeac2cc"
+    },
+    {
+      "path": "validation/fixtures/backup/corrupt-bad-json.zip",
+      "sha256": "ec63599debed4f53a6dcc9e36eac84c081aee6337384b1ac937d01c045134af5"
+    },
+    {
+      "path": "validation/fixtures/backup/corrupt-truncated.zip",
+      "sha256": "3bb55f60c59b826fc0b5f5f45a87302c2437176a0761169ba3caf7e6dc131751"
+    },
+    {
+      "path": "validation/fixtures/backup/current-v6-valid.zip",
+      "sha256": "b4390a69db4f295c27af1e7d0c312a3aa452379f9dc031c5e247f81072a9b149"
+    },
+    {
+      "path": "validation/fixtures/backup/historical-v4-synthetic.zip",
+      "sha256": "4c53584985c9870bef760c31c327f1abea8349393af705880b9ace6232cd4b63"
+    },
+    {
+      "path": "validation/fixtures/backup/historical-v5-synthetic.zip",
+      "sha256": "8389d586e743b7044e330bf77e35dde023d4f23ac87d8981e94e5f36b97b769e"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v-1.zip",
+      "sha256": "93b934e6bf3a54a246f9668ee7cf473f69df63e854b986ba42b241857c86730b",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v0.zip",
+      "sha256": "54d909ac6a332b48b21681870f7ced68165547c2f58e81a4e3db0a089e7d097f",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v1.zip",
+      "sha256": "c48e19c7963153eee82a61bc25b3a984f1e40e1b14536cf9b0eb8e81f6eb2cce",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v2.zip",
+      "sha256": "1b266a9f4ba371ed1051c6dc45f4b2c246a2178cfe6d8f17c3e3f2468f4968b9",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v3.zip",
+      "sha256": "6f687692c893360270a5930ddd2a8f137e3fdef07a62365b23c7b8b236211959",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v4.zip",
+      "sha256": "bd6629b036b613eae09fbff27a2ea7450fa0af35b3dcaf4050885272cd987cf3",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v5.zip",
+      "sha256": "e0b070fe69ab934bf4f5d3769e4b171a299f92d7db6914230bc312b4982247f2",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v6.zip",
+      "sha256": "d41cfbfbf8059848a05fa9bfacfae8b4fc441f0ab23eaadbe134a866ddf293ad",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    },
+    {
+      "path": "build/r23-probe26/app/src/androidTest/assets/v7.zip",
+      "sha256": "a89e2b17d3253e188d9ba6dbafb47e53e7e000a4dce441f27785a1cbbfade60e",
+      "type": "synthetic version + 2 orphan reading_time rows"
+    }
+  ],
+  "limitations": [
+    "模拟器和合成数据；非历史本体、真实云盘、OEM 迁移或个人库。",
+    "AI 取消、传输测试与密钥排查互不替代；零命中只适用于本次哨兵和采集范围。",
+    "工作区与候选分开取证；设备原 QA 包未改，额外九例使用替换的测试 APK。",
+    "Prefab 首次 CXX1429，profile_alias 重跑通过；npm 离线缓存缺失后标准安装通过。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false,
+    "decision": "BLOCKED",
+    "blockingCheck": "AI-NOTICE",
+    "signedReleaseBuilt": false
+  },
+  "timeZone": "Asia/Shanghai",
+  "sourceComparison": {
+    "app/src/main/java/org/openleaf/reader/AiClient.java": {
+      "candidate": "50dd0fcc889d633babbe2ec419aa78b7dea240a400608bfc65cef30a7e19190e",
+      "workspace": "50dd0fcc889d633babbe2ec419aa78b7dea240a400608bfc65cef30a7e19190e"
+    },
+    "app/src/main/java/org/openleaf/reader/AiHttpTransport.java": {
+      "candidate": "06704bfea1a4fda31ddb819ae3492361121c548c003b443c05020b00313ba7c8",
+      "workspace": "06704bfea1a4fda31ddb819ae3492361121c548c003b443c05020b00313ba7c8"
+    },
+    "app/src/main/java/org/openleaf/reader/ExtensionScreen.java": {
+      "candidate": "c6a979740342c0f4a5c2349eb4cc1d7f84747754f46148766376a3632218cb1c",
+      "workspace": "c6a979740342c0f4a5c2349eb4cc1d7f84747754f46148766376a3632218cb1c"
+    },
+    "app/src/main/java/org/openleaf/reader/ReaderActivity.java": {
+      "candidate": "621f8ea502eb4f35107514775194fcd638a507f99f218fa651a99589931a6e73",
+      "workspace": "245044f90385e200e3483282dc326f490c42456b884648abca425f7521997a3c",
+      "sameAiBlockSha256": "1a999bd674605659e34e6c15b6c64ede92555fad44d6a1a18cdf3a0bfee09b95"
+    },
+    "app/src/main/java/org/openleaf/reader/TextCleanerActivity.java": {
+      "candidate": "7a1b1c3fc334ff2051958aa160cc0fe559bd3bbb8fc9663b66da44a0c6d0d541",
+      "workspace": "7a1b1c3fc334ff2051958aa160cc0fe559bd3bbb8fc9663b66da44a0c6d0d541"
+    },
+    "app/src/main/java/org/openleaf/reader/EpubActivity.java": {
+      "candidate": "080bfd3433bba2e3add27e0c9233d962e8cee98ee3a1c5ad097d66c54cfd3488",
+      "workspace": "080bfd3433bba2e3add27e0c9233d962e8cee98ee3a1c5ad097d66c54cfd3488"
+    },
+    "app/src/main/java/org/openleaf/reader/LibraryRestore.java": {
+      "candidate": "ebe7e47bece715051f001c27dcfe2349f493f7f73e7f5608a292ca83fa7384ca",
+      "workspace": "ebe7e47bece715051f001c27dcfe2349f493f7f73e7f5608a292ca83fa7384ca"
+    },
+    "app/src/main/java/org/openleaf/reader/LibraryBackup.java": {
+      "candidate": "fe7af06fd155df45cb6d6d0c995b9496706e7194c7f9b5851987212920a52e5c",
+      "workspace": "fe7af06fd155df45cb6d6d0c995b9496706e7194c7f9b5851987212920a52e5c"
+    },
+    "app/src/main/java/org/openleaf/reader/BackupActivity.java": {
+      "candidate": "ae2e610e1d4d879326ac8a9843d98d5b9e763024f96464d126a8d240ce8b05e2",
+      "workspace": "ae2e610e1d4d879326ac8a9843d98d5b9e763024f96464d126a8d240ce8b05e2"
+    },
+    "app/src/main/java/org/openleaf/reader/core/BackupManifest.java": {
+      "candidate": "eb8cac28b42ade746fe411ce19a693bcce4c0abcaebe0737c6fcf578e54119c2",
+      "workspace": "eb8cac28b42ade746fe411ce19a693bcce4c0abcaebe0737c6fcf578e54119c2"
+    },
+    "app/src/main/java/org/openleaf/reader/core/BackupRestoreGuard.java": {
+      "candidate": "f7eef5401d6d75b0bec7624b4948fdda8c647b44c8990b22bdcb2b3cf929bb58",
+      "workspace": "f7eef5401d6d75b0bec7624b4948fdda8c647b44c8990b22bdcb2b3cf929bb58"
+    },
+    "app/src/main/java/org/openleaf/reader/core/AiAssist.java": {
+      "candidate": "f55959757c9a7e9a70e654c23947438932824eb581d96a2e5ea1c787df4792dc",
+      "workspace": "f55959757c9a7e9a70e654c23947438932824eb581d96a2e5ea1c787df4792dc"
+    },
+    "app/src/main/java/org/openleaf/reader/core/AiRouter.java": {
+      "candidate": "e94647d992452525b614e9129fac01cc8cdb7e4051d002445beb65583b0de155",
+      "workspace": "e94647d992452525b614e9129fac01cc8cdb7e4051d002445beb65583b0de155"
+    }
+  },
+  "coreExclusions": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  },
+  "logScan": {
+    "serial": "emulator-5582",
+    "pid": 5157,
+    "buffer": "all",
+    "begin": "12-26 12:17:43.314  5157  5170 I LeafProbe: audit-window-begin",
+    "end": "12-26 12:17:43.490  5157  5170 I LeafProbe: audit-window-end",
+    "windowLines": 2,
+    "pidWindowLines": 2,
+    "retainedLines": 63054,
+    "markerHits": 0,
+    "authorizationBearerLinesInWindow": 0
+  },
+  "cancellationResidue": {
+    "fixturePresent": true,
+    "enabled": true,
+    "testEndpoint": true,
+    "retainedLines": 69468,
+    "fixtureLogHits": 0,
+    "fixtureKeyAbsentAfterUiClear": true
+  },
+  "checkedAt": "2026-12-26T12:26:41+08:00",
+  "evidenceHashes": {
+    "build/backup-ai-r23-20261226/core/results.json": "ebe7573cfcddbda32bdf745c7fc14c19e4231a4955f73e90be55b9693354cc87",
+    "build/backup-ai-r23-20261226/work/build/r23-core/results.json": "a2975bbdd59c38bd18120bcaace23e841cb4d7298de2e0879f57a62f4996e86e",
+    "build/backup-ai-r23-20261226/BackupRoundtripInstrumentation.log": "db297bf1ab258f9945da06551ef575b54d9b5432a7af3b6129f4f3760bb924fe",
+    "build/backup-ai-r23-20261226/BackupReadbackInstrumentation.log": "528d54df2017c866be33a3a415f31b0440e80911ff24bb3e53dec86dcbd3e8b7",
+    "build/backup-ai-r23-20261226/AiReaderCancellationInstrumentation.log": "7f2329260b8a21d320d0b535b40da5a75eb64669e7244200ae87346928c8416c",
+    "build/backup-ai-r23-20261226/BackupAiProbe.log": "2045925bbbf8cf6b91e965817b024196a999ba7686d7178743a0f319ddc84894",
+    "build/backup-ai-r23-20261226/extensions-api.xml": "068ff3282a1d118d6a6df724a601caaf9c1205fb0ce40b47f5e74ca74269ea5f",
+    "build/backup-ai-r23-20261226/ai-config.xml": "f6eb8c77e3d59f70d4d15386c79f2307eb3e1d4aaecad052705d1dbed0d47f38",
+    "build/backup-ai-r23-20261226/ai-config.png": "784fc811877438ef82ebd8fdf1e79ddfe7ab6037ff36696d22fc8985060bae75",
+    "build/backup-ai-r23-20261226/key-log-scan.json": "cb72434487f3cd170f5315ba1862b52988bc131aecbeb5ac63ef728b1317ba04",
+    "build/backup-ai-r23-20261226/after-cancel.json": "83ae697b78ce2711714f7687bec57fb31836ab546499c6da856f75c444a2cb33",
+    "build/backup-ai-r23-20261226/after-ui-clear.json": "8be3da17f5cd12ffb870c73ed28636b4627ac05a5dfff8d8e3272701c5454f35",
+    "build/backup-ai-r23-20261226/probe-build-alias.log": "b8de0603b57505a9e1c681acdd4e8e259b34416a49538c711d3a27996c1b469f",
+    "build/backup-ai-r23-20261226/work/app/build/test-results/testDebugUnitTest/TEST-org.openleaf.reader.AiHttpTransportTest.xml": "4be1d319e936e53c345c395c4337c496afad0158eb493e1d01d64ff8cf25dd48",
+    "build/backup-ai-r23-20261226/candidate-rn.log": "90913b2d0bdc2c500ac83970299114f3f0ca60ec660c4154a568302836337122",
+    "build/backup-ai-r23-20261226/candidate-typecheck.log": "8345510a797092144833379d7a65654139c23904b7957025feaf41203a5d0034",
+    "build/backup-ai-r23-20261226/candidate-bundle.log": "e9147fa1aff022fbe98da8a5459b0c07a568844d9499e4e06278cb51ac729a3a",
+    "build/backup-ai-r23-20261226/candidate-gradle.log": "db8f4adf97a27a6bd7ba1ce5cf6dd221e710bd35cdf2e3f96493882f4470a888",
+    "build/backup-ai-r23-20261226/candidate-apk.log": "fa8fb56e0ae2b474ca4f1d2b32392d0d447173058285ac2c422980ccf8832fe2",
+    "build/backup-ai-r23-20261226/classification.json": "83063e81b954f136659f445da14626f2a93f9d45bd2bf02330961778feb54e95",
+    "build/backup-ai-r23-20261226/local-checks.json": "6f0d5e1c651b034d4875878065f73750241bd5592e9cbb02eaf06a275657882c",
+    "build/backup-ai-r23-20261226/required.log": "666b7b29d8e5bd24d2395611635ec79bd4e1a12658d06c741d99398bc868e42a"
+  }
+}

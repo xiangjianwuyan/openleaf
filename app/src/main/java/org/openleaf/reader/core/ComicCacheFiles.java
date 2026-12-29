@@ -9,7 +9,9 @@ import java.util.Locale;
 public final class ComicCacheFiles {
     private ComicCacheFiles() {}
 
-    private static final String READY = "complete.v1";
+    // v6 及更早版本可能因未读取 Unicode Path 而漏页或分错章。只重建可再生的页缓存，
+    // 不更改归档键与书库指纹；页序未变的章节仍能匹配历史进度。
+    private static final String READY = "complete.v7";
 
     /** A single-byte marker is published only after the index and all pages are written. */
     public static void publish(File directory, boolean split) throws java.io.IOException {

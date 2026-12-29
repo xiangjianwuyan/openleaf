@@ -1,6 +1,8 @@
 # Local tools, SDK and credentials
 .tools/
 .gradle/
+/.gradle-task-home/
+/.android-task-home/
 .idea/
 local.properties
 *.iml
@@ -8,6 +10,9 @@ local.properties
 *.keystore
 keystore.properties
 # Generated output
+hs_err_pid*.log
+replay_pid*.log
+__pycache__/
 **/build/
 **/.cxx/
 node_modules/
@@ -20,3 +25,5 @@ core-tests/features/
 *.apk
 *.aab
 .DS_Store
+# Local QA evidence and session memory
+.workbuddy/

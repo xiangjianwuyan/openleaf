@@ -17,41 +17,42 @@ description: 按 OpenLeaf 的 RN、TypeScript、Android 和 QA 包变更面运�
 
 ## 执行
 
-首次构建或锁文件变更后运行 `npm ci`。RN/TypeScript 变更先执行下列命令，再构建 Android。
+以下命令适用于有 `package.json` 的 RN 工程；原生 `main` 按目标分支工作流验收。首次构建或锁文件变更后运行 `npm ci`。RN/TypeScript 变更先执行下列命令，再构建 Android。
 
 ```powershell
 npm test
 npm run typecheck
-npm run bundle:android
+python -B validation/check_rn_bundle.py
 ```
 
-CI 使用锁文件执行 `npm ci`，随后运行以上三项；本地和 CI 的 core 回归均调用 `python validation/run-core-tests.py`。bundle 生成 Android 源资源，后续 Gradle 构建使用同一轮生成的 bundle。
+CI 构建 Android 前执行 `npm ci` 和独立重打比对，选中 RN 时另跑测试及类型检查。保留原始输入；只有确认需要更新时才运行 `npm run bundle:android`、审查差异并重新比对。core 回归调用 `python validation/run-core-tests.py`。
 
 Android 构建前检查 `app/src/main/assets/index.android.bundle` 存在且非空。仅 Android 变更可使用已提交的 bundle。若启用了 `externalNativeBuild`，按 `app/build.gradle` 的版本安装 NDK 和 CMake。
 
-Android 变更至少运行以下命令。
+只检查代码、单测和 Lint 时使用编译任务。CI 全量构建另执行 `:app:assembleDebug` 和 APK 校验。
 
 ```powershell
-.\gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
+.\gradlew.bat --no-daemon :app:compileDebugAndroidTestJavaWithJavac :app:testDebugUnitTest :app:lintDebug --console=plain
 ```
 
 默认 Debug 构建后运行 `python validation/check-rn-apk.py`，核对四种 ABI 的运行库及包内 bundle。Windows 中文路径出现 Prefab `CXX1429` 时，可用 `python validation/build-android-windows.py` 执行临时盘符下的 Gradle 检查。
 
-需要设备验收时构建隔离 QA 包：
+需要设备验收时按[设备测试说明](../../TESTING.md)选择 ABI；Windows 模拟器完整阅读冒烟使用：
 
 ```powershell
-.\gradlew.bat --no-daemon -PlocalReaderQa :app:assembleDebug --console=plain
+.\validation\build-current-ascii-android.ps1 -TargetAbi x86_64 -RequireMobi
 ```
 
-按变更面追加 `assembleDebugAndroidTest` 或指定 instrumentation；不要为了“看起来全绿”运行与变更无关的大套件。
+此脚本已构建设备测试 APK。基础冒烟只安装应用包；按变更面追加指定 instrumentation。安装前后核验清单、包名、ABI 和 APK 摘要。
 
 ## 变更类型门禁
 
 先按[工作流](../../DEVELOPMENT_WORKFLOW.md#ci-变更类型门禁)核对影响面。改动路径规则、CI 或汇总逻辑时，在项目根目录运行门禁自测。完整 Git 仓库可再传入两个完整提交 SHA 复现 PR 分类。
 
 ```powershell
-python -B -m unittest discover -s validation -p 'test_classify_change_types.py' -v
+python -B -m unittest discover -s validation -p 'test_*.py' -v
 python validation/classify_change_types.py --event pull_request --base <base-sha> --head <head-sha>
+python -B validation/validate_archive.py build/change-gate/classification.json
 ```
 
 push 使用 `--event push`。没有 Git 元数据时用 `--paths-file <文件>` 读取 UTF-8 JSON 路径数组，例如 `["rn-shell/index.js"]`，路径采用仓库相对路径和 `/`。追加 `--shadow` 可保留建议模式并选择全量。核查 `build/change-gate/classification.json` 的 `mode`、`reason`、`paths`，特别检查删除、改名两端和跨层契约。无可信差异就运行全量。分类任务本身失败时，即使其他任务通过也应判 `FAIL`。

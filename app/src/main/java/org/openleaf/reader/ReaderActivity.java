@@ -24,6 +24,10 @@ import org.openleaf.reader.core.EyeCareReminder;
 import org.openleaf.reader.core.ThemeSchemeStore;
 import org.openleaf.reader.core.LazyChapterBook;
 import org.openleaf.reader.core.ProgressModel;
+import org.openleaf.reader.core.ReaderJumpHistory;
+import org.openleaf.reader.core.ReaderJumpHistory.Move;
+import org.openleaf.reader.core.ReaderNavigationState;
+import org.openleaf.reader.core.ReaderRecordTarget;
 import org.openleaf.reader.core.AnchorResolver;
 import org.openleaf.reader.core.AnnotationLabels;
 import org.openleaf.reader.core.ReadingAnchor;
@@ -139,8 +143,6 @@ public final class ReaderActivity extends Activity {
     // 全局页码：由字符进度按当前排版密度派生，布局改变时重算，不进锚点。
     private int statusPage = 1;
     private int statusPageTotal = 1;
-    private long[] pagePrefixChars;  // pagePrefixChars[i] = 第 i 章之前的累计字符数
-    private long pageTotalChars;
     private final Runnable statusClock = new Runnable() {
         @Override public void run() {
             if (!readerResumed) return;
@@ -229,9 +231,16 @@ public final class ReaderActivity extends Activity {
             }
             @Override public void onDestroyActionMode(android.view.ActionMode mode) {
                 actions.onDestroyActionMode(mode);
-                if (owner.getText() instanceof android.text.Spannable) {
-                    android.text.Selection.removeSelection((android.text.Spannable) owner.getText());
-                }
+                // 系统选词菜单可能稍后接管同一选区，先销毁备用菜单再创建系统菜单。
+                // 等本次菜单切换完成后，只清理无人接管且正文和范围都未改变的旧选区。
+                if (!(owner.getText() instanceof android.text.Spannable selected)) return;
+                int start = owner.getSelectionStart(), end = owner.getSelectionEnd();
+                owner.post(() -> {
+                    if (owner == text && !readerSelectionActive && owner.getText() == selected
+                            && owner.getSelectionStart() == start && owner.getSelectionEnd() == end) {
+                        android.text.Selection.removeSelection(selected);
+                    }
+                });
             }
             @Override public void onGetContentRect(android.view.ActionMode mode, View view, android.graphics.Rect out) {
                 android.text.Layout layout = owner.getLayout();
@@ -258,8 +267,30 @@ public final class ReaderActivity extends Activity {
     private Button previousRead, nextRead;
     private TextView readerTitle, readerSubtitle;
     private ReadestReaderChrome readestChrome;
-    private final java.util.ArrayDeque<int[]> jumpBackStack = new java.util.ArrayDeque<>();
-    private final java.util.ArrayDeque<int[]> jumpForwardStack = new java.util.ArrayDeque<>();
+    /** 历史保留原文锚点而非排版页码；滚屏还需还原首行的裁剪比例和章末位置。 */
+    private final class TextJump {
+        final int section = chapter, offset = pendingOffset;
+        // 仅保存在本次会话中；一处原文替换成多行时，用它区分同一锚点下的各行或各页。
+        final int displayOffset;
+        final float fraction = pendingLineFraction;
+        // 持久进度允许 4dp 的读完容差，但会话历史必须保留真实像素位置；
+        // 否则从目录/书签/标注返回时，章尾附近的视口会被吸附到真正末屏。
+        final boolean bottom = horizontalPages ? pendingBottom : scroll.getScrollY() > 0
+                && scroll.getScrollY() + scroll.getHeight() >= text.getHeight();
+        // 尚未滚过上边距时，字符与行内比例都为零，需要额外保留边距内的位移。
+        final int scrolledPadding = !horizontalPages && scroll.getScrollY() <= text.getPaddingTop()
+                ? scroll.getScrollY() : 0;
+
+        TextJump(int displayOffset) {
+            this.displayOffset = displayOffset;
+        }
+
+        void restorePadding() {
+            if (!horizontalPages && scrolledPadding > 0 && !bottom)
+                scroll.scrollTo(0, Math.min(scrolledPadding, text.getPaddingTop()));
+        }
+    }
+    private final ReaderJumpHistory<TextJump> jumpHistory = new ReaderJumpHistory<>(32);
     private ReaderPaging readerPages;
     private boolean horizontalPages;
     private int pageMotion, pageIndex, pageAnchor, enterPageDirection;
@@ -420,15 +451,10 @@ public final class ReaderActivity extends Activity {
                     book = parsed;
                     displayedSource = sourceAtOpen;
                     displayedSourceSha = sourceShaAtOpen;
-                    progressModel = new ProgressModel(book);
-                    rebuildPageModel();
+                    resetProgressModel();
                     chapter = Math.max(0, Math.min(chapter, book.size() - 1));
-                    int[] mappedOffset = new int[]{pendingOffset};
                     if (savedAnchor != null) {
-                        chapter = resolveAnchor(savedAnchor, mappedOffset);
-                        pendingOffset = mappedOffset[0];
-                        pendingBottom = savedAnchor.atEnd;
-                        pendingLineFraction = savedAnchor.lineFraction;
+                        applyReadingAnchor(savedAnchor);
                     } else if (legacyAnchor >= 0) {
                         int found = 0;
                         for (int i = 1; i < book.size() && book.meta(i).sourceStart <= legacyAnchor; i++) found = i;
@@ -638,6 +664,7 @@ public final class ReaderActivity extends Activity {
         text.setCustomSelectionActionModeCallback(new android.view.ActionMode.Callback() {
             public boolean onCreateActionMode(android.view.ActionMode mode, android.view.Menu menu) {
                 readerSelectionActive = true;
+                if (readestChrome != null) readestChrome.syncDynamicState();
                 scroll.setSelectionActive(true);
                 menu.add(0, 1, 0, "高亮");
                 menu.add(0, 4, 1, "划线");
@@ -674,6 +701,7 @@ public final class ReaderActivity extends Activity {
             }
             public void onDestroyActionMode(android.view.ActionMode mode) {
                 readerSelectionActive = false;
+                if (readestChrome != null) readestChrome.syncDynamicState();
                 scroll.setSelectionActive(false);
                 if (verticalText != null) verticalText.clearVerticalSelectionAnchor();
             }
@@ -731,11 +759,11 @@ public final class ReaderActivity extends Activity {
         stage.addView(bottomChrome, new android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM));
         scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
             if (restoring || horizontalPages) return;
-            if (immersiveEnabled && !fullscreen) {
+            if (immersiveEnabled && !fullscreen && !readestChrome.isPanelOpen()) {
                 if (y > oy + 6 && y > Ui.dp(this, 160)) setChromeVisible(false);
                 else if (y < oy - 6) setChromeVisible(true);
             }
-            save();
+            savePosition(true);
             noteInteraction();
         });
         scroll.setOnTouchListener((v, event) -> {
@@ -784,18 +812,124 @@ public final class ReaderActivity extends Activity {
 
 
 
-    private void jumpToPosition(int targetChapter, int targetOffset, boolean recordHistory) {
-        if (book == null || targetChapter < 0 || targetChapter >= book.size()) return;
-        if (recordHistory && (targetChapter != chapter || Math.abs(targetOffset - pendingOffset) > 120)) {
-            if (jumpBackStack.size() >= 32) jumpBackStack.removeLast();
-            jumpBackStack.push(new int[]{chapter, Math.max(0, pendingOffset)});
-            jumpForwardStack.clear();
+    /** 先保存屏幕上真正可见的来源；目标完成排版后才移动历史栈。 */
+    private void jumpToPosition(int target, int offset, boolean bottom, int page, Move move) {
+        if (book == null || restoring || readerSelectionActive) return;
+        TextJump entry = jumpHistory.target(move);
+        if (move != Move.NEW && entry == null) return;
+        float fraction = 0;
+        if (entry != null) {
+            target = entry.section;
+            offset = entry.offset;
+            bottom = entry.bottom;
+            fraction = entry.fraction;
         }
-        save();
+        if (target < 0 || target >= book.size()) return;
+        stopScrollPage();
+        int displayOffset = savePosition(false);
+        TextJump source = new TextJump(displayOffset);
+        int origin = horizontalPages ? pageIndex : scroll.getScrollY();
+        // 重新跳到相同的实际页面时不触发排版，也不破坏前进记录。
+        if (entry == null && target == chapter && projection != null && text.getLayout() != null) {
+            if (horizontalPages && readerPages != null) {
+                int pos = projection.displayOffset(offset);
+                int destination = page >= 0 ? page : bottom ? readerPages.count() - 1
+                        : verticalReadingEnabled() ? verticalText.verticalPageForOffset(pos)
+                        : readerPages.pageForLine(text.getLayout().getLineForOffset(pos));
+                if (destination == pageIndex) return;
+            } else if (bottom ? !scroll.canScrollVertically(1) : offset == 0 && origin == 0) return;
+        }
         noteInteraction();
-        chapter = targetChapter;
-        showChapter(Math.max(0, targetOffset), false, 0f);
-        if (readestChrome != null) readestChrome.syncDynamicState();
+        chapter = target;
+        showChapter(Math.max(0, offset), bottom, fraction, page, entry, () -> {
+            int current = horizontalPages ? pageIndex : scroll.getScrollY();
+            jumpHistory.commit(move, source, source.section != chapter || origin != current);
+        });
+        if (projection == null) {
+            // 读章失败已提示，立即用源锚点恢复；新一轮排版令失败目标的回调失效。
+            chapter = source.section;
+            showChapter(source.offset, source.bottom, source.fraction, -1, source, null);
+        }
+    }
+
+    // 记录 ID 对应的原文锚点不可编辑。只缓存本次目录中需要辨别旧格式的书签，避免反复读取摘录。
+    private final Map<String, ReaderRecordTarget> bookmarkTargets = new java.util.HashMap<>();
+
+    /** 只投影本地 TXT/MD；在线章节的占位长度和图文 CFI 都不是连续的文本坐标。 */
+    private AnnotationStore.Record recordInDirectory(AnnotationStore.Record record) {
+        AnnotationStore.Anchor a = record.anchor;
+        if (book == null || !supportsPaging() || a.hasEpubCfi()) return record;
+        ReaderRecordTarget target;
+        if (AnnotationStore.TYPE_BOOKMARK.equals(record.type) && a.start > 0 && a.sourceStart >= 0
+                && a.sourceStart != SourceOffset.of(book, a.chapter, a.start)) {
+            target = bookmarkTargets.computeIfAbsent(record.id, ignored ->
+                    ReaderRecordTarget.bookmark(book, a.chapter, a.start, a.sourceStart, a.quote));
+        } else {
+            target = ReaderRecordTarget.resolve(book, a.chapter, a.start, a.sourceStart);
+        }
+        if (!target.isValid() || (target.chapter == a.chapter && target.offset == a.start)) return record;
+        // 视图中的章号、章内位置和作品偏移须指向同一字符。旧快捷书签的章首偏移
+        // 只在读取原记录时解释一次；数据库和导出仍保留原始锚点。
+        long length = Math.max(0L, (long) a.end - a.start);
+        int end = (int) Math.min(book.meta(target.chapter).charCount, target.offset + length);
+        AnnotationStore.Anchor mapped = new AnnotationStore.Anchor(target.chapter, target.offset, end,
+                a.spineIndex, annotationSourceOffset(target.chapter, target.offset), a.quote);
+        return new AnnotationStore.Record(record.id, record.type, record.color, record.note, record.style,
+                record.createdAt, record.updatedAt, mapped);
+    }
+
+    /** 目录抽屉、记录管理和正文高亮使用同一套当前章坐标，先换算再排序、筛选。 */
+    private List<AnnotationStore.Record> readingRecords(int sort, int color) {
+        List<AnnotationStore.Record> records = annotations.list(id, sort, color);
+        if (supportsPaging()) {
+            records.replaceAll(this::recordInDirectory);
+            if (sort == AnnotationStore.SORT_CHAPTER) {
+                records.sort(java.util.Comparator.comparingInt((AnnotationStore.Record r) -> r.anchor.chapter)
+                        .thenComparingInt(r -> r.anchor.start));
+            }
+        }
+        return records;
+    }
+
+    /** 使用列表已换算的落点。若打开列表后重建了目录，旧章号不能再用于当前正文。 */
+    private void jumpToRecord(AnnotationStore.Record record, LazyChapterBook directory) {
+        if (record == null || record.anchor == null || book == null) return;
+        int targetChapter = record.anchor.chapter;
+        int targetOffset = record.anchor.start;
+        // 无法投影的旧记录仍留在列表中供查看、编辑或删除，点击时不能把它交给排版层截到章末。
+        // 在线章节索引可能只有占位长度，只有本地文字书能在加载前核对原文上界。
+        if (directory != book || targetChapter < 0 || targetChapter >= book.size() || targetOffset < 0
+                || (supportsPaging() && !ReaderRecordTarget.containsOffset(book, targetChapter, targetOffset))) {
+            Toast.makeText(this, "这条书签或标注的位置已失效", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // 多行替换可能让同一原文锚点跨页。重选当前锚点不能退回首行、切断前进分支。
+        if (targetChapter == chapter && projection != null && targetOffset == pendingOffset) return;
+        // 同一显示行内的其他字符也不应改变裁剪量。分页的同页判断交给 jumpToPosition。
+        if (!horizontalPages && targetChapter == chapter && projection != null && text.getLayout() != null) {
+            Layout layout = text.getLayout();
+            int top = Math.max(0, scroll.getScrollY() - text.getPaddingTop());
+            if (layout.getLineForVertical(top) == layout.getLineForOffset(projection.displayOffset(targetOffset)))
+                return;
+        }
+        jumpToPosition(targetChapter, targetOffset, false, -1, Move.NEW);
+    }
+
+    /** 标注和书签统一保存作品级 UTF-16 偏移，目录重建后仍能解析到原文。 */
+    private int annotationSourceOffset(int chapter, int offset) {
+        if (!supportsPaging()) return -1;
+        long source = SourceOffset.of(book, chapter, offset);
+        return source < 0 || source > Integer.MAX_VALUE ? -1 : (int) source;
+    }
+
+    private ReaderNavigationState progressNavigationState() {
+        boolean ready = book != null && text != null && scroll != null && (!horizontalPages || readerPages != null);
+        boolean busy = restoring || readerSelectionActive;
+        return ReaderNavigationState.of(ready, busy, chapter, book == null ? 0 : book.size(),
+                horizontalPages && readerPages != null ? pageIndex : -1,
+                horizontalPages && readerPages != null ? readerPages.count() : 0,
+                scroll != null && scroll.canScrollVertically(-1), scroll != null && scroll.canScrollVertically(1),
+                jumpHistory.backCount() > 0, jumpHistory.forwardCount() > 0);
     }
 
     private void toggleQuickBookmark() {
@@ -810,7 +944,7 @@ public final class ReaderActivity extends Activity {
         }
         LazyChapterBook.Section sec = book.meta(chapter);
         AnnotationStore.Anchor anchor = new AnnotationStore.Anchor(
-                chapter, at, at + 1, sec.spineIndex, sec.sourceStart, quote);
+                chapter, at, at + 1, sec.spineIndex, annotationSourceOffset(chapter, at), quote);
         boolean saved = annotations.insert(id, anchor, AnnotationStore.TYPE_BOOKMARK,
                 0xFFFFB347, "", AnnotationStore.STYLE_HIGHLIGHT) != null;
         Toast.makeText(this, saved ? "已添加书签" : "当前位置已有书签", Toast.LENGTH_SHORT).show();
@@ -823,7 +957,7 @@ public final class ReaderActivity extends Activity {
             @Override public boolean isCurrentChapterBookmarked() {
                 if (annotations == null || id == null) return false;
                 for (AnnotationStore.Record r : annotations.list(id, AnnotationStore.SORT_TIME, -1)) {
-                    if (AnnotationStore.TYPE_BOOKMARK.equals(r.type) && r.anchor != null && r.anchor.chapter == chapter) {
+                    if (AnnotationStore.isBookmark(r) && recordInDirectory(r).anchor.chapter == chapter) {
                         return true;
                     }
                 }
@@ -846,83 +980,91 @@ public final class ReaderActivity extends Activity {
             @Override public void onOpenTocSheet() { contents(); }
             @Override public void onOpenSpeech() { openSpeechControls(); }
 
-            @Override public String getProgressPillLabel() {
-                if (book == null || book.size() == 0) return "第 1 / 1 页";
-                String page = globalPageLabel();
-                if (horizontalPages && readerPages != null && readerPages.count() > 0) {
-                    return page + " · 本章 " + (pageIndex + 1) + "/" + readerPages.count();
-                }
-                return page;
+            @Override public ReaderNavigationState navigationState() { return progressNavigationState(); }
+            @Override public boolean hasProgressIndex() {
+                // 在线骨架只有占位文本，权重不能当作实际字节数。
+                return !onlineBook && progressModel != null && progressModel.canSeek();
             }
-            @Override public int getProgressPercent() {
-                return Math.max(0, Math.min(100, statusPercent));
+            @Override public String getProgressPillLabel() {
+                if (book == null || restoring) return "正在定位…";
+                String scope = book.size() == 1 ? getString(R.string.reader_progress_single)
+                        : getString(R.string.reader_progress_chapter, chapter + 1, book.size());
+                if (onlineBook) return scope + " · 按章节跳转";
+                if (horizontalPages && readerPages != null) {
+                    return getString(R.string.reader_progress_pages, scope, pageIndex + 1, readerPages.count());
+                }
+                return scope + " · " + globalPageLabel();
+            }
+            @Override public int getProgressPercent() { return statusPercent; }
+            @Override public String getProgressChapterTitle(int index) { return chapterName(index); }
+            @Override public String getProgressPreviewForPercent(int percent) {
+                if (!hasProgressIndex()) return "按章节跳转";
+                int target = progressModel.fromPercent(percent)[0];
+                return getString(R.string.reader_jump_percent, percent, target + 1);
+            }
+            @Override public String getProgressHistoryLabel() {
+                return getString(R.string.reader_jump_history, jumpHistory.backCount(), jumpHistory.forwardCount());
             }
             @Override public void onSeekProgressPercent(int percent, boolean finished) {
-                if (!finished || book == null || book.size() == 0) return;
-                int target = Math.max(0, Math.min(book.size() - 1,
-                        Math.round((percent / 100f) * Math.max(0, book.size() - 1))));
-                jumpToPosition(target, 0, true);
+                if (!finished || !hasProgressIndex() || !navigationState().canSeek()) return;
+                int[] target = progressModel.fromPercent(percent);
+                jumpToPosition(target[0], target[1], percent >= 100, -1, Move.NEW);
+            }
+            @Override public void onSeekChapterPage(int index, int page) {
+                if (navigationState().canSeek() && (page < 0 || horizontalPages))
+                    jumpToPosition(index, 0, false, page, Move.NEW);
             }
             @Override public void onPrevChapter() {
-                if (book != null && chapter > 0) jumpToPosition(chapter - 1, 0, true);
+                if (navigationState().canPreviousChapter()) onSeekChapterPage(chapter - 1, -1);
             }
             @Override public void onPrevPage() {
+                if (!navigationState().canPreviousPage()) return;
                 if (horizontalPages) turnPage(-1);
                 else scrollPage(-1);
             }
             @Override public void onNextPage() {
+                if (!navigationState().canNextPage()) return;
                 if (horizontalPages) turnPage(1);
                 else scrollPage(1);
             }
             @Override public void onNextChapter() {
-                if (book != null && chapter + 1 < book.size()) jumpToPosition(chapter + 1, 0, true);
+                if (navigationState().canNextChapter()) onSeekChapterPage(chapter + 1, -1);
             }
             @Override public void onJumpBack() {
-                if (jumpBackStack.isEmpty()) return;
-                int[] prev = jumpBackStack.pop();
-                if (jumpForwardStack.size() >= 32) jumpForwardStack.removeLast();
-                jumpForwardStack.push(new int[]{chapter, Math.max(0, pendingOffset)});
-                jumpToPosition(prev[0], prev[1], false);
+                if (navigationState().canJumpBack()) jumpToPosition(chapter, 0, false, -1, Move.BACK);
             }
             @Override public void onJumpForward() {
-                if (jumpForwardStack.isEmpty()) return;
-                int[] next = jumpForwardStack.pop();
-                if (jumpBackStack.size() >= 32) jumpBackStack.removeLast();
-                jumpBackStack.push(new int[]{chapter, Math.max(0, pendingOffset)});
-                jumpToPosition(next[0], next[1], false);
-            }
-            @Override public boolean canJumpBack() { return !jumpBackStack.isEmpty(); }
-            @Override public boolean canJumpForward() { return !jumpForwardStack.isEmpty(); }
-            @Override public boolean hasPrevNavigation() {
-                return chapter > 0 || (readerPages != null && pageIndex > 0);
-            }
-            @Override public boolean hasNextNavigation() {
-                return book != null && (chapter + 1 < book.size()
-                        || (readerPages != null && pageIndex + 1 < readerPages.count()));
+                if (navigationState().canJumpForward()) jumpToPosition(chapter, 0, false, -1, Move.FORWARD);
             }
 
             @Override public int getFontSizeSp() { return fontSize; }
-            @Override public void onSetFontSizeSp(int sp, boolean finished) {
-                int clamped = Math.max(12, Math.min(36, sp));
+            @Override public void onSetFontSizeSp(int sp) {
+                int clamped = Math.max(TypographyIntent.FONT_MIN, Math.min(TypographyIntent.FONT_MAX, sp));
                 if (clamped == fontSize) return;
-                adjustMoreFont(clamped - fontSize, () -> {});
+                adjustMoreFont(clamped - fontSize, readestChrome::syncDynamicState);
             }
-            @Override public int getMarginDp() {
-                int v = style.value(ReaderStyle.Visual.LEFT, fontSize);
-                return Math.max(0, Math.min(48, v));
+            @Override public boolean canOverrideSpacing() { return true; }
+            @Override public int maxMarginLevel() { return ReaderStyle.Visual.LEFT.max; }
+            @Override public int getMarginLevel() {
+                // 与正文的对称留白规则一致，宽屏额外居中部分不写回偏好。
+                return Math.max(style.value(ReaderStyle.Visual.LEFT, fontSize),
+                        style.value(ReaderStyle.Visual.RIGHT, fontSize));
             }
-            @Override public void onSetMarginDp(int dp, boolean finished) {
-                int clamped = Math.max(0, Math.min(48, dp));
+            @Override public void onSetMarginLevel(int dp) {
+                int clamped = ReaderStyle.Visual.LEFT.clamp(dp);
+                if (clamped == getMarginLevel()) return;
                 changeQuickLayout(() -> {
-                    style.visual[ReaderStyle.Visual.LEFT.ordinal()] = ReaderStyle.Visual.LEFT.clamp(clamped);
-                    style.visual[ReaderStyle.Visual.RIGHT.ordinal()] = ReaderStyle.Visual.RIGHT.clamp(clamped);
+                    style.visual[ReaderStyle.Visual.LEFT.ordinal()] = clamped;
+                    style.visual[ReaderStyle.Visual.RIGHT.ordinal()] = clamped;
                 }, () -> {});
             }
+            @Override public int maxLineLevel() { return ReaderStyle.Visual.LINE.max; }
             @Override public int getLineLevel() {
                 return style.value(ReaderStyle.Visual.LINE, fontSize);
             }
-            @Override public void onSetLineLevel(int level, boolean finished) {
+            @Override public void onSetLineLevel(int level) {
                 int clamped = ReaderStyle.Visual.LINE.clamp(level);
+                if (clamped == getLineLevel()) return;
                 changeQuickLayout(() -> style.visual[ReaderStyle.Visual.LINE.ordinal()] = clamped, () -> {});
             }
             @Override public void onOpenMoreTypographySettings() { openUnifiedSettings(0); }
@@ -1663,12 +1805,19 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showChapter(int offset, boolean bottom, float fraction) {
+        showChapter(offset, bottom, fraction, -1, null, null);
+    }
+
+    /** 页号只用于本次跳转；回放或失败回滚时，另用会话快照还原原文锚点无法区分的位置。 */
+    private void showChapter(int offset, boolean bottom, float fraction, int page,
+                             TextJump replay, Runnable onPositioned) {
         cancelAiRequest(activeAiRequest);
         restoring = true;
-        chapterLabel.setText(chapterName(chapter) + "  ·  第 " + (chapter + 1) + " / " + book.size() + " 章"
-                + "  ·  " + globalPageLabel());
+        // 重新排版前不要读取旧页码，否则定位中的同一帧会同时出现旧页头和新进度。
+        chapterLabel.setText(chapterName(chapter) + "  ·  第 " + (chapter + 1) + " / "
+                + book.size() + " 章  ·  正在定位…");
         applySearchHighlights();
-        restore(offset, bottom, fraction);
+        restore(offset, bottom, fraction, page, replay, onPositioned);
     }
 
     private void switchIllustrated() {
@@ -1724,7 +1873,7 @@ public final class ReaderActivity extends Activity {
             intent.putExtra("bookId", id)
                     .putExtra(LocalTextEditorActivity.EXTRA_READING_SOURCE, true)
                     .putExtra(LocalTextEditorActivity.EXTRA_EXPECTED_SHA256, displayedSourceSha)
-                    .putExtra(LocalTextEditorActivity.EXTRA_SOURCE_OFFSET, anchorSourceOffset(chapter, pendingOffset))
+                    .putExtra(LocalTextEditorActivity.EXTRA_SOURCE_OFFSET, SourceOffset.of(book, chapter, pendingOffset))
                     .putExtra(LocalTextEditorActivity.EXTRA_ENCODING, TextEncoding.fromIndex(currentEncodingIndex()).name());
         }
         startActivityForResult(intent, REQUEST_EDIT);
@@ -1863,24 +2012,16 @@ public final class ReaderActivity extends Activity {
                         displayedSourceSha = shaAtOpen;
                         if (book != null) book.close();
                         book = fresh;
-                        progressModel = new ProgressModel(book);
-                    rebuildPageModel();
+                        resetProgressModel();
                         chapter = Math.max(0, Math.min(chapter, book.size() - 1));
                         pendingOffset = Math.max(0, Math.min(pendingOffset, book.meta(chapter).charCount));
                         if (resumeSourceOffset >= 0 && book.size() > 0) {
-                            // Editor offset is in normalized source text; use the same cumulative coordinates as ReadingAnchor.
-                            long remaining = resumeSourceOffset;
-                            for (int i = 0; i < book.size(); i++) {
-                                int count = book.meta(i).charCount;
-                                if (remaining < count || i + 1 == book.size()) {
-                                    chapter = i;
-                                    pendingOffset = (int) Math.min(remaining, count);
-                                    pendingBottom = false;
-                                    pendingLineFraction = 0;
-                                    break;
-                                }
-                                remaining -= count;
-                            }
+                            // 编辑后正文可能缩短，仍允许光标停在全书最后一个字符之后。
+                            int[] resume = SourceOffset.resolveClamped(book, resumeSourceOffset);
+                            chapter = resume[0];
+                            pendingOffset = resume[1];
+                            pendingBottom = false;
+                            pendingLineFraction = 0;
                         }
                         build();
                         showChapter(pendingOffset, pendingBottom, pendingLineFraction);
@@ -2039,9 +2180,11 @@ public final class ReaderActivity extends Activity {
             synchronized (downloadingChapters) { downloadingChapters.remove(order); }
             if (isDestroyed()) return;
             if (success && order == chapter) {
-                applySearchHighlights(); // 下载的是当前章，重新渲染（保留当前滚动位置）
+                // 下载后重新排版，保留此前的原文偏移，不按占位正文长度推断末屏。
+                showChapter(pendingOffset, false, pendingLineFraction);
                 android.widget.Toast.makeText(this, "章节已下载，可离线阅读", android.widget.Toast.LENGTH_SHORT).show();
             } else if (!success) {
+                if (order == chapter && chapterLabel != null) chapterLabel.setText("本章下载失败");
                 android.widget.Toast.makeText(this, "下载失败：" + message, android.widget.Toast.LENGTH_SHORT).show();
             }
             // 预取后 2 章（有界），让连续阅读更顺畅
@@ -2103,7 +2246,7 @@ public final class ReaderActivity extends Activity {
             int indentChars = style.indentChars() > 0 ? style.indentChars() : smartIndent ? 2 : 0;
             int indentPx = indentPixels(text, indentChars);
             SpannableString marked = ReflowUi.renderWithReflow(projection,
-                    style.convert, indentPx, annotations.list(id), searchHits, chapter, activeMatch);
+                    style.convert, indentPx, readingRecords(AnnotationStore.SORT_TIME, -1), searchHits, chapter, activeMatch);
             ReaderTypographyUi.addParagraphSpacing(text, marked, style.paraSpacingSp(fontSize));
             CjkTypography.apply(marked, prefs.getBoolean(CjkTypography.PUNCT_COMPACT, false),
                     prefs.getBoolean(CjkTypography.CJK_LATIN_SPACE, false));
@@ -2127,8 +2270,8 @@ public final class ReaderActivity extends Activity {
 
     private void jumpToMatch(int index){
         if(index<0||index>=searchHits.size())return;save();activeMatch=index;
-        BookSearch.Hit hit=searchHits.get(index);chapter=hit.chapter;requestedChapter=chapter;requestedStart=hit.start;
-        showChapter(hit.start,false,0);updateSearchStatus();
+        BookSearch.Hit hit=searchHits.get(index);requestedChapter=hit.chapter;requestedStart=hit.start;
+        jumpToPosition(hit.chapter, hit.start, false, -1, Move.NEW);updateSearchStatus();
     }
 
     private void clearSearch(){
@@ -2139,10 +2282,16 @@ public final class ReaderActivity extends Activity {
     }
 
     private void restore(int offset, boolean bottom, float fraction) {
+        restore(offset, bottom, fraction, -1, null, null);
+    }
+
+    private void restore(int offset, boolean bottom, float fraction, int targetPage,
+                         TextJump replay, Runnable onPositioned) {
         pendingOffset = offset;
         pendingBottom = bottom;
         pendingLineFraction = fraction;
         final int generation = ++layoutGeneration;
+        if (readestChrome != null) readestChrome.syncDynamicState();
         final TextView restoringText = text;
         restoringText.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
@@ -2156,7 +2305,7 @@ public final class ReaderActivity extends Activity {
                         || (horizontalPages && scrollContent.isLayoutRequested())) return true;
                 restoringText.getViewTreeObserver().removeOnPreDrawListener(this);
                 int pos = projection == null ? Math.max(0, Math.min(offset, text.length()))
-                        : projection.displayOffset(offset);
+                        : projection.displayOffset(offset, replay == null ? -1 : replay.displayOffset);
                 int line = layout.getLineForOffset(pos);
                 int lineHeight = Math.max(1, layout.getLineBottom(line) - layout.getLineTop(line));
                 int y = pos == 0 && fraction == 0 ? 0 : text.getPaddingTop()
@@ -2171,7 +2320,8 @@ public final class ReaderActivity extends Activity {
                         int[] bottoms = new int[count];
                         for (int i = 0; i < count; i++) bottoms[i] = (i + 1) * pageHeight;
                         readerPages = ReaderPaging.fromLineBottoms(bottoms, pageHeight, false);
-                        pageIndex = bottom ? count - 1 : verticalText.verticalPageForOffset(pos);
+                        pageIndex = targetPage >= 0 ? Math.min(targetPage, count - 1)
+                                : bottom ? count - 1 : verticalText.verticalPageForOffset(pos);
                         pageAnchor = verticalText.verticalOffsetForPage(pageIndex);
                         verticalText.setVerticalPage(pageIndex);
                     } else {
@@ -2181,9 +2331,11 @@ public final class ReaderActivity extends Activity {
                                 scroll.getHeight() - scrollContent.getPaddingTop()
                                         - text.getPaddingTop() - text.getPaddingBottom(),
                                 behavior(ReaderBehavior.Option.RETAIN_LINE));
-                        pageIndex = bottom ? readerPages.count() - 1 : readerPages.pageForLine(line);
+                        // 目标章可能与当前章长度、行高完全不同，按实际行边界取页首。
+                        pageIndex = targetPage >= 0 ? Math.min(targetPage, readerPages.count() - 1)
+                                : bottom ? readerPages.count() - 1 : readerPages.pageForLine(line);
                         int first = readerPages.firstLine(pageIndex);
-                        pageAnchor = bottom ? layout.getLineStart(first) : pos;
+                        pageAnchor = bottom || targetPage >= 0 ? layout.getLineStart(first) : pos;
                     }
                     showPageFrame(layout);
                     int enterDirection = enterPageDirection;
@@ -2204,7 +2356,13 @@ public final class ReaderActivity extends Activity {
                     if (horizontalPages && readerPages != null && text.getLayout() != null) {
                         showPageFrame(text.getLayout());
                     }
+                    if (projection != null) {
+                        if (replay != null) replay.restorePadding();
+                        if (onPositioned != null) onPositioned.run();
+                    }
                     save();
+                    if ((projection == null || projection.text.isEmpty()) && readestChrome != null)
+                        readestChrome.syncDynamicState();
                     if (readerSettingsSyncPending) syncReaderSettings();
                 });
                 return true;
@@ -2213,59 +2371,22 @@ public final class ReaderActivity extends Activity {
         text.requestLayout();
     }
 
-    /**
-     * TXT/MD 的真实源码字符偏移 = 之前各章 charCount 累加。TextChapterIndexer.sourceStart
-     * 实际是「上一章的长度」而非累加值（8 章长度 1697/4397/1117/7397/2897… 时第 5 章
-     * sourceStart=7397，真实累加起点却是 14608），直接拿它做锚点会 resolve 到靠前的章。
-     * 用 charCount 累加得到的偏移对同一份解码文本跨编码、跨分章规则都不变。
-     */
-    private static long cumulativeSourceOffset(LazyChapterBook target, int chapterIndex) {
-        if (target == null || chapterIndex < 0 || chapterIndex >= target.size()) return -1;
-        return ReaderCoordinator.cumulativeSourceOffset(target, chapterIndex);
-    }
-
-    private long cumulativeSourceOffset(int chapterIndex) {
-        return cumulativeSourceOffset(book, chapterIndex);
-    }
-
-    /** 锚点源码偏移统一改用累加口径；sourceStart < 0（EPUB 等）维持 -1。 */
-    private long anchorSourceOffset(int chapterIndex, int effective) {
-        long base = cumulativeSourceOffset(chapterIndex);
-        return base < 0 ? -1 : base + Math.max(0, effective);
-    }
-
-    /**
-     * 还原 ReadingAnchor 到当前书的章号/章内偏移。新锚点（累加口径）用源码偏移定位，
-     * 跨编码/跨分章规则都落在同一段正文；老版本与听书服务写下的非累加 sourceStart 锚点
-     * 与新口径不自洽，退回 chapterKey / ordinal + chapterCharOffset。
-     */
-    private int resolveAnchor(ReadingAnchor anchor, int[] offsetOut) {
-        if (anchor == null || book == null || book.size() == 0) {
-            offsetOut[0] = 0;
-            return 0;
-        }
+    /** 开书、重建目录和朗读交接共用同一落点；旧章末消失时从分界行开始显示。 */
+    private void applyReadingAnchor(ReadingAnchor anchor) {
         AnchorResolver.Result resolved = ReaderCoordinator.resolveAnchor(anchor, book);
-        offsetOut[0] = resolved.chapterCharOffset;
-        return resolved.chapterIndex;
+        chapter = resolved.chapterIndex;
+        pendingOffset = resolved.chapterCharOffset;
+        pendingBottom = resolved.atEnd;
+        // 原来的比例属于旧末屏的首行，不能拿它裁掉合并后的第一行未读内容。
+        pendingLineFraction = anchor.atEnd && !resolved.atEnd ? 0 : anchor.lineFraction;
     }
 
-    /** 重建全书页码的累计字符基准；书或索引更换后调用。 */
-    private void rebuildPageModel() {
-        if (book == null || book.size() == 0) {
-            pagePrefixChars = new long[]{0};
-            pageTotalChars = 0;
-            statusPage = 1;
-            statusPageTotal = 1;
-            return;
-        }
-        pagePrefixChars = new long[book.size() + 1];
-        long sum = 0;
-        for (int i = 0; i < book.size(); i++) {
-            pagePrefixChars[i] = sum;
-            sum += Math.max(0, book.meta(i).charCount);
-        }
-        pagePrefixChars[book.size()] = sum;
-        pageTotalChars = sum;
+    /** 换书或重建索引后只更新百分比权重；原文字符起点由书籍索引统一持有。 */
+    private void resetProgressModel() {
+        progressModel = new ProgressModel(book);
+        // 索引被替换后章号不再稳定，旧会话的章内偏移不可直接沿用。
+        jumpHistory.clear();
+        bookmarkTargets.clear();
     }
 
     /**
@@ -2303,24 +2424,40 @@ public final class ReaderActivity extends Activity {
             return;
         }
         int per = charsPerPage();
-        statusPageTotal = BookPageEstimator.totalPages(pageTotalChars, per);
-        long prefix = (pagePrefixChars != null && chapter < pagePrefixChars.length)
-                ? pagePrefixChars[chapter] : 0;
+        statusPageTotal = BookPageEstimator.totalPages(book.totalChars(), per);
+        long prefix = SourceOffset.cumulative(book, chapter);
         int chapterChars = book.meta(chapter).charCount;
         statusPage = BookPageEstimator.pageAt(prefix, chapterChars, offset, atEnd, per);
         if (statusPage > statusPageTotal) statusPage = statusPageTotal;
     }
 
-    /** 全书页码文案：第 X / Y 页。 */
-    private String globalPageLabel() { return "第 " + statusPage + " / " + statusPageTotal + " 页"; }
+    /** 滚动中页头、进度面板和迷你状态共用同一份估算文案，页码未变时不重复格式化。 */
+    private int displayedPage = -1, displayedPageTotal = -1;
+    private String displayedPageLabel;
+    private String globalPageLabel() {
+        if (displayedPage != statusPage || displayedPageTotal != statusPageTotal) {
+            displayedPage = statusPage;
+            displayedPageTotal = statusPageTotal;
+            displayedPageLabel = getString(R.string.reader_progress_estimate, statusPage, statusPageTotal);
+        }
+        return displayedPageLabel;
+    }
 
     private void save() {
-        if (book == null || text == null || restoring || text.getLayout() == null) return;
+        savePosition(false);
+    }
+
+    /**
+     * 持久进度仍保存原文位置，同时返回本次采样的显示字符偏移供会话快照使用（不可用为 -1）。
+     * 滚动期间跳过与本次位移无关的书签查询和排版刷新。
+     */
+    private int savePosition(boolean scrollOnly) {
+        if (book == null || text == null || restoring || text.getLayout() == null) return -1;
         Layout layout = text.getLayout();
         int y = Math.max(0, scroll.getScrollY() - text.getPaddingTop());
         int line = layout.getLineForVertical(y);
         int current = layout.getLineStart(line);
-        if (horizontalPages && readerPages == null) return;
+        if (horizontalPages && readerPages == null) return -1;
         if (verticalReadingEnabled() && verticalText != null) {
             pageIndex = Math.max(0, Math.min(verticalText.verticalPageCount() - 1, pageIndex));
             current = verticalText.verticalOffsetForPage(pageIndex);
@@ -2337,15 +2474,20 @@ public final class ReaderActivity extends Activity {
             pendingBottom = text.getHeight() > 0 && scroll.getHeight() > 0
                     && scroll.getScrollY() + scroll.getHeight() >= text.getHeight() - Ui.dp(this, 4);
         }
-        if (projection == null || projection.text.isEmpty()) return;
+        if (projection == null || projection.text.isEmpty()) return -1;
+        int displayOffset = current;
         current = projection.sourceOffset(current);
         pendingOffset = current;
         LazyChapterBook.Section section=book.meta(chapter);
         int effective=pendingBottom?section.charCount:current;
-        long source=section.sourceStart>=0?anchorSourceOffset(chapter,effective):-1;
+        // 滚动时直接查本次索引的字符起点；没有原文坐标的格式仍由章节标识恢复。
+        long source = section.sourceStart >= 0 ? SourceOffset.of(book, chapter, effective) : -1;
         ReadingAnchor anchor=ReadingAnchor.text(section.chapterKey,chapter,section.spineIndex,
                 source,effective,pendingBottom,pendingLineFraction);
-        int percent=progressModel.percent(chapter,current,pendingBottom);
+        // 横排持久化仍使用页内字符锚点；进度显示只在实际末页/末屏才到 100%。
+        boolean end = chapter == book.size() - 1 && (horizontalPages
+                ? pageIndex + 1 == readerPages.count() : !scroll.canScrollVertically(1));
+        int percent = end ? 100 : Math.min(99, progressModel.percent(chapter, current, pendingBottom));
         SharedPreferences.Editor position = prefs.edit().putInt("chapter_" + id, chapter).putInt("offset_" + id, current)
                 .putBoolean("bottom_" + id, pendingBottom).putFloat("lineFraction_" + id, pendingLineFraction)
                 .putInt("progress_" + id, percent).putString("anchor_" + id,anchor.serialize());
@@ -2355,13 +2497,22 @@ public final class ReaderActivity extends Activity {
                 ? ReadingPace.chapterFooterLabel(section.charCount - effective, 400) : "";
         statusPercent = percent;
         statusEstimate = estimate;
-        updatePageNumbers(effective, pendingBottom);
+        updatePageNumbers(effective, pendingBottom || end);
+        if (chapterLabel != null && !downloadingChapters.contains(chapter)) {
+            String header = chapterName(chapter) + "  ·  第 " + (chapter + 1) + " / "
+                    + book.size() + " 章" + (onlineBook ? "" : "  ·  " + globalPageLabel());
+            if (!android.text.TextUtils.equals(header, chapterLabel.getText())) chapterLabel.setText(header);
+        }
         progress.setText(globalPageLabel() + "  ·  " + percent + "%"
                 + (horizontalPages && readerPages != null
                    ? "  ·  本章 " + (pageIndex + 1) + "/" + readerPages.count() : "")
                 + (estimate.isEmpty() ? "" : "  ·  " + estimate));
         updateMiniStatus();
-        if (readestChrome != null) readestChrome.syncDynamicState();
+        if (readestChrome != null) {
+            if (scrollOnly) readestChrome.syncScrollProgress();
+            else readestChrome.syncDynamicState();
+        }
+        return displayOffset;
     }
 
     private boolean supportsPaging() { return isTextFormat() && !onlineBook; }
@@ -2517,6 +2668,7 @@ public final class ReaderActivity extends Activity {
                 : (getIntent().getStringExtra("title") != null ? getIntent().getStringExtra("title") : "目录");
         String fmt = currentRecord != null && currentRecord.format != null ? currentRecord.format.toUpperCase(Locale.ROOT) : "TXT";
         final String bookSubtitle = fmt + " · 共 " + book.size() + " 章";
+        LazyChapterBook directory = book;
         ReadestReaderChrome.showTocSheet(this, darkPaper, einkMode, new ReadestReaderChrome.TocHost() {
             @Override public String getBookTitle() { return bookTitle; }
             @Override public String getBookSubtitle() { return bookSubtitle; }
@@ -2532,26 +2684,24 @@ public final class ReaderActivity extends Activity {
             @Override public String getChapterBadge(int index) { return String.valueOf(index + 1); }
             @Override public boolean isTextFormat() { return ReaderActivity.this.isTextFormat(); }
             @Override public void onSelectChapter(int index) {
-                if (book == null || index < 0 || index >= book.size()) return;
-                jumpToPosition(index, 0, true);
+                if (book != directory || index < 0 || index >= book.size()) return;
+                jumpToPosition(index, 0, false, -1, Move.NEW);
             }
             @Override public void onOpenBookDetail() {
                 startActivity(new Intent(ReaderActivity.this, BookDetailActivity.class).putExtra("bookId", id));
             }
             @Override public void onOpenChapterRules() { openChapterRuleSettings(); }
             @Override public List<AnnotationStore.Record> listAnnotations(boolean bookmarksOnly) {
-                List<AnnotationStore.Record> all = annotations.list(id, AnnotationStore.SORT_TIME, -1);
+                List<AnnotationStore.Record> all = readingRecords(AnnotationStore.SORT_TIME, -1);
                 List<AnnotationStore.Record> out = new ArrayList<>();
                 for (AnnotationStore.Record r : all) {
-                    boolean isBm = AnnotationStore.TYPE_BOOKMARK.equals(r.type);
+                    boolean isBm = AnnotationStore.isBookmark(r);
                     if (bookmarksOnly == isBm) out.add(r);
                 }
                 return out;
             }
             @Override public void onSelectRecord(AnnotationStore.Record record) {
-                if (record == null || record.anchor == null || book == null) return;
-                int targetChap = Math.max(0, Math.min(record.anchor.chapter, book.size() - 1));
-                jumpToPosition(targetChap, Math.max(0, record.anchor.start), true);
+                jumpToRecord(record, directory);
             }
             @Override public void onAddQuickBookmark() { toggleQuickBookmark(); }
         });
@@ -2669,16 +2819,7 @@ public final class ReaderActivity extends Activity {
             if (chapterOutline[0]) {
                 if (position == 0) {
                     dialog.dismiss();
-                    stopScrollPage();
-                    if (horizontalPages) {
-                        restoring = true;
-                        restore(0, false, 0);
-                    } else {
-                        scroll.scrollTo(0, 0);
-                        // Replace any in-flight fling with a zero-velocity one at the new position.
-                        scroll.fling(0);
-                        save();
-                    }
+                    jumpToPosition(chapter, 0, false, -1, Move.NEW);
                 }
                 return;
             }
@@ -2686,9 +2827,7 @@ public final class ReaderActivity extends Activity {
             int index = rowMapping.get(position);
             if (index < 0) { dialog.dismiss(); openChapterRuleSettings(); return; }
             if (!textFormat || index != chapter) {
-                save();
-                chapter = index;
-                showChapter(0, false, 0);
+                jumpToPosition(index, 0, false, -1, Move.NEW);
             }
             dialog.dismiss();
         });
@@ -2775,10 +2914,7 @@ public final class ReaderActivity extends Activity {
             org.openleaf.reader.core.MobiChapters.TocEntry target = toc.get(rowMapping.get(position));
             if (target.chapterIndex < 0 || target.chapterIndex >= book.size()) return;
             dialog.dismiss();
-            save();
-            stopScrollPage();
-            chapter = target.chapterIndex;
-            showChapter(target.charOffset, false, 0);
+            jumpToPosition(target.chapterIndex, target.charOffset, false, -1, Move.NEW);
         });
         refresh.run();
         dialog.show();
@@ -3161,11 +3297,8 @@ public final class ReaderActivity extends Activity {
         save();
         final int generation = indexGeneration;
         final String bookId = id;
-        final long oldSourceStart = cumulativeSourceOffset(chapter);
+        final long oldSourceStart = SourceOffset.cumulative(book, chapter);
         final ReadingAnchor savedAnchor = ReadingAnchor.parse(prefs.getString("anchor_" + id, null));
-        final int oldOffset = pendingOffset;
-        final boolean oldBottom = pendingBottom;
-        final float oldFraction = pendingLineFraction;
         indexDialog = new AlertDialog.Builder(this)
                 .setTitle(rebuild ? "正在重建目录…" : "正在切换文本编码…")
                 .setMessage("取消将保留当前目录和阅读位置。")
@@ -3226,21 +3359,17 @@ public final class ReaderActivity extends Activity {
                         searchSpec = current;
                     }
                 }
-                progressModel = new ProgressModel(book);
-                int[] mapped = new int[]{oldOffset};
+                resetProgressModel();
                 if (savedAnchor != null) {
-                    chapter = Math.max(0, resolveAnchor(savedAnchor, mapped));
+                    applyReadingAnchor(savedAnchor);
                 } else {
-                    chapter = 0;
-                    for (int i = 0; i < book.size() && cumulativeSourceOffset(book, i) <= oldSourceStart; i++) {
-                        chapter = i;
-                    }
-                    mapped[0] = Math.max(0, (int) (oldSourceStart - cumulativeSourceOffset(book, chapter)));
+                    // 无存档锚点时只能还原原章起点，不能把旧视口的贴底状态带入新目录。
+                    int[] fallback = SourceOffset.resolveClamped(book, oldSourceStart);
+                    chapter = Math.max(0, fallback[0]);
+                    pendingOffset = Math.max(0, fallback[1]);
+                    pendingBottom = false;
+                    pendingLineFraction = 0;
                 }
-                chapter = Math.max(0, Math.min(chapter, book.size() - 1));
-                pendingOffset = Math.max(0, Math.min(mapped[0], book.meta(chapter).charCount));
-                pendingBottom = oldBottom;
-                pendingLineFraction = oldFraction;
                 build();
                 showChapter(pendingOffset, pendingBottom, pendingLineFraction);
                 if (rebuild) save();
@@ -3280,7 +3409,7 @@ public final class ReaderActivity extends Activity {
         String quote = projectedSource.substring(start, end);
         LazyChapterBook.Section section = book.meta(chapter);
         final AnnotationStore.Anchor anchor = new AnnotationStore.Anchor(chapter, start, end,
-                section.spineIndex, section.sourceStart >= 0 ? section.sourceStart + start : -1, quote);
+                section.spineIndex, annotationSourceOffset(chapter, start), quote);
         int defaultColor = prefs.getInt("annotColor", AnnotationStore.COLORS[0]);
         String defaultStyle = forcedStyle != null ? forcedStyle
                 : prefs.getString("annotStyle", AnnotationStore.STYLE_HIGHLIGHT);
@@ -3817,7 +3946,8 @@ public final class ReaderActivity extends Activity {
 
     private void showAnnotations(AlertDialog dialog, android.widget.FrameLayout content) {
         if (book == null) return;
-        ArrayList<AnnotationStore.Record> allRecords = new ArrayList<>(annotations.list(id, annotSort, annotColorFilter));
+        LazyChapterBook directory = book;
+        List<AnnotationStore.Record> allRecords = readingRecords(annotSort, annotColorFilter);
         final ArrayList<AnnotationStore.Record> records = new ArrayList<>();
         for (AnnotationStore.Record r : allRecords)
             if (!annotCurrentChapterOnly || r.anchor.chapter == chapter) records.add(r);
@@ -3850,11 +3980,11 @@ public final class ReaderActivity extends Activity {
                     if (which == 0) { dialog.dismiss(); chooseExportNotes(); return; }
                     if (which == 1) { dialog.dismiss(); chooseImportNotes(); return; }
                     int index = which - 3;
-                    if (index < records.size()) { dialog.dismiss(); editAnnotation(records.get(index)); return; }
+                    if (index < records.size()) { dialog.dismiss(); editAnnotation(records.get(index), directory); return; }
                     LazyChapterBook.Section section = book.meta(chapter);
                     int at = Math.max(0, Math.min(pendingOffset, section.charCount));
                     AnnotationStore.Anchor anchor = new AnnotationStore.Anchor(chapter, at, at + 1,
-                            section.spineIndex, section.sourceStart >= 0 ? section.sourceStart + at : -1, "书签");
+                            section.spineIndex, annotationSourceOffset(chapter, at), "书签");
                     boolean saved = annotations.insert(id, anchor, AnnotationStore.TYPE_BOOKMARK,
                             0xFFFFB347, "", AnnotationStore.STYLE_HIGHLIGHT) != null;
                     Toast.makeText(this, saved ? "已添加书签" : "书签保存失败", Toast.LENGTH_SHORT).show();
@@ -3884,20 +4014,22 @@ public final class ReaderActivity extends Activity {
         }).setNegativeButton("返回", null).show();
     }
 
-    private void editAnnotation(AnnotationStore.Record record) {
-        String[] actions = {"改颜色：" + AnnotationStore.COLOR_NAMES[colorIndex(record.color)],
+    private void editAnnotation(AnnotationStore.Record record, LazyChapterBook directory) {
+        String[] actions = {"跳到此处", "改颜色：" + AnnotationStore.COLOR_NAMES[colorIndex(record.color)],
                 "改样式：" + styleName(record.style), "编辑笔记", "删除"};
         new AlertDialog.Builder(this).setTitle(record.anchor.quote.isEmpty() ? "书签" : "标注详情")
                 .setItems(actions, (d, which) -> {
                     if (which == 0) {
+                        jumpToRecord(record, directory);
+                    } else if (which == 1) {
                         int next = (colorIndex(record.color) + 1) % AnnotationStore.COLORS.length;
                         annotations.update(record.id, null, AnnotationStore.COLORS[next], null);
-                    } else if (which == 1) {
+                    } else if (which == 2) {
                         int idx = 0;
                         for (int i = 0; i < AnnotationStore.STYLES.length; i++)
                             if (AnnotationStore.STYLES[i].equals(record.style)) idx = i;
                         annotations.update(record.id, null, null, AnnotationStore.STYLES[(idx + 1) % AnnotationStore.STYLES.length]);
-                    } else if (which == 2) {
+                    } else if (which == 3) {
                         android.widget.EditText note = new android.widget.EditText(this);
                         note.setText(record.note);
                         note.setHint("笔记内容");
@@ -5034,7 +5166,12 @@ public final class ReaderActivity extends Activity {
         if (layout != null) {
             int origin = text.getTop() + text.getTotalPaddingTop() + scrollContent.getTop();
             int line = layout.getLineForVertical(Math.max(0, target - origin));
-            target = Math.max(0, origin + layout.getLineTop(line));
+            // 首屏包含上边距。若回翻也对齐到第一行文字，视口会永远停在上边距之后，
+            // 导致上一屏无法禁用、也无法继续接到上一章末屏。
+            int aligned = origin + layout.getLineTop(line);
+            if (direction < 0 && line == 0) target = 0;
+            else if (direction < 0 || aligned > scroll.getScrollY()) target = Math.max(0, aligned);
+            // 极矮窗口或超高行中，向下对齐可能退回原处，此时保留原来的像素步长。
         }
         animateScrollTo(target);
         noteInteraction();
@@ -5274,7 +5411,7 @@ public final class ReaderActivity extends Activity {
         if(book!=null&&chapter<book.size()){
             LazyChapterBook.Section section=book.meta(chapter);
             int effective=pendingBottom?section.charCount:pendingOffset;
-            long source=section.sourceStart>=0?anchorSourceOffset(chapter,effective):-1;
+            long source = section.sourceStart >= 0 ? SourceOffset.of(book, chapter, effective) : -1;
             state.putString("anchor",ReadingAnchor.text(section.chapterKey,chapter,section.spineIndex,source,
                     effective,pendingBottom,pendingLineFraction).serialize());
         }
@@ -5301,16 +5438,10 @@ public final class ReaderActivity extends Activity {
         String revision = prefs.getString(org.openleaf.reader.core.PositionSync.revisionKey(id), null);
         if (revision == null || revision.equals(lastExternalRevision)) return;
         ReadingAnchor anchor = ReadingAnchor.parse(prefs.getString("anchor_" + id, null));
-        if (anchor == null) return;
-        int[] mapped = new int[]{prefs.getInt("offset_" + id, 0)};
-        int target = resolveAnchor(anchor, mapped);
-        if (target < 0 || target >= book.size()) return;
+        if (anchor == null || book.size() == 0) return;
+        applyReadingAnchor(anchor);
         // 只有真正重载成功才推进基线；解析失败时留着旧值，下次还能重试
         lastExternalRevision = revision;
-        chapter = target;
-        pendingOffset = mapped[0];
-        pendingBottom = anchor.atEnd;
-        pendingLineFraction = anchor.lineFraction;
         showChapter(pendingOffset, pendingBottom, pendingLineFraction);
         // 听书若还在后台念这本书，它会继续改位置、阅读页的 save() 又会把旧位置写回去。
         // 回到同一本书的阅读页就是「我要接着读」，停播以消除双写。

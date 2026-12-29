@@ -64,6 +64,9 @@ public final class ImportFolderDisplay {
         if ("epub".equals(f)) return "EPUB";
         if ("pdf".equals(f)) return "PDF";
         if ("mobi".equals(f)) return "MOBI";
+        if (VeneraComicsFormat.BUNDLE.equals(f)) return "Venera 漫画包";
+        if (VeneraComicsFormat.FOLDER.equals(f)) return "漫画文件夹";
+        if ("comic".equals(f)) return "漫画压缩包";
         return f.isEmpty() ? "文件" : f.toUpperCase(Locale.ROOT);
     }
 

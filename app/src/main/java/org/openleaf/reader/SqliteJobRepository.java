@@ -12,6 +12,14 @@ import java.util.List;
 
 /** SQLite 实现的持久化任务仓库；进程死亡后仍可从检查点续跑。 */
 public final class SqliteJobRepository implements ContentContracts.JobRepository {
+    /** 把本次确认的分组方式随任务保存；旧任务的 folder 继续按子目录归档。 */
+    static final String FOLDER = "folder";
+    static final String FLAT_FOLDER = "folder_flat";
+
+    static boolean isFolder(String kind) {
+        return FOLDER.equals(kind) || FLAT_FOLDER.equals(kind);
+    }
+
     private final LibraryDatabase database;
 
     public SqliteJobRepository(Context context) { database = LibraryDatabase.get(context); }

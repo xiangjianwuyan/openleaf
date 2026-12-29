@@ -1,0 +1,261 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "verification",
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "D:\\dev\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "head": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "commitOrSnapshotId": "93e69ea5c7c27acb0f4fa1dcf53da265ce2fde5970875b9a1c8534779c59c926",
+    "snapshotAt": "2026-12-28T17:44:24.662697+08:00",
+    "checkedAt": "2026-12-28T09:45:41.8892561Z",
+    "manifest": "build/s4-r123-20261228/workspace-manifest.json"
+  },
+  "candidate": {
+    "sourceRef": "local/master",
+    "sourceSha": "0631c20496e65835e3f4bd2549e46c37fcf57e3f",
+    "workspaceSnapshotId": "93e69ea5c7c27acb0f4fa1dcf53da265ce2fde5970875b9a1c8534779c59c926",
+    "packageName": "",
+    "versionName": "0.72.0",
+    "versionCode": 84,
+    "abi": "",
+    "bundleSha256": "",
+    "apkSha256": "",
+    "samePackageDeviceEvidence": ""
+  },
+  "change": {
+    "goal": "工程效率评审 S4 第三批：实施 C1、C2，并完成 R1–R3 的本地治理准备与远端事实核对。",
+    "expected": "Android instrumentation 源码编译成为独立必需步骤；纯归档变更只做结构和本地引用校验；候选 PR、证据身份和远端分支状态可复核。",
+    "actual": "C1/C2 本地实现与回归通过；隔离检出确认远端 main/review 的共同祖先；远端分支均未启用保护，未进行无凭据写入。",
+    "rootCauseEvidence": "原门禁缺少 androidTest 源码独立结果，归档轻量模式缺少显式 archive 信号；本地 master 与远端 main 没有共同祖先，不能直接作为远端候选分支。",
+    "files": [
+      ".github/workflows/android.yml",
+      ".github/pull_request_template.md",
+      "validation/classify_change_types.py",
+      "validation/require_checks.py",
+      "validation/validate_archive.py",
+      "validation/test_classify_change_types.py",
+      "validation/evidence-template.json",
+      "CONTRIBUTING.md",
+      "DEVELOPMENT_WORKFLOW.md"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.0",
+    "jdk": "17.0.21.1",
+    "gradleWrapper": "9.4.1",
+    "gradle": "9.4.1",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "androidCompileSdk": "37",
+    "targetSdk": "35"
+  },
+  "commands": [
+    "python -B -m unittest discover -s validation -p 'test_classify_change_types.py' -v",
+    "gradlew.bat --offline --no-daemon --max-workers=1 --console=plain '-Dorg.gradle.jvmargs=-Xmx1300m -XX:+UseSerialGC -Dfile.encoding=UTF-8' '-Pkotlin.compiler.execution.strategy=in-process' ':app:compileDebugAndroidTestJavaWithJavac'",
+    "python -B -m unittest discover -s validation -p 'test_check_rn_apk.py' -v",
+    "python -B -m unittest discover -s validation -p 'test_workspace_manifest.py' -v",
+    "python -B -m unittest discover -s validation -p 'test_visualize_workflow.py' -v",
+    "git diff --check -- .github/workflows/android.yml validation/classify_change_types.py validation/validate_archive.py validation/require_checks.py validation/test_classify_change_types.py CONTRIBUTING.md DEVELOPMENT_WORKFLOW.md validation/evidence-template.json",
+    "git fetch --no-tags origin main release-0.72.0-review",
+    "git worktree add --detach build/s4-r1-main-20261228 origin/main",
+    "git worktree add --detach build/s4-r1-review-20261228 origin/release-0.72.0-review",
+    "GET https://api.github.com/repos/xiangjianwuyan/openleaf/{repo,branches,actions/runs,pulls} (read-only)",
+    "python -B validation/validate_archive.py build/s4-r123-20261228/archive-selection.json"
+  ],
+  "checks": [
+    {
+      "id": "C1-01",
+      "name": "分类与 Required checks 回归",
+      "status": "PASS",
+      "passed": 26,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r123-20261228/classify-tests.log"
+      ],
+      "note": "覆盖 android_test 缺失、失败、取消和意外跳过。"
+    },
+    {
+      "id": "C1-02",
+      "name": "真实 Android instrumentation 源码编译",
+      "status": "PASS",
+      "passed": 29,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r123-20261228/android-test-compile.log"
+      ],
+      "note": "compileDebugAndroidTestKotlin 为 NO-SOURCE，Java 编译任务成功；未生成或安装测试 APK。"
+    },
+    {
+      "id": "C2-01",
+      "name": "归档变更仅在 A/M 时减量",
+      "status": "PASS",
+      "passed": 26,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r123-20261228/classify-tests.log"
+      ],
+      "note": "新增/修改报告、交接和 evidence JSON 走 docs；改名、删除、混合或不可信 paths-file 回退 full。"
+    },
+    {
+      "id": "C2-02",
+      "name": "归档结构、本地引用和证据状态校验",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "validation/validate_archive.py",
+        "build/s4-r123-20261228/classify-tests.log",
+        "build/s4-r123-20261228/archive-validate.log"
+      ],
+      "note": "空文档、越界引用、缺失引用、未知状态和无效 JSON 均有失败反例。"
+    },
+    {
+      "id": "R1-01",
+      "name": "远端分支与隔离检出事实核对",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r123-20261228/remote-summary.json",
+        "build/s4-r123-20261228/r1-local-remote.json"
+      ],
+      "note": "main=5c20309，release-0.72.0-review=8f162be，review 相对 main 为 0/2；两分支共同祖先为 main。"
+    },
+    {
+      "id": "R1-02",
+      "name": "本地工作树纳入边界",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "本地 master 与 origin/main 没有共同祖先，且本地相对远端存在 672 个树差异；需按文件重放，不能直接推送。",
+      "evidence": [
+        "build/s4-r123-20261228/r1-local-remote.json"
+      ],
+      "note": "本批只建立治理文件和纳入/排除事实，不重放整个本地工作树。"
+    },
+    {
+      "id": "R2-01",
+      "name": "远端保护和 Required checks 读取",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r123-20261228/remote-summary.json"
+      ],
+      "note": "main 与 release-0.72.0-review 均 protected=false，required status checks enforcement_level=off。"
+    },
+    {
+      "id": "R2-02",
+      "name": "启用 main 分支保护",
+      "status": "BLOCKED",
+      "passed": null,
+      "failed": null,
+      "blockedReason": "当前环境没有 GitHub 写凭据，且没有真实 PR 产生 Required checks 结果；未执行远端写入。",
+      "evidence": [
+        "build/s4-r123-20261228/remote-summary.json"
+      ],
+      "note": "启用前需在真实 PR 上确认汇总检查名称为 Required checks，并由仓库维护者写入分支保护。"
+    },
+    {
+      "id": "R3-01",
+      "name": "PR 评审模板与候选身份字段",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        ".github/pull_request_template.md",
+        "validation/evidence-template.json"
+      ],
+      "note": "模板要求基线、共同祖先、证据、回退和发布边界；候选字段绑定 source/snapshot/bundle/APK/设备。"
+    },
+    {
+      "id": "R3-02",
+      "name": "远端治理流程文档",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "DEVELOPMENT_WORKFLOW.md",
+        "CONTRIBUTING.md"
+      ],
+      "note": "明确 R1 事实核对、R2 影子到保护启用条件、R3 候选替换失效规则。"
+    },
+    {
+      "id": "C1-03",
+      "name": "编译失败反例被阻断后恢复",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b3-20261228/c1-bad.log",
+        "build/s4-b3-20261228/c1-good.log",
+        "build/s4-b3-20261228/c1.json"
+      ],
+      "note": "隔离 QA 暂存工程注入缺失类型，编译失败；移除反例后恢复通过。"
+    },
+    {
+      "id": "C2-03",
+      "name": "历史提交分类回放",
+      "status": "PASS",
+      "passed": 9,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b3-20261228/replay.json",
+        "build/s4-b3-20261228/replay-before.json"
+      ],
+      "note": "两次纯归档提交由 full 变 docs，其余提交保持原分类。"
+    },
+    {
+      "id": "R1-03",
+      "name": "远端评审分支分类回放",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-r123-20261228/remote-review-classification.json"
+      ],
+      "note": "origin/main 到 origin/release-0.72.0-review 是跨层大差异，正确回退 full。"
+    },
+    {
+      "id": "R3-03",
+      "name": "APK 替换使旧证据失效",
+      "status": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/s4-b2-20261228/apk.json",
+        "build/s4-r123-20261228/workspace-manifest.json"
+      ],
+      "note": "候选模板要求绑定 APK 摘要；替换包后摘要不再匹配即不可复用。"
+    }
+  ],
+  "artifacts": [],
+  "fixtures": [],
+  "limitations": [
+    "未推送、未创建或更新远端 PR、未写入分支保护；GitHub MCP 连接器不可用，本批使用公开 REST 只读接口复核。",
+    "未运行完整 Android assemble/lint、RN bundle 或设备验收；本批 C1 只证明 instrumentation 源码编译。",
+    "当前工作树存在其他未提交输入；本批只对目标治理文件做定向 diff 检查，完整 git diff --check 仍受既有输入的尾随空白影响。",
+    "未生成本批新 APK；R3 的替换失效用既有 s4-b2 包摘要与本批清单身份规则做核对。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  }
+}

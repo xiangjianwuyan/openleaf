@@ -11,6 +11,7 @@ public final class AiAssistTest {
         sanitizeOutput();
         parseResponse();
         requestBodyEscaping();
+        cleaningPrompt();
         fallbackAndNotice();
         System.out.println("AiAssistTest: " + passed + " checks passed");
     }
@@ -75,6 +76,15 @@ public final class AiAssistTest {
         yes(body.contains("\\\"你好\\\""), "引号已转义");
         yes(body.contains("\\n下一行"), "换行已转义");
         yes(body.contains("max_tokens"), "限制输出 token");
+        passed++;
+    }
+
+    private static void cleaningPrompt() {
+        String prompt = AiAssist.buildCleaningPrompt("不知乱码何时已经出现");
+        yes(prompt.contains("只输出清洁后的原文"), "cleaning prompt is conservative");
+        yes(AiAssist.clipCleaningInput(new String(new char[13000]).replace('\0', 'a')).length()
+                        == AiAssist.MAX_CLEAN_INPUT_CHARS,
+                "cleaning input is bounded");
         passed++;
     }
 

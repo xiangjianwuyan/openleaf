@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.classify.outputs.mode }}
+      self_test: ${{ steps.self_test.outcome }}
+      archive: ${{ steps.archive.outcome }}
+      classification_upload: ${{ steps.classification_upload.outcome }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,8 +24,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test classification and required checks
-        run: python -m unittest discover -s validation -p 'test_classify_change_types.py'
+      - name: Test classification, evidence, snapshots and APK checks
+        id: self_test
+        run: python -B -m unittest discover -s validation -p 'test_*.py'
       - name: Select checks
         id: classify
         env:
@@ -31,7 +35,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           OPENLEAF_GATE_SHADOW: ${{ vars.OPENLEAF_GATE_SHADOW }}
         run: python validation/classify_change_types.py
+      - name: Validate changed archive documents and evidence
+        id: archive
+        run: python validation/validate_archive.py build/change-gate/classification.json
       - uses: actions/upload-artifact@v4
+        id: classification_upload
         with:
           name: change-classification
           path: build/change-gate/classification.json
@@ -46,6 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tests: ${{ steps.tests.outcome }}
+      core_upload: ${{ steps.core_upload.outcome }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,6 +74,7 @@ jobs:
         id: tests
         run: python validation/run-core-tests.py
       - uses: actions/upload-artifact@v4
+        id: core_upload
         if: always()
         with:
           name: core-test-evidence
@@ -84,24 +94,29 @@ jobs:
       RUN_RN: ${{ needs.classify.result != 'success' || !contains(fromJSON('["android","core+android"]'), needs.classify.outputs.mode) }}
     outputs:
       rn: ${{ steps.rn.outcome }}
+      bundle: ${{ steps.bundle.outcome }}
       gradle: ${{ steps.gradle.outcome }}
+      android_test: ${{ steps.android_test.outcome }}
+      apk_upload: ${{ steps.apk_upload.outcome }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
-        if: env.RUN_RN == 'true'
         with:
           node-version: '^22.13.0'
           cache: npm
-      - name: Test React Native, typecheck and bundle for this build
+      # 仅 Android 的任务仍需验证原始 bundle，不能先覆盖检出文件再比较。
+      - run: npm ci
+      - name: Test React Native and typecheck
         id: rn
         if: env.RUN_RN == 'true'
         run: |
-          npm ci
           npm test
           npm run typecheck
-          npm run bundle:android
+      - name: Compare an isolated RN rebuild with the checked-out bundle
+        id: bundle
+        run: python3 -B validation/check_rn_bundle.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -110,6 +125,10 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;27.0.12077973 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
+      # 单独编译设备测试源码，让汇总可以识别意外跳过；不生成或安装测试 APK。
+      - name: Compile Android instrumentation sources
+        id: android_test
+        run: ./gradlew --no-daemon :app:compileDebugAndroidTestJavaWithJavac --console=plain
       - name: Build Android, run unit tests and lint
         id: gradle
         run: |
@@ -117,6 +136,7 @@ jobs:
           ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain
           python3 validation/check-rn-apk.py
       - uses: actions/upload-artifact@v4
+        id: apk_upload
         with:
           name: openleaf-debug
           path: app/build/outputs/apk/debug/*.apk

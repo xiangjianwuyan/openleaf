@@ -30,6 +30,9 @@ public final class AiAssist {
     public static final int MAX_INPUT_CHARS = 2000;
     /** 单次返回最多接受的字符数。 */
     public static final int MAX_OUTPUT_CHARS = 2000;
+    /** Text cleaning is opt-in and bounded separately from short summaries. */
+    public static final int MAX_CLEAN_INPUT_CHARS = 12000;
+    public static final int MAX_CLEAN_OUTPUT_CHARS = 16000;
     /** 超时上限（毫秒），Android 层据此设置 connect/read timeout。 */
     public static final int TIMEOUT_MS = 15000;
 
@@ -55,11 +58,33 @@ public final class AiAssist {
         return clipped.isEmpty() ? null : DEFAULT_PROMPT + clipped;
     }
 
+    /** Prompt for conservative text repair: preserve all content except clearly corrupted fragments. */
+    public static String buildCleaningPrompt(String text) {
+        String clipped = clipCleaningInput(text);
+        if (clipped.isEmpty()) return null;
+        return "请清洁下面的小说文本。只修复明显的 OCR、编码或异常符号损坏，"
+                + "保留人物名、标点、换行和原有叙事，不要删掉正常内容，不要总结、解释或添加文本。"
+                + "只输出清洁后的原文：\n\n" + clipped;
+    }
+
+    public static String clipCleaningInput(String text) {
+        if (text == null || text.trim().isEmpty()) return "";
+        String value = text;
+        int count = value.codePointCount(0, value.length());
+        if (count <= MAX_CLEAN_INPUT_CHARS) return value;
+        return value.substring(0, value.offsetByCodePoints(0, MAX_CLEAN_INPUT_CHARS));
+    }
+
     /**
      * 清洗模型输出：去掉控制字符（保留换行）、压缩连续空行、按码点截断到 MAX_OUTPUT_CHARS。
      * 空/全空白返回 null（调用方降级到规则式结果）。
      */
     public static String sanitize(String raw) {
+        return sanitize(raw, MAX_OUTPUT_CHARS);
+    }
+
+    /** Sanitize model output with a caller-specific bound. */
+    public static String sanitize(String raw, int maxChars) {
         if (raw == null) return null;
         StringBuilder sb = new StringBuilder();
         boolean lastNewline = false;
@@ -75,13 +100,22 @@ public final class AiAssist {
         }
         String out = sb.toString().trim();
         if (out.isEmpty()) return null;
-        if (out.codePointCount(0, out.length()) > MAX_OUTPUT_CHARS)
-            out = out.substring(0, out.offsetByCodePoints(0, MAX_OUTPUT_CHARS));
+        int limit = Math.max(1, maxChars);
+        if (out.codePointCount(0, out.length()) > limit)
+            out = out.substring(0, out.offsetByCodePoints(0, limit));
         return out;
+    }
+
+    public static String sanitizeCleaningOutput(String raw) {
+        return sanitize(raw, MAX_CLEAN_OUTPUT_CHARS);
     }
 
     /** 从简化的 OpenAI 兼容 JSON 响应中提取 content；不依赖 org.json（纯 JVM 可测）。 */
     public static String parseContent(String json) {
+        return parseContent(json, MAX_OUTPUT_CHARS);
+    }
+
+    public static String parseContent(String json, int maxChars) {
         if (json == null || json.isEmpty()) return null;
         int idx = json.indexOf("\"content\"");
         if (idx < 0) return null;
@@ -105,7 +139,7 @@ public final class AiAssist {
                 }
             } else sb.append(c);
         }
-        return sanitize(sb.toString());
+        return sanitize(sb.toString(), maxChars);
     }
 
     /** 是否应发起请求：默认关、无 key、无输入 任一成立则不发。 */
@@ -127,9 +161,13 @@ public final class AiAssist {
 
     /** 生成请求体（OpenAI chat/completions 兼容格式），用字符串拼接不引入 JSON 库。 */
     public static String requestBody(String prompt) {
+        return requestBody(prompt, 300);
+    }
+
+    public static String requestBody(String prompt, int maxTokens) {
         String safe = escapeJson(prompt == null ? "" : prompt);
         return "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"user\",\"content\":\"" + safe + "\"}],"
-                + "\"max_tokens\":300,\"temperature\":0.3}";
+                + "\"max_tokens\":" + Math.max(32, maxTokens) + ",\"temperature\":0.3}";
     }
 
     private static String escapeJson(String s) {

@@ -678,6 +678,7 @@ class OpenLeafNativeModule(
             "bookSearch" -> BookSearchActivity::class.java
             "deleteBook" -> DeleteBookActivity::class.java
             "textEditor" -> LocalTextEditorActivity::class.java
+            "textCleaner" -> TextCleanerActivity::class.java
             "folderImport" -> FolderImportActivity::class.java
             "organize" -> OrganizeBooksActivity::class.java
             "localFiles" -> LocalFilesActivity::class.java

@@ -35,10 +35,10 @@ public final class VideoGesturePolicy {
     /** 两次抬手之间允许组成双击的最大时间（毫秒，包含边界）。 */
     public static final long DOUBLE_TAP_WINDOW_MS = 280L;
 
-    /** 同一时间窗口且横向距离小于阈值（像素）才合并为双击。 */
-    public static boolean isDoubleTap(long elapsedMs, float deltaX, float maxDistancePx) {
+    /** 比较两次抬手的直线距离（像素），避免把画面同一列内相距很远的两击误认为双击。 */
+    public static boolean isDoubleTap(long elapsedMs, float deltaX, float deltaY, float maxDistancePx) {
         return elapsedMs >= 0 && elapsedMs <= DOUBLE_TAP_WINDOW_MS
-                && Math.abs(deltaX) < maxDistancePx;
+                && Math.hypot(deltaX, deltaY) < maxDistancePx;
     }
 
     /** 画面比例模式索引：0=完整（FIT），1=裁切填满（ZOOM），2=拉伸铺满（FILL）。 */
@@ -123,10 +123,9 @@ public final class VideoGesturePolicy {
         return Math.max(0, Math.min(target, maxVolume));
     }
 
-    /** 循环切换画面比例模式：完整 → 裁切填满 → 拉伸铺满 → 完整。 */
+    /** 快捷键只在等比模式间切换；旧拉伸记录也能一键恢复完整。 */
     public static int nextResizeMode(int currentMode) {
         if (currentMode == RESIZE_FIT) return RESIZE_ZOOM;
-        if (currentMode == RESIZE_ZOOM) return RESIZE_FILL;
         return RESIZE_FIT;
     }
 

@@ -14,6 +14,10 @@ If the same fault remains after two repair-and-verification rounds, stop ordinar
 
 日报脚本无法读取 Codex 对话或未保存工作，只能按文件修改时间列线索、索引当天已有 JSON 验证证据。无 Git 元数据时必须保留这一限制，不得将时间清单表述为确定的代码 diff。自动清理严格限于 `build/` 中超过 30 天、路径校验通过的普通 `.tmp` 文件；不得自动删除源码、报告、验证历史、资产、缓存或其他类型文件。其他疑似过时项只列为人工复核候选。
 
+`build/` 下按 run 分目录的运行产物（`work/`、`avd/`、孤立 `.gradle/.kotlin/.cxx`、大体积二进制与 `installed-*.apk`）、空闲的共享 `app/build`，以及空闲且无进程引用的 `openleaf-ascii-qa-*` 暂存副本，按工作区根 [AGENTS.md](../AGENTS.md) 的「磁盘治理」一节自动轮换，由 [`validation/rotate-build-runs.ps1`](validation/rotate-build-runs.ps1) 实现：每日 23:00 由 `validation/daily-review.ps1` 自动调用并记录为 `DAILY-04` 检查与机器证据 `rotation` 字段；任务收尾可用 `-RunName <本次 run 目录名>` 立即处理本次 run 与 `app/build`。该规则与上段 daily-review 脚本自身的删除范围互不覆盖，脚本仍只删超过 30 天的普通 `.tmp`。
+
+减少占用约束（详见根 AGENTS.md「减少开发占用的硬约束」）：QA 构建用 [`validation/build-current-ascii-android.ps1`](validation/build-current-ascii-android.ps1) 的 worktree 快照（不整份复制，`node_modules` 联接共享），默认单 ABI（`-TargetAbi x86_64`，真机 `arm64-v8a`）；每个 run 只留最新 1 个常规 APK；模拟器共享 AVD 且不保存每 run 独立快照；纯逻辑校验不跑完整打包。
+
 Before making a substantive change, read [`DEVELOPMENT_WORKFLOW.md`](DEVELOPMENT_WORKFLOW.md) and the relevant ADRs. Use the project Skills under [`skills/`](skills/) for repeated workflows:
 
 - New feature, defect, migration, or unclear scope: `openleaf-change-intake`.

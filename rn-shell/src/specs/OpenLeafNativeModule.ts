@@ -62,6 +62,7 @@ export type OpenLeafSettings = {
  */
 export type NativeScreen =
   | 'shelf' | 'bookDetail' | 'bookSearch' | 'deleteBook' | 'textEditor'
+  | 'textCleaner'
   | 'folderImport' | 'organize' | 'localFiles' | 'backup'
   | 'ideas' | 'stats' | 'jobs' | 'settings'
   | 'mediaSources' | 'legado' | 'catalog' | 'web' | 'extensionPack'

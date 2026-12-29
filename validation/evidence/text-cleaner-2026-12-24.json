@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-24",
+  "feature": "text-cleaner",
+  "gitAvailable": true,
+  "sourceSample": "D:/download/邻家精灵少女不可能是邪神⊙1-341.txt",
+  "changes": [
+    "app/src/main/java/org/openleaf/reader/core/TextCleaningPolicy.java",
+    "core-tests/TextCleaningPolicyTest.java",
+    "app/src/main/java/org/openleaf/reader/TextCleanerActivity.java",
+    "app/src/main/java/org/openleaf/reader/OpenLeafNativeModule.kt",
+    "app/src/main/AndroidManifest.xml",
+    "rn-shell/src/specs/OpenLeafNativeModule.ts",
+    "rn-shell/src/screens/MineScreen.tsx",
+    "app/src/main/assets/index.android.bundle"
+  ],
+  "checks": {
+    "core": {"status": "PASS", "command": "python validation/run-core-tests.py --output-dir build/text-cleaner-core", "pass": 157, "fail": 0, "total": 157},
+    "rnTests": {"status": "PASS", "command": "npm test", "pass": 61},
+    "typecheck": {"status": "PASS", "command": "npm run typecheck"},
+    "bundle": {"status": "PASS", "command": "npm run bundle:android"},
+    "javaKotlinLint": {"status": "PASS", "command": ".\\gradlew.bat --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugKotlin :app:lintDebug --console=plain"},
+    "overwriteChangeCoreRerun": {
+      "status": "PASS",
+      "command": "python validation/run-core-tests.py --output-dir build/text-cleaner-core-overwrite",
+      "pass": 157,
+      "fail": 0,
+      "total": 157
+    },
+    "assembleDebug": {
+      "status": "BLOCKED",
+      "command": ".\\gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --console=plain",
+      "reason": "Existing Windows Chinese-path React Native Prefab/CMake configure failure at configureCMakeDebug[arm64-v8a]"
+    },
+    "deviceFixture": {
+      "input": "validation/fixtures/text-cleaner/device-fixture.txt",
+      "inputSha256": "7C806D710316BB8BAB17E0F181A30FE275208D136B4BC5A5C04A59D071E62E5C",
+      "expectedOutput": "validation/fixtures/text-cleaner/expected-cleaned.txt",
+      "expectedOutputSha256": "3D3BC9F3A3CB0856C4E9A5CB31EB287DE3E2A998898A4008C43873AF8D6A4FF9",
+      "precheck": "PASS: 2 ad rows, 2 invalid characters, 1 suspicious row retained, exact UTF-8 BOM/CRLF output"
+    },
+    "deviceGate": {
+      "status": "PASS",
+      "deviceSerial": "39e2e16f",
+      "inputBytes": 295,
+      "outputBytes": 211,
+      "actualOutputSha256": "3D3BC9F3A3CB0856C4E9A5CB31EB287DE3E2A998898A4008C43873AF8D6A4FF9",
+      "expectedOutputSha256": "3D3BC9F3A3CB0856C4E9A5CB31EB287DE3E2A998898A4008C43873AF8D6A4FF9",
+      "byteMatch": true,
+      "evidence": "User-provided PowerShell output: adb push fixture; launch QA package; adb pull returned 211 bytes; actual and expected SHA-256 match. Preview counts were not separately captured."
+    }
+  },
+  "behaviorChange": {
+    "writeMode": "overwrite-original-after-confirmation",
+    "backupPolicy": "no automatic external backup; failed writes attempt in-place restoration"
+  },
+  "release": {"versionChanged": false, "published": false}
+}

@@ -24,12 +24,29 @@ public final class BulkImportInstrumentation extends Instrumentation {
     private final StringBuilder report = new StringBuilder();
     private int passed;
     private interface Check { void run() throws Exception; }
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private boolean comicsOnly;
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        comicsOnly = args != null && "comics".equals(args.getString("suite"));
+        start();
+    }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            // 使用独立库和提供器，允许仅重跑漫画导入而不触发其他迁移场景。
+            check("Venera package, collection and image folder", () ->
+                    VeneraImportChecks.run(fixture(), getTargetContext(), comicsOnly ? this : null));
+            // 单独使用空库，验证中止后重新迁移及原始文件保留。
+            check("Venera Next EhViewer downloads", () ->
+                    EhViewerImportChecks.run(fixture(), getTargetContext()));
             check("extensionless pipe imports valid EPUB and rejects corrupt or unknown formats", this::referenceFormatProbe);
             check("recursive formats, case, duplicate document IDs and directory cycle", this::recursiveScan);
+            if (comicsOnly) {
+                result.putString("stream", "\nPASS: " + passed + " checks\n" + report);
+                result.putInt("passed", passed);
+                finish(-1, result);
+                return;
+            }
             check("unreadable subdirectory preserves accessible results", this::partialScan);
             check("1050 scan candidates exceed previous 20-file limit", this::largeScan);
             check("candidate limit is explicit rather than silently truncated", this::scanLimit);
@@ -264,7 +281,8 @@ public final class BulkImportInstrumentation extends Instrumentation {
     }
     private void recursiveScan() {
         DirectoryScanner.Result r=scan("scan",new CancellationSignal(),null);
-        require(r.candidates.size()==3,"expected exactly three formats; got "+r.candidates.size());
+        require(r.candidates.size()==4 && r.candidates.stream().filter(c -> "comic_folder".equals(c.format)).count()==1,
+                "expected three books and a single image folder; got "+r.candidates.size());
         boolean nested=false;for(DirectoryScanner.Candidate c:r.candidates)if(c.relativePath.contains("/"))nested=true;
         require(nested,"nested directory was not traversed");require(r.visited<20,"cycle was not bounded");
     }

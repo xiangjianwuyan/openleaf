@@ -40,6 +40,8 @@ public final class LazyChapterBook implements AutoCloseable {
 
     private final String title;
     private final Section[] sections;
+    // 每章起点和全书终点均按 UTF-16 码元计数。与本次分章结果同寿命，不持久化，也不混用字节权重。
+    private final long[] charStarts;
     private final long[] offsets;
     private final int[] byteLengths;
     private final File cacheFile;
@@ -63,6 +65,11 @@ public final class LazyChapterBook implements AutoCloseable {
                             boolean persistentCache) {
         this.title = title;
         this.sections = sections;
+        // 冷建与缓存命中共用这个入口。只在打开索引时累计一次，滚动和逐章搜索无需重复扫描。
+        charStarts = new long[sections.length + 1];
+        for (int i = 0; i < sections.length; i++) {
+            charStarts[i + 1] = charStarts[i] + Math.max(0, sections[i].charCount);
+        }
         this.offsets = offsets;
         this.byteLengths = byteLengths;
         this.cacheFile = cacheFile;
@@ -252,6 +259,10 @@ public final class LazyChapterBook implements AutoCloseable {
     public String title() { return title; }
     public int size() { return sections.length; }
     public Section meta(int index) { return sections[index]; }
+    /** 供 SourceOffset 查表。最后一项是全书长度，不作为可阅读章节。 */
+    long charStart(int index) { return charStarts[index]; }
+    /** 全书原文的 UTF-16 码元数，供页码估算和定位边界使用。 */
+    public long totalChars() { return charStarts[sections.length]; }
     public List<MobiChapters.TocEntry> toc() { return toc; }
 
     public synchronized String load(int index) throws IOException {
@@ -272,18 +283,24 @@ public final class LazyChapterBook implements AutoCloseable {
      * 只读取该章前 maxChars 个字符（UTF-16 码元），不整章解码、不进入 LRU、不改缓存格式。
      * index 越界或 maxChars <= 0 返回 ""。
      */
-    public synchronized String head(int index, int maxChars) {
-        if (index < 0 || index >= sections.length || maxChars <= 0) return "";
-        long wanted = (long) maxChars * 2L;
-        int bytes = (int) Math.min((long) byteLengths[index], wanted);
+    public String head(int index, int maxChars) {
+        return excerpt(index, 0, maxChars);
+    }
+
+    /** 按章内 UTF-16 偏移取短摘录；核对旧书签时避免为几十个字符解码整章或挤占阅读缓存。 */
+    synchronized String excerpt(int index, int start, int maxChars) {
+        if (index < 0 || index >= sections.length || start < 0 || maxChars <= 0) return "";
+        long skip = (long) start * 2L;
+        if (skip >= byteLengths[index]) return "";
+        int bytes = (int) Math.min(byteLengths[index] - skip, (long) maxChars * 2L);
         byte[] buf = new byte[bytes];
         try {
             synchronized (reader) {
-                reader.seek(offsets[index]);
+                reader.seek(offsets[index] + skip);
                 reader.readFully(buf);
             }
         } catch (IOException failure) {
-            throw new UncheckedIOException("读取章节前缀失败", failure);
+            throw new UncheckedIOException("读取章节摘录失败", failure);
         }
         // 逐 2 字节按 UTF_16LE 拼 char。不能用 new String(buf, UTF_16LE)：它会把截断处
         // 的孤立高代理替换成 U+FFFD，那样就无法按规则丢弃末尾高代理（避免半个代理对）。

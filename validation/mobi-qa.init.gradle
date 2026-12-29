@@ -1,0 +1,10 @@
+// 文件名：mobi-qa.init.gradle
+// 模块：Android 本地 QA。职责：仅为隔离调试包挂载该轮 NDK 输出，避免改写快照输入。
+gradle.beforeProject { project ->
+    if (project.path == ':app' && project.hasProperty('localReaderQa')) {
+        project.plugins.withId('com.android.application') {
+            // main 已配置预编译库；使用 debug 的独立来源，保留原有 ARM 与 Venera 库。
+            project.android.sourceSets.debug.jniLibs.srcDir(project.rootProject.file('build/mobi-lib'))
+        }
+    }
+}

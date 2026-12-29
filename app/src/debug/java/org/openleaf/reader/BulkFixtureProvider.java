@@ -19,6 +19,8 @@ public final class BulkFixtureProvider extends DocumentsProvider {
     // BookStore.requirePersistentRead (context.getPackageName() + ".debugfixtures").
     // A hardcoded authority breaks as soon as an applicationIdSuffix is configured.
     static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".debugfixtures";
+    // 只对隔离视频样片注入一次可控的提供器延迟；普通文档和其他测试不经过该回调。
+    static volatile java.util.function.Consumer<String> beforeVideoOpen;
     static final byte[] SHARED = "第一章 测试\n\n用于验证同内容异名去重和旧书架迁移。\n".getBytes(StandardCharsets.UTF_8);
     private static final java.util.Set<String> DELETED=java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
     private static final java.util.Set<String> CHANGED=java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
@@ -62,7 +64,32 @@ public final class BulkFixtureProvider extends DocumentsProvider {
         if (parent.endsWith("/broken")) throw new FileNotFoundException("Synthetic unreadable directory");
         MatrixCursor cursor = new MatrixCursor(projection != null ? projection : DOCUMENT_COLUMNS);
         String dir = DocumentsContract.Document.MIME_TYPE_DIR;
-        if (parent.equals("scan")) {
+        // 专用漫画树仅暴露测试构造的文档，覆盖文件夹、合集和普通引用的共同扫描入口。
+        if (parent.equals("venera-qa")) {
+            add(cursor, "venera-qa/pages", "图册", dir, 0);
+            for (String name : new String[]{"backup.venera_comics", "books.zip", "single.cbz"}) {
+                String id = parent + "/" + name;
+                add(cursor, id, name, "application/zip", fixtureFile(getContext(), id).length());
+            }
+        } else if (parent.equals("venera-qa/pages")) {
+            for (String name : new String[]{"cover.png", "10.png", "2.png", "metadata.json", "ComicInfo.xml"}) {
+                String id = parent + "/" + name;
+                // 清单不提供长度，覆盖 SAF 真实流必须限量读取的路径。
+                if (name.endsWith(".json")) add(cursor, id, name, "application/json", -1);
+                else if (name.endsWith(".xml")) add(cursor, id, name, "application/xml", -1);
+                else add(cursor, id, name, "image/png", fixtureFile(getContext(), id).length());
+            }
+        } else if (parent.equals("eh-qa")) {
+            // EhViewer 分组来自数据库，目录名只用于定位图片，故意不与书名同名。
+            for (String name : new String[]{"first", "second", "empty", "nested", "broken"})
+                add(cursor, parent + "/" + name, name, dir, 0);
+        } else if (parent.equals("eh-qa/nested")) {
+            add(cursor, "eh-qa/nested/third", "third", dir, 0);
+        } else if (parent.equals("eh-qa/first") || parent.equals("eh-qa/second")
+                || parent.equals("eh-qa/nested/third")) {
+            String page = parent + "/1.png";
+            add(cursor, page, "1.png", "image/png", fixtureFile(getContext(), page).length());
+        } else if (parent.equals("scan")) {
             add(cursor,"scan/nested","子目录",dir,0);
             add(cursor,"scan/BOOK.TXT","BOOK.TXT","text/plain",64);
             add(cursor,"scan/BOOK.TXT","BOOK.TXT","text/plain",64);
@@ -158,6 +185,8 @@ public final class BulkFixtureProvider extends DocumentsProvider {
             return openBackupFixture(id, mode);
         }
         if (!"r".equals(mode)) throw new FileNotFoundException("Read-only fixture");
+        var probe = beforeVideoOpen;
+        if (probe != null && id.startsWith("video-qa/")) probe.accept(id);
         if(id.startsWith("pipe/")) {
             try {
                 ParcelFileDescriptor[] pipe=ParcelFileDescriptor.createPipe();

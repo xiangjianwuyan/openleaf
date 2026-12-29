@@ -1,0 +1,25 @@
+INSTRUMENTATION_RESULT: stream=
+slim
+SurfaceView null  @0,0 880x495
+View 显隐视频控件  @0,0 880x495
+FrameLayout 返回上一页  @82,169 132x132
+FrameLayout 播放  @214,169 132x132
+DefaultTimeBar 播放进度 00:30 / 01:35  @346,169 320x132
+Button 快退 10 秒 −10 @666,169 132x132
+Button 快进 10 秒 +10 @798,169 132x132
+TextView 00:30 / 01:35 00:30 / 01:35 @930,211 273x48
+Button 播放倍速 1.25× 1.25× @1203,169 132x132
+Button 画面：完整，切换裁切 完整 @1335,169 132x132
+FrameLayout 音轨与字幕  @1467,169 132x132
+FrameLayout 切换横竖屏  @1599,169 132x132
+FrameLayout 进入画中画模式  @1731,169 132x132
+FrameLayout 锁定屏幕手势  @1863,169 132x132
+FrameLayout 更多  @666,169 132x132
+short window pos=30000 play=false speed=1.25
+slim scrub pos=70530 play=false speed=1.25
+lock after scroll=Rect(534, 169 - 666, 301)
+restored window pos=30000 play=false speed=1.25
+forward once pos=40000 play=false speed=1.25
+PASS slimWindow
+
+INSTRUMENTATION_CODE: -1

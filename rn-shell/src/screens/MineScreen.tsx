@@ -52,6 +52,7 @@ const GROUPS: {title: string; entries: Entry[]}[] = [
     title: '文件任务与数据',
     entries: [
       {key: 'localFiles', icon: 'FolderCog', tone: 'accent', title: '本地文件管理', detail: '浏览、打开与管理本机文件', keywords: '文件 本地 管理', screen: 'localFiles'},
+      {key: 'textCleaner', icon: 'Wand2', tone: 'warm', title: '文本清洁', detail: '移除固定广告并检查疑似乱码', keywords: '文本 清洁 广告 乱码 TXT Markdown', screen: 'textCleaner'},
       {key: 'folderImport', icon: 'FolderInput', tone: 'accent', title: '导入本机书籍', detail: '选择目录批量导入', keywords: '导入 目录 扫描 文件夹', screen: 'folderImport'},
       {key: 'storage', icon: 'HardDrive', tone: 'warm', title: '存储空间分析', detail: '找出大文件、清理缓存', keywords: '空间 大文件 清理 存储 缓存', screen: 'folderImport', params: {storageAnalysis: true}},
       {key: 'organize', icon: 'FolderTree', tone: 'accent', title: '分组管理', detail: '新建、重命名、删除分组', keywords: '分组 文件夹 整理', screen: 'organize', params: {action: 'create'}},

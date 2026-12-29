@@ -35,6 +35,19 @@ public final class DisplayReplacementsTest {
         var blank = DisplayReplacements.apply("abc", null, 3, List.of(new Rule("abc", "", false)));
         check(blank.text.isEmpty() && blank.sourceOffset(0) == 0, "fully hidden chapter keeps start");
 
+        // 替换段内多行共用同一个原文锚点。历史可区分第二行，普通原文查找仍从段首开始。
+        var expanded = DisplayReplacements.apply("甲乙丙", null, 3,
+                List.of(new Rule("乙", "上行\n下行", false)));
+        int second = expanded.text.indexOf("下行");
+        int source = expanded.sourceOffset(second);
+        check(source == 1 && expanded.displayOffset(source) == 1, "原文定位仍取替换开头");
+        check(expanded.displayOffset(source, second) == second, "回放替换段内的实际位置");
+        var changed = DisplayReplacements.apply("甲乙丙", null, 3,
+                List.of(new Rule("乙", "新", false), new Rule("丙", "另一段", false)));
+        check(changed.displayOffset(source, second) == 1, "旧位置已属于另一个原文字，退回原文锚点");
+        check(expanded.displayOffset(source, -1) == 1 && blank.displayOffset(source, second) == 0,
+                "无历史或新页面更短时按原文定位");
+
         rejected("(a+)\\1");
         rejected("(a{64}){64}");
         rejected("[");

@@ -1,4 +1,4 @@
-"""Run OpenLeaf's Android checks when Prefab cannot read a non-ASCII Windows profile path."""
+"""Run OpenLeaf's Android checks, aliasing profile paths only when needed."""
 import argparse
 from contextlib import contextmanager
 import os
@@ -23,6 +23,17 @@ def profile_alias(profile):
     raise RuntimeError('Could not create a temporary drive alias for the Windows user profile')
 
 
+def needs_profile_alias(root, env, profile):
+    """Return whether a Gradle input path contains non-ASCII characters."""
+    paths = [root]
+    path_keys = ('JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT',
+                 'GRADLE_USER_HOME', 'ANDROID_USER_HOME', 'TEMP', 'TMP')
+    paths.extend(Path(env[key]) for key in path_keys if env.get(key))
+    if not env.get('GRADLE_USER_HOME'):
+        paths.append(profile / '.gradle')
+    return any(not str(path).isascii() for path in paths)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--qa', action='store_true', help='Build the isolated localReaderQa debug APK')
@@ -41,16 +52,21 @@ def main():
         tasks = [':app:assembleDebug', ':app:testDebugUnitTest', ':app:lintDebug']
     env = os.environ.copy()
     env.setdefault('GRADLE_USER_HOME', str(profile / '.gradle'))
+    env.setdefault('ANDROID_USER_HOME', str(profile / '.android'))
+    command = [r'.\gradlew.bat', '--no-daemon', *tasks, '--console=plain']
+    if not needs_profile_alias(root, env, profile):
+        return subprocess.run(command, cwd=root, env=env).returncode
+
     with profile_alias(profile) as alias:
         def mapped(path):
             return alias / path.relative_to(profile) if path.is_relative_to(profile) else path
 
-        for key in ('JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'GRADLE_USER_HOME', 'TEMP', 'TMP'):
-            if key in env:
+        for key in ('USERPROFILE', 'JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT',
+                    'GRADLE_USER_HOME', 'ANDROID_USER_HOME', 'TEMP', 'TMP'):
+            if env.get(key):
                 env[key] = str(mapped(Path(env[key])))
         # Do not leave a daemon using a drive name that is released after the build.
-        return subprocess.run([r'.\gradlew.bat', '--no-daemon', *tasks, '--console=plain'],
-                              cwd=mapped(root), env=env).returncode
+        return subprocess.run(command, cwd=mapped(root), env=env).returncode
 
 
 if __name__ == '__main__':

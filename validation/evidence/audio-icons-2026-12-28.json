@@ -1,0 +1,353 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "C:\\Users\\欧阳\\Documents\\ChatGPT\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + dirty working tree",
+    "files": {
+      "app/src/main/java/org/openleaf/reader/AudioPlayerActivity.java": {
+        "original": "196c751c603ec5ce10d506df06b6e1aa4b6defa4abbc8676f80e9dfc111d2d75",
+        "source": "e896a3c9fa76c8cac2b7bf1c23291579a3e5b1db23e6c4a689056dda2175273a",
+        "snapshot": "e896a3c9fa76c8cac2b7bf1c23291579a3e5b1db23e6c4a689056dda2175273a"
+      },
+      "app/src/debug/java/org/openleaf/reader/AudioLifecycleInstrumentation.java": {
+        "original": "e2322443ae5467668aa310252c813a249abd29f506bcc8aa2b2d474b56169119",
+        "source": "df36915eb7eba9d406f09c493f624c33c25e3bc651ff11dfccb5dfe8ceeb5b12",
+        "snapshot": "df36915eb7eba9d406f09c493f624c33c25e3bc651ff11dfccb5dfe8ceeb5b12"
+      }
+    }
+  },
+  "change": {
+    "goal": "音频页图标对齐按钮及标题",
+    "expected": "图形中心误差不超过 2dp，主键切换不跳位",
+    "actual": {
+      "before": {
+        "buttonY": 1375.0,
+        "pauseY": 1329.0,
+        "prevY": 1349.0
+      },
+      "final": {
+        "buttonY": 1375.0,
+        "pauseY": 1375.0,
+        "prevY": 1375.0
+      }
+    },
+    "rootCauseEvidence": "空文字顶部和左侧的复合图标分别贴顶、贴左。见 before/audio.log。",
+    "files": [
+      "app/src/main/java/org/openleaf/reader/AudioPlayerActivity.java",
+      "app/src/debug/java/org/openleaf/reader/AudioLifecycleInstrumentation.java"
+    ]
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "Version 6.0.3",
+    "gradle": "9.4.1",
+    "androidCompileSdk": 37,
+    "targetSdk": 35,
+    "deviceModel": "OpenLeafVideo / Android SDK built for x86_64",
+    "androidApi": 37,
+    "adbSerial": "emulator-5574",
+    "display": "900x1600, 320dpi"
+  },
+  "commands": [
+    "validation/build-current-ascii-android.ps1 -TargetAbi x86_64 -MinFreeGB 50",
+    "classification python validation/classify_change_types.py --paths-file build\\audio-icons-1228\\paths.json --evidence build\\audio-icons-1228\\classification.json",
+    "selftest python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "core python validation/run-core-tests.py --output-dir build\\audio-icons-1228\\core",
+    "mobi D:\\qa\\openleaf-ascii-qa-20261228-134556 D:/Android/Sdk/ndk/27.0.12077973/ndk-build.cmd NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=app/src/main/cpp/Android.mk NDK_APPLICATION_MK=app/src/main/cpp/Application.mk APP_ABI=x86_64 NDK_LIBS_OUT=build/mobi-libs NDK_OUT=build/mobi-obj -j2",
+    "before-gradle D:\\qa\\openleaf-ascii-qa-20261228-134556 D:\\qa\\openleaf-ascii-qa-20261228-134556\\gradlew.bat --offline --no-daemon --max-workers=2 --console=plain -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug",
+    "before-apk D:\\qa\\openleaf-ascii-qa-20261228-134556 python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "rn npm.cmd test",
+    "typecheck npm.cmd run typecheck",
+    "bundle npm.cmd run bundle:android -- --bundle-output build\\audio-icons-1228\\index.android.bundle --assets-dest build\\audio-icons-1228\\res",
+    "final-gradle D:\\qa\\openleaf-ascii-qa-20261228-134556 D:\\qa\\openleaf-ascii-qa-20261228-134556\\gradlew.bat --offline --no-daemon --max-workers=2 --console=plain -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "audio D:\\qa\\openleaf-ascii-qa-20261228-134556 C:/Users/欧阳/AppData/Local/Programs/Git/bin/bash.exe validation/run-audio-tests.sh",
+    "import-compat D:\\qa\\openleaf-ascii-qa-20261228-134556 C:/Users/欧阳/AppData/Local/Programs/Git/bin/bash.exe validation/run-import-compat-tests.sh",
+    "final-apk D:\\qa\\openleaf-ascii-qa-20261228-134556 python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "python -X utf8 build/audio-icons-1228/avd.py before install audio",
+    "python -X utf8 build/audio-icons-1228/final-gate.py",
+    "python -X utf8 build/audio-icons-1228/avd.py final install smoke audio",
+    "python -X utf8 build/audio-icons-1228/compare.py",
+    "validation/rotate-build-runs.ps1 -RunName audio-icons-1228 -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "classify",
+      "name": "分类自测及汇总",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/audio-icons-1228/classification.json",
+        "build/audio-icons-1228/selftest.log",
+        "build/audio-icons-1228/final-required.log"
+      ]
+    },
+    {
+      "id": "core",
+      "name": "核心",
+      "status": "PASS",
+      "passed": 167,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/audio-icons-1228/core/results.json"
+      ]
+    },
+    {
+      "id": "RN",
+      "name": "RN、类型与 bundle 一致性",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/audio-icons-1228/rn.log",
+        "build/audio-icons-1228/typecheck.log",
+        "build/audio-icons-1228/bundle.log"
+      ]
+    },
+    {
+      "id": "audio",
+      "name": "音频策略两轮",
+      "status": "PASS",
+      "passed": 10,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/audio-icons-1228/audio.log"
+      ]
+    },
+    {
+      "id": "import",
+      "name": "导入兼容",
+      "status": "PASS",
+      "passed": 32,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/audio-icons-1228/import-compat.log"
+      ]
+    },
+    {
+      "id": "android",
+      "name": "Android 单元测试、构建与 Lint",
+      "status": "PASS",
+      "passed": 84,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/audio-icons-1228/final-gradle.log",
+        "build/audio-icons-1228/final-apk.log",
+        "build/audio-icons-1228/final-check/results.json"
+      ]
+    },
+    {
+      "id": "icons",
+      "name": "图标几何位置，含播放和暂停双态",
+      "status": "PASS",
+      "passed": 11,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/audio-icons-1228/before/audio.log",
+        "build/audio-icons-1228/final/audio.log",
+        "build/audio-icons-1228/screens.json"
+      ]
+    },
+    {
+      "id": "device",
+      "name": "音频生命周期与开书冒烟",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/audio-icons-1228/final/audio.log",
+        "build/audio-icons-1228/final/smoke.log",
+        "build/audio-icons-1228/final/crash-current.json"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/audio-icons-1228/before/identity.json",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "eb435fb1d0597f5fa7880d1a1f9be17810ddbd8621e3416902146ec868e07464"
+    },
+    {
+      "path": "build/audio-icons-1228/final/identity.json",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionName": "0.72.0",
+      "versionCode": 84,
+      "sha256": "29d14438daf2c51e811661628df0ead3f53cd26260fc6be2d308a1c22128d624"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "smoke.epub",
+      "sha256": "a8b579d935b19e931141ac7cb6efd4386c79d174d2ae88bfaad6ff09d16a41aa"
+    },
+    {
+      "path": "smoke.mobi",
+      "sha256": "9419834c41bf2e7e9ccb78a870e679d56dc4a0a380c5afae3168a2fb5827412d"
+    },
+    {
+      "path": "smoke.txt",
+      "sha256": "fef3776e2a76c44bbbe12c2213102687e85d6d315d1925fd67266ef05f01fb2c"
+    },
+    {
+      "path": "AudioLifecycleInstrumentation.writeTone: 440 / 880 Hz, 90s, 44100 Hz PCM",
+      "sha256": null
+    }
+  ],
+  "limitations": [
+    "仅 API 37 模拟器默认字号竖屏，未实测实体机或其它主题。",
+    "WAV 在应用内生成且由测试清理，未直接采集文件 SHA。",
+    "本轮不涵盖所有菜单、所有系统媒体按键或视频播放器。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false
+  },
+  "excluded": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  },
+  "lint": {
+    "Warning": 294
+  },
+  "measurements": {
+    "before": {
+      "status": "FAIL",
+      "offsetPx": {
+        "返回": [
+          -0.5,
+          -26.0
+        ],
+        "更多播放操作": [
+          0.0,
+          -26.0
+        ],
+        "上一首": [
+          0.0,
+          -26.0
+        ],
+        "下一首": [
+          0.0,
+          -26.0
+        ],
+        "随机播放：关": [
+          -0.5,
+          -26.0
+        ],
+        "循环播放：关": [
+          0.0,
+          -26.0
+        ],
+        "暂停": [
+          0.0,
+          -46.0
+        ],
+        "歌词": [
+          -108.5,
+          -0.5
+        ],
+        "队列": [
+          -108.5,
+          0.0
+        ],
+        "音效": [
+          -109.0,
+          0.0
+        ],
+        "播放": [
+          2.5,
+          -46.0
+        ]
+      },
+      "log": "build/audio-icons-1228/before/audio.log",
+      "image": "build/audio-icons-1228/before/audio-0.png"
+    },
+    "final": {
+      "status": "PASS",
+      "offsetPx": {
+        "返回": [
+          -0.5,
+          0.0
+        ],
+        "更多播放操作": [
+          0.0,
+          0.0
+        ],
+        "上一首": [
+          0.0,
+          0.0
+        ],
+        "下一首": [
+          0.0,
+          0.0
+        ],
+        "随机播放：关": [
+          -0.5,
+          0.0
+        ],
+        "循环播放：关": [
+          0.0,
+          0.0
+        ],
+        "暂停": [
+          0.0,
+          0.0
+        ],
+        "歌词": [
+          -0.5,
+          -0.5
+        ],
+        "队列": [
+          -0.5,
+          0.0
+        ],
+        "音效": [
+          0.0,
+          0.0
+        ],
+        "播放": [
+          2.5,
+          0.0
+        ]
+      },
+      "log": "build/audio-icons-1228/final/audio.log",
+      "image": "build/audio-icons-1228/final/audio-0.png"
+    }
+  },
+  "rotation": {
+    "script": "validation/rotate-build-runs.ps1",
+    "ranAt": "2026-12-28 13:53:13 +08:00",
+    "dryRun": {
+      "IsPresent": false
+    },
+    "activeWindowHours": 24,
+    "apkRetentionDays": 7,
+    "processedRunCount": 1,
+    "actionedCount": 0,
+    "plannedBytes": 0,
+    "removedCount": 0,
+    "removedBytes": 0,
+    "failedCount": 0,
+    "skippedCount": 0,
+    "skippedActiveCount": 0,
+    "qaIdleMinutes": 60,
+    "qaCopiesRemoved": 0,
+    "results": []
+  }
+}

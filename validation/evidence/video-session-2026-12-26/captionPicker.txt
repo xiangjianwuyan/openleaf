@@ -1,0 +1,9 @@
+INSTRUMENTATION_RESULT: stream=
+java.lang.AssertionError: timeout actual SAF caption
+	at org.openleaf.reader.VideoSessionInstrumentation.await(VideoSessionInstrumentation.java:135)
+	at org.openleaf.reader.VideoSessionInstrumentation.systemCaptionPicker(VideoSessionInstrumentation.java:544)
+	at org.openleaf.reader.VideoSessionInstrumentation.onStart(VideoSessionInstrumentation.java:63)
+	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2637)
+FAIL captionPicker
+
+INSTRUMENTATION_CODE: 1

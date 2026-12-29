@@ -58,7 +58,8 @@ import java.util.concurrent.Executors;
  *       结合单曲/专辑模式、前级增益与防削波规则，零重建实时注入 {@link AudioProcessorChain}。</li>
  * </ul>
  */
-@UnstableApi
+// 查询当前媒体等稳定接口不要求调用者了解 Media3 内部的音频处理链。
+@androidx.annotation.OptIn(markerClass = UnstableApi.class)
 public final class OpenLeafMediaService extends MediaSessionService {
     private static final String SESSION_ID = "openleaf_audio_session";
     private static final int REPLAY_GAIN_CACHE_MAX = 128;
@@ -69,6 +70,8 @@ public final class OpenLeafMediaService extends MediaSessionService {
         default void onPlaybackStateChanged(int state) { }
         default void onPlayerError(String reason) { }
         default void onTracksChanged() { }
+        /** 封面可以在音轨就绪后单独到达，暂停时也需要刷新界面。 */
+        default void onMetadataChanged() { }
         default void onPositionDiscontinuity() { }
         default void onReplayGainUpdated(ReplayGainPolicy.Tag tag, float effectiveDb) { }
         default void onServiceReleased() { }
@@ -246,6 +249,10 @@ public final class OpenLeafMediaService extends MediaSessionService {
 
         @Override public void onTracksChanged(Tracks tracks) {
             for (StateListener l : LISTENERS) l.onTracksChanged();
+        }
+
+        @Override public void onMediaMetadataChanged(MediaMetadata metadata) {
+            for (StateListener l : LISTENERS) l.onMetadataChanged();
         }
 
         @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,
@@ -586,7 +593,7 @@ public final class OpenLeafMediaService extends MediaSessionService {
 
     // ==================== 只读状态查询 ====================
 
-    public AudioProcessorChain audioChain() { return audioChain; }
+    @UnstableApi public AudioProcessorChain audioChain() { return audioChain; }
     public boolean isPlaying() { return exoPlayer != null && exoPlayer.isPlaying(); }
     public boolean playWhenReady() { return exoPlayer != null && exoPlayer.getPlayWhenReady(); }
     public int playbackState() { return exoPlayer == null ? Player.STATE_IDLE : exoPlayer.getPlaybackState(); }

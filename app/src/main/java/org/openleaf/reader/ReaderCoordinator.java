@@ -18,21 +18,8 @@ final class ReaderCoordinator {
     // ---- Pagination / anchor ------------------------------------------------
 
     static AnchorResolver.Result resolveAnchor(ReadingAnchor anchor, LazyChapterBook book) {
-        AnchorResolver.ChapterMeta[] meta = new AnchorResolver.ChapterMeta[book.size()];
-        for (int i = 0; i < meta.length; i++) {
-            LazyChapterBook.Section s = book.meta(i);
-            meta[i] = new AnchorResolver.ChapterMeta(s.chapterKey, s.spineIndex, s.charCount);
-        }
-        return AnchorResolver.resolve(anchor, meta);
-    }
-
-    static long cumulativeSourceOffset(LazyChapterBook book, int ordinal) {
-        AnchorResolver.ChapterMeta[] meta = new AnchorResolver.ChapterMeta[book.size()];
-        for (int i = 0; i < meta.length; i++) {
-            LazyChapterBook.Section s = book.meta(i);
-            meta[i] = new AnchorResolver.ChapterMeta(s.chapterKey, s.spineIndex, s.charCount);
-        }
-        return AnchorResolver.cumulativeSourceOffset(meta, ordinal);
+        // 开书、分章和朗读交接均直接使用当前书的索引，避免在主线程复制整份目录。
+        return AnchorResolver.resolve(anchor, book);
     }
 
     // ---- Annotation labels --------------------------------------------------

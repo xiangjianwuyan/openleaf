@@ -1,0 +1,6 @@
+INSTRUMENTATION_RESULT: stream=
+inline pos=12002 播放进度 00:12 / 01:35
+fullscreen pos=12002 播放进度 00:12 / 01:35
+PASS pauseClock
+
+INSTRUMENTATION_CODE: -1

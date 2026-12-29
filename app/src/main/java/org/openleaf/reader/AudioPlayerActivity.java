@@ -8,8 +8,13 @@ import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -47,6 +52,7 @@ import org.openleaf.reader.core.MediaSessionIdentity;
 import org.openleaf.reader.core.PlaybackQueue;
 import org.openleaf.reader.core.ReplayGainPolicy;
 import org.openleaf.reader.core.SpeechText;
+import org.openleaf.reader.core.PlayerPalette;
 import org.openleaf.reader.core.UiTokens;
 
 import java.io.ByteArrayOutputStream;
@@ -256,7 +262,8 @@ public final class AudioPlayerActivity extends Activity {
     }
     /** 切歌淡入迁到 {@link OpenLeafPlayer#startFadeIn()}（内部仍用 AudioDsp.GainRamp）。 */
 
-    // v4 I2b：原静态色常量已移除，播控 chrome 统一走方向令牌 Ui.color(this, Role.X)。
+    // 强调色只属于当前曲目；常规文字、工具和无封面回退色仍由界面主题提供。
+    private int playbackAccent;
     private TextView titleView, subtitleView, lyricView, elapsedView, durationView, stateView, mediaKeyHint;
     private Button playButton, previousButton, nextButton, shuffleView, repeatView;
     private TextView queueLabel;
@@ -377,6 +384,10 @@ public final class AudioPlayerActivity extends Activity {
         }
 
         @Override public void onTracksChanged() {
+            if (!activityReleased && pageVisible) showTrackMetadata();
+        }
+
+        @Override public void onMetadataChanged() {
             if (!activityReleased && pageVisible) showTrackMetadata();
         }
 
@@ -515,30 +526,19 @@ public final class AudioPlayerActivity extends Activity {
         scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
 
         LinearLayout toolbar = Ui.row(this);
-        toolbar.addView(iconButton("⌄", "返回", this::finish));
-        LinearLayout topTitles = Ui.column(this);
-        topTitles.setGravity(Gravity.CENTER_HORIZONTAL);
-        titleView = Ui.title(this, "未选择音频", 17);
-        titleView.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
-        titleView.setGravity(Gravity.CENTER);
-        titleView.setSingleLine(true);
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
-        subtitleView = Ui.text(this, "点此选择音频文件", 12, Ui.color(this, UiTokens.Role.ACCENT));
-        subtitleView.setGravity(Gravity.CENTER);
-        subtitleView.setMinHeight(Ui.dp(this, 48));
-        subtitleView.setSingleLine(true);
-        subtitleView.setEllipsize(TextUtils.TruncateAt.END);
-        topTitles.addView(titleView);
-        topTitles.addView(subtitleView);
-        toolbar.addView(topTitles, Ui.weight());
-        toolbar.addView(iconButton("⋯", "更多播放操作", this::openMoreMenu));
+        toolbar.addView(iconButton(ReadestIcons.Kind.CHEVRON_LEFT, "返回", this::finish));
+        TextView nowPlaying = Ui.text(this, "正在播放", 13, Ui.color(this, UiTokens.Role.SECONDARY));
+        nowPlaying.setGravity(Gravity.CENTER);
+        nowPlaying.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        toolbar.addView(nowPlaying, Ui.weight());
+        toolbar.addView(iconButton(ReadestIcons.Kind.MORE, "更多播放操作", this::openMoreMenu));
         page.addView(toolbar);
         Ui.gap(page, 8);
 
         // 主舞台：黑胶唱臂视图 与 沉浸式全屏歌词视图 点击一键切换
         stageContainer = new FrameLayout(this);
         GradientDrawable backdrop = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF1F1C1A, 0xFF2B241E, 0xFF3E3024});
+                new int[]{0xFF171716, 0xFF282522, 0xFF3B302A});
         backdrop.setCornerRadius(Ui.dp(this, 26));
         stageContainer.setBackground(backdrop);
         boolean landscape = getResources().getConfiguration().orientation
@@ -547,21 +547,21 @@ public final class AudioPlayerActivity extends Activity {
         int screenHeightDp = getResources().getConfiguration().screenHeightDp;
         int coverSize = landscape
                 ? Ui.dp(this, Math.max(120, Math.min(168, Math.min(screenWidthDp - 64, screenHeightDp / 3))))
-                : Ui.dp(this, Math.max(168, Math.min(208, screenWidthDp - 64)));
-        int stageHeight = coverSize + Ui.dp(this, landscape ? 64 : 84);
+                : Ui.dp(this, Math.max(208, Math.min(280, screenWidthDp - 48)));
+        int stageHeight = coverSize + Ui.dp(this, landscape ? 64 : 88);
 
         discStage = Ui.column(this);
         discStage.setGravity(Gravity.CENTER);
-        int stagePadding = landscape ? 8 : 10;
-        discStage.setPadding(Ui.dp(this, 16), Ui.dp(this, stagePadding), Ui.dp(this, 16), Ui.dp(this, stagePadding));
+        int stagePadding = landscape ? 8 : 12;
+        discStage.setPadding(Ui.dp(this, 12), Ui.dp(this, stagePadding), Ui.dp(this, 12), Ui.dp(this, stagePadding));
         artwork = new RecordArtwork(this);
         artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        discStage.addView(artwork, new LinearLayout.LayoutParams(coverSize, coverSize));
-        Ui.gap(discStage, 10);
-        lyricView = Ui.text(this, "轻点唱片或此处切换沉浸式歌词", 14, 0xFFF3ECE4);
+        discStage.addView(artwork, new LinearLayout.LayoutParams(-1, coverSize));
+        Ui.gap(discStage, 8);
+        lyricView = Ui.text(this, "轻点封面切换沉浸式歌词", 14, 0xFFF3ECE4);
         lyricView.setGravity(Gravity.CENTER);
         lyricView.setMaxLines(4);
-        lyricView.setLineSpacing(Ui.dp(this, 4), 1f);
+        lyricView.setLineSpacing(Ui.dp(this, 3), 1f);
         lyricView.setEllipsize(TextUtils.TruncateAt.END);
         discStage.addView(lyricView, new LinearLayout.LayoutParams(-1, -2));
         discStage.setOnClickListener(v -> toggleImmersiveLyrics());
@@ -577,6 +577,22 @@ public final class AudioPlayerActivity extends Activity {
 
         page.addView(stageContainer, new LinearLayout.LayoutParams(-1, stageHeight));
         Ui.gap(page, 10);
+        LinearLayout metadata = Ui.column(this);
+        metadata.setGravity(Gravity.CENTER_HORIZONTAL);
+        titleView = Ui.title(this, "未选择音频", 19);
+        titleView.setTextColor(Ui.color(this, UiTokens.Role.PRIMARY));
+        titleView.setGravity(Gravity.CENTER);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        metadata.addView(titleView);
+        subtitleView = Ui.text(this, "点此选择音频文件", 13, Ui.color(this, UiTokens.Role.ACCENT));
+        subtitleView.setGravity(Gravity.CENTER);
+        subtitleView.setPadding(0, Ui.dp(this, 3), 0, 0);
+        subtitleView.setSingleLine(true);
+        subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+        metadata.addView(subtitleView);
+        page.addView(metadata);
+        Ui.gap(page, 8);
         // In portrait, use the full viewport to balance the art area and playback cluster.
         // A ScrollView still permits scrolling on short screens because these weighted gaps collapse first.
         if (!landscape) page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -592,8 +608,6 @@ public final class AudioPlayerActivity extends Activity {
 
         seekBar = new SeekBar(this);
         seekBar.setContentDescription("播放进度");
-        seekBar.setProgressTintList(ColorStateList.valueOf(Ui.color(this, UiTokens.Role.ACCENT)));
-        seekBar.setThumbTintList(ColorStateList.valueOf(Ui.color(this, UiTokens.Role.ACCENT)));
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar s) { seeking = true; }
             @Override public void onStopTrackingTouch(SeekBar s) {
@@ -623,21 +637,19 @@ public final class AudioPlayerActivity extends Activity {
         int touchSize = Ui.dp(this, 48);
         LinearLayout modes = Ui.row(this);
         modes.setGravity(Gravity.CENTER);
-        shuffleView = controlIcon("", "随机播放", this::toggleShuffle);
-        shuffleView.setForegroundGravity(Gravity.CENTER);
-        repeatView = controlIcon("↻", "循环播放", this::toggleRepeat);
+        shuffleView = controlIcon(ReadestIcons.Kind.SHUFFLE, "随机播放", this::toggleShuffle);
+        repeatView = controlIcon(ReadestIcons.Kind.REPEAT, "循环播放", this::toggleRepeat);
         modes.addView(shuffleView, new LinearLayout.LayoutParams(touchSize, touchSize));
         modes.addView(repeatView, new LinearLayout.LayoutParams(touchSize, touchSize));
         page.addView(modes);
 
         LinearLayout controls = Ui.row(this);
         controls.setGravity(Gravity.CENTER);
-        previousButton = controlIcon("⏮", "上一首", this::previous);
-        playButton = iconButton("▶", "播放", this::togglePlay);
-        playButton.setTextColor(Ui.color(this, UiTokens.Role.ON_ACCENT));
-        playButton.setTextSize(28);
-        playButton.setBackground(audioRipple(Ui.color(this, UiTokens.Role.ACCENT), 36));
-        nextButton = controlIcon("⏭", "下一首", this::next);
+        previousButton = controlIcon(ReadestIcons.Kind.DOUBLE_LEFT, "上一首", this::previous);
+        // 首帧也由 updatePlaybackStatus 同步图标和读屏动作，避免预填“播放”跳过主键样式。
+        playButton = Ui.primaryToken(this, "", this::togglePlay, null);
+        playButton.setPadding(0, 0, 0, 0);
+        nextButton = controlIcon(ReadestIcons.Kind.DOUBLE_RIGHT, "下一首", this::next);
         controls.addView(previousButton, new LinearLayout.LayoutParams(touchSize, touchSize));
         LinearLayout.LayoutParams playSize = new LinearLayout.LayoutParams(Ui.dp(this, 72), Ui.dp(this, 72));
         playSize.setMarginStart(Ui.dp(this, 20));
@@ -648,9 +660,9 @@ public final class AudioPlayerActivity extends Activity {
         Ui.gap(page, 12);
 
         LinearLayout quickRow = Ui.row(this);
-        addTool(quickRow, "♩", "歌词", this::openLyricsPanel);
-        queueLabel = addTool(quickRow, "≡", "队列", this::openQueuePanel);
-        addTool(quickRow, "≋", "音效", this::openSoundPanel);
+        addTool(quickRow, ReadestIcons.Kind.HEADPHONES, "歌词", this::openLyricsPanel);
+        queueLabel = addTool(quickRow, ReadestIcons.Kind.MENU, "队列", this::openQueuePanel);
+        addTool(quickRow, ReadestIcons.Kind.GEAR, "音效", this::openSoundPanel);
         page.addView(quickRow);
 
         mediaKeyHint = Ui.text(this, "", 12, Ui.color(this, UiTokens.Role.SECONDARY));
@@ -664,7 +676,6 @@ public final class AudioPlayerActivity extends Activity {
         page.addView(spectrumView, new LinearLayout.LayoutParams(-1, Ui.dp(this, 96)));
         resetTrackUi();
         updateQueueButtonLabel();
-        updateModeLabels();
     }
 
     private GradientDrawable audioShape(int color, int radius) {
@@ -676,9 +687,9 @@ public final class AudioPlayerActivity extends Activity {
         return new RippleDrawable(ColorStateList.valueOf(ink & 0x24FFFFFF), audioShape(color, radius), null);
     }
 
-    private Button iconButton(String icon, String description, Runnable action) {
-        Button button = Ui.secondaryToken(this, icon, action, description);
-        button.setTextSize(24);
+    private Button iconButton(ReadestIcons.Kind icon, String description, Runnable action) {
+        Button button = Ui.secondaryToken(this, "", action, description);
+        setCenteredIcon(button, icon, 22, Ui.color(this, UiTokens.Role.PRIMARY));
         button.setPadding(0, 0, 0, 0);
         button.setBackground(audioRipple(Ui.color(this, UiTokens.Role.SURFACE), 28));
         button.setMinimumWidth(Ui.dp(this, 48));
@@ -686,8 +697,14 @@ public final class AudioPlayerActivity extends Activity {
         return button;
     }
 
-    private Button controlIcon(String glyph, String description, Runnable action) {
-        Button button = iconButton(glyph, description, action);
+    /** 前景按控件中心绘制，不受空文本的基线、字号或复合图标所在边的影响。 */
+    private void setCenteredIcon(View target, ReadestIcons.Kind icon, int sizeDp, int color) {
+        target.setForegroundGravity(Gravity.CENTER);
+        target.setForeground(ReadestIcons.drawable(this, icon, sizeDp, color));
+    }
+
+    private Button controlIcon(ReadestIcons.Kind icon, String description, Runnable action) {
+        Button button = iconButton(icon, description, action);
         int ink = Ui.color(this, UiTokens.Role.PRIMARY);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(ink & 0x24FFFFFF),
                 null, audioShape(ink, 24)));
@@ -734,19 +751,27 @@ public final class AudioPlayerActivity extends Activity {
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
-    private TextView addTool(LinearLayout row, String glyph, String label, Runnable action) {
-        LinearLayout button = Ui.iconAction(this, glyph, label, false, action, label);
+    private TextView addTool(LinearLayout row, ReadestIcons.Kind icon, String label, Runnable action) {
+        LinearLayout button = Ui.iconAction(this, "", label, false, action, label);
+        // iconAction 的第一行与下方标题同宽；小字号下仍为图标留出完整高度。
+        View iconView = button.getChildAt(0);
+        iconView.setMinimumHeight(Ui.dp(this, 20));
+        setCenteredIcon(iconView, icon, 20, Ui.color(this, UiTokens.Role.SECONDARY));
         row.addView(button, Ui.weight());
-        // Ui.iconAction puts the caption immediately after the decorative glyph.
         return (TextView) button.getChildAt(1);
     }
 
-    /** 用原绘唱片占位；只有音频内确有封面时才替换中心图案。 */
+    /**
+     * 播放器主视觉：用专辑封面做中心卡片，并从同一张图生成低对比度氛围背景。
+     * 这样没有额外图片资源也能得到参考图里的「封面 + 柔化背景」层次。
+     */
     private static final class RecordArtwork extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Rect coverBounds = new Rect();
-        private final android.graphics.Path coverClip = new android.graphics.Path();
-        private Bitmap coverImage;
+        private final RectF coverRect = new RectF();
+        private final Path coverClip = new Path();
+        private Bitmap coverImage, wash;
+        private int atmosphere = 0xFF312A25;
 
         RecordArtwork(Context context) { super(context); }
 
@@ -765,68 +790,78 @@ public final class AudioPlayerActivity extends Activity {
                     coverImage = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
                 }
             }
+            // 取色和背景共用缩略图。原图恰好为 24×24 时可能返回同一个对象，不能手动回收。
+            wash = coverImage == null ? null : Bitmap.createScaledBitmap(coverImage, 24, 24, true);
+            atmosphere = coverImage == null ? 0xFF312A25
+                    : coverImage.getPixel(coverImage.getWidth() / 2, coverImage.getHeight() / 2) | 0xff000000;
             invalidate();
+        }
+
+        int atmosphereColor() {
+            return atmosphere;
         }
 
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
-            float x = getWidth() * 0.46f, y = getHeight() * 0.52f;
-            float radius = Math.min(getWidth(), getHeight()) * 0.42f;
-            // 外圈暖光阴影
+            float w = getWidth();
+            float h = getHeight();
+            float radius = Ui.dp(getContext(), 18);
+            int red = Math.min(255, Math.round(Color.red(atmosphere) * .72f + 22));
+            int green = Math.min(255, Math.round(Color.green(atmosphere) * .72f + 18));
+            int blue = Math.min(255, Math.round(Color.blue(atmosphere) * .72f + 18));
+
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x40000000);
-            c.drawCircle(x, y + radius * .06f, radius * 1.04f, paint);
-            // 黑胶唱片主体与细密纹路
-            paint.setColor(0xFF141414);
-            c.drawCircle(x, y, radius, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Ui.dp(getContext(), 1));
-            paint.setColor(0xFF282828);
-            for (int i = 0; i < 8; i++) c.drawCircle(x, y, radius * (.52f + i * .058f), paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xFF2A2623);
-            c.drawCircle(x, y, radius * .47f, paint);
+            paint.setShader(new LinearGradient(0, 0, w, h,
+                    Color.rgb(red, green, blue), 0xFF111111, Shader.TileMode.CLAMP));
+            c.drawRoundRect(0, 0, w, h, radius, radius, paint);
+            paint.setShader(null);
+
             if (coverImage != null) {
-                float scale = radius * .92f / Math.min(coverImage.getWidth(), coverImage.getHeight());
-                int halfW = Math.round(coverImage.getWidth() * scale / 2f);
-                int halfH = Math.round(coverImage.getHeight() * scale / 2f);
-                coverBounds.set(Math.round(x) - halfW, Math.round(y) - halfH,
-                        Math.round(x) + halfW, Math.round(y) + halfH);
+                // 放大后的低分辨率封面作为氛围层，避免依赖 API 31 的 RenderEffect。
+                paint.setAlpha(74);
+                c.drawBitmap(wash, null, new Rect(0, 0, Math.round(w), Math.round(h)), paint);
+                paint.setAlpha(255);
+                paint.setShader(new LinearGradient(0, 0, 0, h,
+                        0x18000000, 0xB8000000, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, paint);
+                paint.setShader(null);
+            }
+
+            float inset = Ui.dp(getContext(), 10);
+            float artSize = Math.min(w - inset * 2, h - Ui.dp(getContext(), 8));
+            float left = (w - artSize) / 2f;
+            float top = Math.max(Ui.dp(getContext(), 2), (h - artSize) / 2f - Ui.dp(getContext(), 2));
+            coverRect.set(left, top, left + artSize, top + artSize);
+
+            paint.setColor(0x42000000);
+            c.drawRoundRect(coverRect.left, coverRect.top + Ui.dp(getContext(), 7),
+                    coverRect.right, coverRect.bottom + Ui.dp(getContext(), 7), radius, radius, paint);
+            paint.setColor(0xFF24211F);
+            c.drawRoundRect(coverRect, radius, radius, paint);
+
+            if (coverImage != null) {
+                int sourceWidth = coverImage.getWidth();
+                int sourceHeight = coverImage.getHeight();
+                float sourceScale = Math.max(artSize / sourceWidth, artSize / sourceHeight);
+                int drawWidth = Math.round(sourceWidth * sourceScale);
+                int drawHeight = Math.round(sourceHeight * sourceScale);
+                coverBounds.set(Math.round((w - drawWidth) / 2f), Math.round((h - drawHeight) / 2f),
+                        Math.round((w + drawWidth) / 2f), Math.round((h + drawHeight) / 2f));
                 int save = c.save();
                 coverClip.rewind();
-                coverClip.addCircle(x, y, radius * .46f, android.graphics.Path.Direction.CW);
+                coverClip.addRoundRect(coverRect, radius, radius, Path.Direction.CW);
                 c.clipPath(coverClip);
+                paint.setAlpha(255);
                 c.drawBitmap(coverImage, null, coverBounds, paint);
                 c.restoreToCount(save);
             } else {
-                paint.setColor(0xFFF3ECE4);
-                paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                paint.setColor(0xFFEEE7DF);
+                paint.setTypeface(Typeface.create("serif", Typeface.NORMAL));
                 paint.setTextAlign(Paint.Align.CENTER);
-                paint.setTextSize(radius * .44f);
-                c.drawText("♪", x, y - (paint.ascent() + paint.descent()) / 2f, paint);
+                paint.setTextSize(artSize * .25f);
+                c.drawText("♪", w / 2f, h / 2f - (paint.ascent() + paint.descent()) / 2f, paint);
             }
-            // 右侧白色唱臂（pivot + 弧形杆 + 唱针头）
-            float px = x + radius * 1.02f;
-            float py = y - radius * 0.72f;
-            float tipX = x + radius * 0.88f;
-            float tipY = y + radius * 0.34f;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Ui.dp(getContext(), 4.5f));
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setColor(0xFFF2F2F2);
-            android.graphics.Path arm = new android.graphics.Path();
-            arm.moveTo(px, py);
-            arm.quadTo(px + radius * 0.16f, (py + tipY) * 0.52f, tipX, tipY);
-            c.drawPath(arm, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xFFFFFFFF);
-            c.drawCircle(px, py, Ui.dp(getContext(), 11), paint);
-            paint.setColor(0xFFD6D6D6);
-            c.drawCircle(px, py, Ui.dp(getContext(), 4.5f), paint);
-            paint.setColor(0xFFFFFFFF);
-            c.drawRoundRect(tipX - Ui.dp(getContext(), 5), tipY - Ui.dp(getContext(), 7),
-                    tipX + Ui.dp(getContext(), 5), tipY + Ui.dp(getContext(), 7),
-                    Ui.dp(getContext(), 2), Ui.dp(getContext(), 2), paint);
+            paint.setAlpha(255);
         }
     }
 
@@ -1175,17 +1210,7 @@ public final class AudioPlayerActivity extends Activity {
             row.addView(tv, Ui.weight());
             fullLyricsTextViews.add(tv);
             if (timed) {
-                final long target = Math.max(0L, line.timeMs - lyricOffsetMs);
-                row.setOnClickListener(v -> {
-                    OpenLeafMediaService svc = service();
-                    if (svc != null) {
-                        svc.seekTo(target);
-                        checkpointLocalAudio();
-                        lastPosition = target;
-                        elapsedView.setText(time(target));
-                        updateLyrics(target);
-                    }
-                });
+                row.setOnClickListener(v -> seekToLyric(line));
             } else {
                 row.setOnClickListener(v -> toggleImmersiveLyrics());
             }
@@ -1250,12 +1275,12 @@ public final class AudioPlayerActivity extends Activity {
 
         // 功能列表卡片
         LinearLayout menuCard = Ui.groupCard(this);
-        menuCard.addView(Ui.groupRow(this, "▣", "沉浸式歌词", immersiveLyricsMode ? "已开启 · 点击切回黑胶唱片" : "已关闭 · 点击全屏浏览歌词", () -> {
+        menuCard.addView(Ui.groupRow(this, ReadestIcons.Kind.BOOK_OPEN, "沉浸式歌词", immersiveLyricsMode ? "已开启 · 点击切回黑胶唱片" : "已关闭 · 点击全屏浏览歌词", () -> {
             dialog.dismiss();
             toggleImmersiveLyrics();
         }, "切换沉浸式歌词"));
         menuCard.addView(Ui.rule(this));
-        menuCard.addView(Ui.groupRow(this, "Aa", "歌词字号", lyricFontSp + " 号 · 点击循环切换（15 / 17 / 20 / 22）", () -> {
+        menuCard.addView(Ui.groupRow(this, ReadestIcons.Kind.FONT_A, "歌词字号", lyricFontSp + " 号 · 点击循环切换（15 / 17 / 20 / 22）", () -> {
             lyricFontSp = lyricFontSp == 15 ? 17 : lyricFontSp == 17 ? 20 : lyricFontSp == 20 ? 22 : 15;
             Toast.makeText(this, "歌词字号已调整为 " + lyricFontSp + " 号", Toast.LENGTH_SHORT).show();
             OpenLeafMediaService svc = service();
@@ -1263,27 +1288,27 @@ public final class AudioPlayerActivity extends Activity {
             dialog.dismiss();
         }, "调整歌词字号"));
         menuCard.addView(Ui.rule(this));
-        menuCard.addView(Ui.groupRow(this, "♪", "音效与 DSP", (eqOn || loudnessOn || reverbWet > 0.01f || replayGainMode != ReplayGainPolicy.MODE_OFF) ? "已开启 · 均衡器/响度/ReplayGain" : "未开启 · 点击配置", () -> {
+        menuCard.addView(Ui.groupRow(this, ReadestIcons.Kind.GEAR, "音效与 DSP", (eqOn || loudnessOn || reverbWet > 0.01f || replayGainMode != ReplayGainPolicy.MODE_OFF) ? "已开启 · 均衡器/响度/ReplayGain" : "未开启 · 点击配置", () -> {
             dialog.dismiss();
             openSoundPanel();
         }, "打开音效与 DSP 面板"));
         menuCard.addView(Ui.rule(this));
-        menuCard.addView(Ui.groupRow(this, "◷", sleepLabel(), "点击切换（关 / 15 分 / 30 分）", () -> {
+        menuCard.addView(Ui.groupRow(this, ReadestIcons.Kind.CLOCK, sleepLabel(), "点击切换（关 / 15 分 / 30 分）", () -> {
             cycleSleepFromMore();
             dialog.dismiss();
         }, "切换睡眠定时"));
         menuCard.addView(Ui.rule(this));
-        menuCard.addView(Ui.groupRow(this, "＋", "添加音频 / 下一首播放", "从本机选择新音频加入当前队列", () -> {
+        menuCard.addView(Ui.groupRow(this, ReadestIcons.Kind.PLUS, "添加音频 / 下一首播放", "从本机选择新音频加入当前队列", () -> {
             dialog.dismiss();
             pickAudio();
         }, "添加音频文件"));
         menuCard.addView(Ui.rule(this));
-        menuCard.addView(Ui.groupRow(this, "⌘", "音频与歌词扩展包槽", "管理歌词匹配、封面与自定义 DSP 扩展", () -> {
+        menuCard.addView(Ui.groupRow(this, ReadestIcons.Kind.SPARKLES, "音频与歌词扩展包槽", "管理歌词匹配、封面与自定义 DSP 扩展", () -> {
             dialog.dismiss();
             startActivity(new Intent(this, ExtensionPackActivity.class));
         }, "打开音频与歌词扩展包管理"));
         menuCard.addView(Ui.rule(this));
-        menuCard.addView(Ui.groupRow(this, "⏹", MediaSessionIdentity.AUDIO.stopLabel() + "并退出", "结束本次音频播放并返回", () -> {
+        menuCard.addView(Ui.groupRow(this, ReadestIcons.Kind.STOP, MediaSessionIdentity.AUDIO.stopLabel() + "并退出", "结束本次音频播放并返回", () -> {
             dialog.dismiss();
             explicitStopRequested = true;
             finish();
@@ -1307,10 +1332,12 @@ public final class AudioPlayerActivity extends Activity {
 
     /** 更多菜单里的睡眠项：关→15→30→关，仅复用已有 setSleep/cancelSleep，不碰播放器。 */
     private void cycleSleepFromMore() {
-        if (sleepTimer.kind() != SpeechText.SleepTimer.Kind.MINUTES) { setSleep(15); return; }
-        long left = sleepTimer.remainingSeconds(SystemClock.elapsedRealtime());
-        if (left <= 15 * 60L) setSleep(30);
-        else cancelSleep();
+        // 倒计时过半后，30 分钟档的下一次点击仍应关闭，而非重新开始 30 分钟。
+        switch (sleepTimer.configuredMinutes()) {
+            case 0 -> setSleep(15);
+            case 15 -> setSleep(30);
+            default -> cancelSleep();
+        }
     }
 
     /** 队列按钮 label 随队列长度更新；只读 UI，不改队列顺序、不重建播放器。 */
@@ -1319,14 +1346,21 @@ public final class AudioPlayerActivity extends Activity {
         updatePlaybackStatus();
     }
 
+    /** 选中时在原 48dp 热区内增加实心圆，让开关状态不只靠色相区分。 */
+    private void modeIcon(Button button, ReadestIcons.Kind kind, boolean active) {
+        int ink = Ui.color(this, active ? UiTokens.Role.ON_ACCENT : UiTokens.Role.SECONDARY);
+        button.setSelected(active);
+        setCenteredIcon(button, kind, 22, ink);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(ink & 0x24FFFFFF),
+                active ? new android.graphics.drawable.InsetDrawable(audioShape(playbackAccent, 18), Ui.dp(this, 6)) : null,
+                audioShape(ink, 24)));
+    }
+
     private void updateModeLabels() {
-        int inactive = Ui.color(this, UiTokens.Role.SECONDARY);
-        int active = Ui.color(this, UiTokens.Role.ACCENT);
         boolean repeating = repeat != Repeat.NONE;
-        shuffleView.setForeground(new ShuffleIcon(Ui.dp(this, 22), shuffled ? active : inactive));
+        modeIcon(shuffleView, ReadestIcons.Kind.SHUFFLE, shuffled);
         shuffleView.setContentDescription("随机播放：" + (shuffled ? "开" : "关"));
-        repeatView.setText(repeat == Repeat.ONE ? "↻¹" : "↻");
-        repeatView.setTextColor(repeating ? active : inactive);
+        modeIcon(repeatView, repeat == Repeat.ONE ? ReadestIcons.Kind.REPEAT_ONE : ReadestIcons.Kind.REPEAT, repeating);
         repeatView.setContentDescription("循环播放：" + (repeat == Repeat.ONE ? "单曲" : repeating ? "全部" : "关"));
     }
 
@@ -1340,7 +1374,7 @@ public final class AudioPlayerActivity extends Activity {
         subtitleView.setContentDescription(selected ? "本地音频文件" : "选择本地音频文件");
         subtitleView.setTextColor(Ui.color(this, selected ? UiTokens.Role.SECONDARY : UiTokens.Role.ACCENT));
         displayedMetadata = null;
-        artwork.showCover(null);
+        showArtwork(null);
         updateLyrics(0L);
         seekBar.setMax(1);
         seekBar.setProgress(0);
@@ -1366,7 +1400,8 @@ public final class AudioPlayerActivity extends Activity {
         boolean playing = svc != null && svc.isPlaying();
         String action = playing ? "暂停" : playbackError ? "重试播放" : "播放";
         if (!TextUtils.equals(playButton.getContentDescription(), action)) {
-            playButton.setText(playing ? "Ⅱ" : "▶");
+            setCenteredIcon(playButton, playing ? ReadestIcons.Kind.PAUSE : ReadestIcons.Kind.PLAY,
+                    26, Ui.color(this, UiTokens.Role.ON_ACCENT));
             playButton.setContentDescription(action);
         }
         playButton.setEnabled(!queue.isEmpty() && !preparing);
@@ -1403,7 +1438,45 @@ public final class AudioPlayerActivity extends Activity {
             sub.append(" · RG ").append(String.format(Locale.ROOT, "%+.1fdB", svc.currentReplayGainDb()));
         }
         subtitleView.setText(sub.toString());
-        if (coverChanged) artwork.showCover(metadata.artworkData);
+        if (coverChanged) showArtwork(metadata.artworkData);
+    }
+
+    /** 换曲清空和封面到达共用入口，即使播放动作没变也要更新所有带色控件。 */
+    private void showArtwork(byte[] data) {
+        artwork.showCover(data);
+        int[] pixels = null;
+        if (artwork.wash != null) {
+            pixels = new int[24 * 24];
+            artwork.wash.getPixels(pixels, 0, 24, 0, 0, 24, 24);
+        }
+        int onAccent = Ui.color(this, UiTokens.Role.ON_ACCENT);
+        playbackAccent = PlayerPalette.accent(pixels, Ui.color(this, UiTokens.Role.BACKGROUND),
+                onAccent, Ui.color(this, UiTokens.Role.PRIMARY));
+        playButton.setBackground(new RippleDrawable(ColorStateList.valueOf(onAccent & 0x24FFFFFF),
+                audioShape(playbackAccent, 36), null));
+        setCenteredIcon(previousButton, ReadestIcons.Kind.DOUBLE_LEFT, 22, playbackAccent);
+        setCenteredIcon(nextButton, ReadestIcons.Kind.DOUBLE_RIGHT, 22, playbackAccent);
+        ColorStateList tint = ColorStateList.valueOf(playbackAccent);
+        seekBar.setProgressTintList(tint);
+        seekBar.setThumbTintList(tint);
+        updateModeLabels();
+
+        int base = artwork.atmosphereColor();
+        int top = blendColor(base, 0xFF161616, .52f);
+        int middle = blendColor(base, 0xFF24201E, .30f);
+        int bottom = blendColor(base, 0xFF0F1010, .66f);
+        GradientDrawable backdrop = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{top, middle, bottom});
+        backdrop.setCornerRadius(Ui.dp(this, 26));
+        stageContainer.setBackground(backdrop);
+    }
+
+    private static int blendColor(int from, int to, float amount) {
+        float t = Math.max(0f, Math.min(1f, amount));
+        return Color.rgb(
+                Math.round(Color.red(from) * (1f - t) + Color.red(to) * t),
+                Math.round(Color.green(from) * (1f - t) + Color.green(to) * t),
+                Math.round(Color.blue(from) * (1f - t) + Color.blue(to) * t));
     }
 
     /** 歌词面板支持带时间轴逐行点击跳转，以及纯文本阅读。 */
@@ -1428,7 +1501,8 @@ public final class AudioPlayerActivity extends Activity {
         }
         boolean timed = lyrics.get(0).timeMs >= 0;
         OpenLeafMediaService svcForLyrics = service();
-        int activeLine = timed ? lyricIndex(svcForLyrics == null ? 0L : svcForLyrics.position()) : -1;
+        long position = svcForLyrics == null ? lastPosition : svcForLyrics.position();
+        int activeLine = timed ? lyricIndex(position + lyricOffsetMs) : -1;
         TextView hint = Ui.text(this, timed ? "点击任意带时间轴歌词可跳转到该句播放" : "纯文本歌词 · 无时间轴", 12, Ui.color(this, UiTokens.Role.SECONDARY));
         list.addView(hint);
         Ui.gap(list, 8);
@@ -1456,16 +1530,8 @@ public final class AudioPlayerActivity extends Activity {
                 activeView = row;
             }
             if (timed) {
-                final long targetMs = Math.max(0L, line.timeMs);
                 row.setOnClickListener(v -> {
-                    OpenLeafMediaService svc = service();
-                    if (svc != null) {
-                        svc.seekTo(targetMs);
-                        checkpointLocalAudio();
-                        lastPosition = targetMs;
-                        elapsedView.setText(time(targetMs));
-                        updateLyrics(targetMs);
-                    }
+                    seekToLyric(line);
                     dialog.dismiss();
                 });
             }
@@ -1526,7 +1592,7 @@ public final class AudioPlayerActivity extends Activity {
                 panel.addView(entry);
                 currentRow = entry;
             } else {
-                panel.addView(Ui.groupRow(this, "▷", (i + 1) + ". " + name, null, () -> {
+                panel.addView(Ui.groupRow(this, ReadestIcons.Kind.PLAY, (i + 1) + ". " + name, null, () -> {
                     if (index >= queue.size() || index == currentIndex) return;
                     queueDialog.dismiss();
                     switchTrack(index);
@@ -2097,13 +2163,19 @@ public final class AudioPlayerActivity extends Activity {
         lastFullWordIndex = wordIndex;
     }
 
-    private void seekFromControl(int position) {
+    /** 舞台与弹窗共享同一时间轴；偏移可能在歌词行创建之后改变，点击时才反算播放位置。 */
+    private void seekToLyric(Lyrics.Line line) {
+        seekFromControl(Math.max(0L, line.timeMs - lyricOffsetMs));
+    }
+
+    private void seekFromControl(long position) {
         OpenLeafMediaService svc = service();
         if (svc == null || !seekBar.isEnabled()) return;
         svc.seekTo(position);
         checkpointLocalAudio();
         lastPosition = position;
-        elapsedView.setText(time(position));
+        // 暂停期间没有播放进度轮询，点歌词后也要同步滑块和时间。
+        updateProgress(position);
         updateLyrics(position);
     }
 

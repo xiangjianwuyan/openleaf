@@ -231,28 +231,29 @@ public final class NativeReaderInputInstrumentation extends Instrumentation {
             clickAnyWindowText("关闭");
             await("return from reading records", () -> activity.hasWindowFocus());
             report.append("PASS per-book reading records, local review and separate conflicting import\n");
-            gesture(.50f, .72f, .50f, .35f, 320);
+            // 先用确定性滚动建立目录跳转的非零起点；前面的分支已独立验证真实触摸滚动手势。
+            ui(() -> {
+                ScrollView readerScroll = scroll();
+                readerScroll.scrollTo(0, Math.min(500, readerScroll.getChildAt(0).getBottom()));
+                return null;
+            });
             await("scroll before jumping to chapter start", () -> scroll().getScrollY() > 0);
-            int tocChapter = number("chapter");
+            String firstChapter = "第一章 开端";
+            String secondChapter = "第二章 结局";
             ui(() -> { clickView(activity.getWindow().getDecorView(), "章节目录"); return null; });
-            clickAnyWindowText("本章提纲");
-            await("chapter outline view", () -> windowLabels().contains(marker)
-                    && windowLabels().contains("跳到本章开头"));
-            clickAnyWindowText("全书目录");
-            await("return to searchable chapter list", () -> windowLabels().contains("共 2 章"));
-            clickAnyWindowText("本章提纲");
-            clickAnyWindowText("跳到本章开头");
-            try {
-                await("jump to beginning of current chapter", () -> activity.hasWindowFocus() && !flag("restoring")
-                        && number("chapter") == tocChapter && scroll().getScrollY() == 0);
-            } catch (AssertionError error) {
-                throw new AssertionError(ui(() -> "chapter start: focus=" + activity.hasWindowFocus()
-                        + " restoring=" + flag("restoring") + " chapter=" + number("chapter")
-                        + " expected=" + tocChapter + " scroll=" + scroll().getScrollY()
-                        + " offset=" + number("pendingOffset") + " " + windowLabels()), error);
-            }
-            report.append("PASS directory switches between chapters and local outline, and jumps to chapter start\n");
-            int originalSize = number("fontSize");
+            await("current chapter drawer", () -> windowLabels().contains(firstChapter)
+                    && windowLabels().contains(secondChapter));
+            clickAnyWindowText(secondChapter);
+            await("selecting a chapter closes the drawer and opens that chapter at its start",
+                    () -> activity.hasWindowFocus() && !flag("restoring") && number("chapter") == 1
+                            && scroll().getScrollY() == 0);
+            ui(() -> { clickView(activity.getWindow().getDecorView(), "章节目录"); return null; });
+            await("chapter drawer reopens", () -> windowLabels().contains(firstChapter));
+            clickAnyWindowText(firstChapter);
+            await("selecting the first chapter restores its start",
+                    () -> activity.hasWindowFocus() && !flag("restoring") && number("chapter") == 0
+                            && scroll().getScrollY() == 0);
+            report.append("PASS current chapter drawer lists chapters and opens each selected chapter at its start\n");
             openMore();
             String menu = ui(() -> {
                 android.app.AlertDialog dialog = (android.app.AlertDialog) field("readerOptionsDialog");
@@ -265,29 +266,27 @@ public final class NativeReaderInputInstrumentation extends Instrumentation {
                     && !menu.contains("快捷排版") && !menu.contains("减小字号") && !menu.contains("增大字号")
                     && !menu.contains("[文本工具]"),
                     "reading groups missing, out of order, still exposing font entries, or mixed with extensions");
-            clickAnyWindowText("关闭更多阅读操作面板");
+            // 当前“更多阅读操作”是自定义底部抽屉；关闭按钮没有可见文本，
+            // 复用它的无障碍描述，避免把通用对话框的“关闭”文案当成真实入口。
+            ui(() -> {
+                android.app.AlertDialog dialog = (android.app.AlertDialog) field("readerOptionsDialog");
+                require(dialog != null && dialog.isShowing(), "reading options dialog disappeared before close");
+                clickView(dialog.getWindow().getDecorView(), "关闭更多阅读操作面板");
+                return null;
+            });
             await("return from grouped reader tools", () -> activity.hasWindowFocus() && !flag("restoring"));
 
-            // 字号快捷入口已收敛到底栏 Aa「快捷排版」；stepper 的 description 是「字号增大 / 字号减小」。
-            ui(() -> { clickView(activity.getWindow().getDecorView(), "排版设置"); return null; });
-            await("quick typography panel opens", () -> windowLabels().contains("字号 " + originalSize));
-            int delta = originalSize < 40 ? 2 : -2;
-            int adjustedSize = Math.max(14, Math.min(40, originalSize + delta));
-            clickAnyWindowText(delta > 0 ? "字号增大" : "字号减小");
-            try {
-                await("quick size updates while panel stays open", () -> !flag("restoring")
-                        && number("fontSize") == adjustedSize && windowLabels().contains("字号 " + adjustedSize));
-            } catch (AssertionError error) {
-                throw new AssertionError(ui(() -> "quick size: from=" + originalSize + " expected=" + adjustedSize
-                        + " actual=" + number("fontSize") + " restoring=" + flag("restoring")
-                        + " windows=" + windowLabels()), error);
-            }
-            clickAnyWindowText(delta > 0 ? "字号减小" : "字号增大");
-            await("second adjustment in the same panel", () -> !flag("restoring")
-                    && number("fontSize") == Math.max(14, Math.min(40, adjustedSize - delta)));
-            clickAnyWindowText("关闭快捷排版面板");
-            await("return from quick adjustment", () -> activity.hasWindowFocus() && !flag("restoring"));
-            report.append("PASS grouped reader tools, single font entry, and two adjustments without reopening\n");
+            // 字号快捷入口已收敛到底栏 Aa「排版与字号」内联滑块。
+            ui(() -> { clickView(activity.getWindow().getDecorView(), "排版与字号"); return null; });
+            await("inline typography panel opens", () -> {
+                ReadestReaderChrome chrome = (ReadestReaderChrome) field("readestChrome");
+                return chrome.isPanelOpen()
+                        && findClickableView(activity.getWindow().getDecorView(), "字号调节滑块") != null;
+            });
+            ui(() -> { clickView(activity.getWindow().getDecorView(), "排版与字号"); return null; });
+            await("inline typography panel closes",
+                    () -> !((ReadestReaderChrome) field("readestChrome")).isPanelOpen());
+            report.append("PASS grouped reader tools and inline typography panel open and close\n");
             SharedPreferences ai = context.getSharedPreferences("ai_settings", Context.MODE_PRIVATE);
             Map<String, ?> aiBefore = ai.getAll();
             int outlineChapter = number("chapter"), outlineScroll = ui(() -> scroll().getScrollY());

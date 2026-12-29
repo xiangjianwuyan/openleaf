@@ -80,6 +80,19 @@ android {
         versionCode 84
         versionName '0.72.0'
         testInstrumentationRunner 'org.openleaf.reader.EpubOptimizationInstrumentation'
+        if (project.hasProperty('localReaderQa')) {
+            // 本地 QA 只打包目标 ABI（默认 x86_64 模拟器），避免把 4 套原生库打进单个 APK 并减少构建体积；
+            // 真机 QA 传 -PtargetAbi=arm64-v8a。正式 release / 非 QA 构建的行为保持不变。
+            def qaTargetAbi = (project.findProperty('targetAbi') ?: 'x86_64').toString().trim()
+            def supportedAbis = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']
+            if (!supportedAbis.contains(qaTargetAbi)) {
+                throw new GradleException("Unsupported targetAbi '${qaTargetAbi}'. Allowed: ${supportedAbis.join(', ')}")
+            }
+            ndk {
+                abiFilters.clear()
+                abiFilters.add(qaTargetAbi)
+            }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -87,7 +100,7 @@ android {
     }
     buildTypes {
         debug {
-            // Keep the full-fat QA build for adb debugging via -PlocalReaderQa.
+            // -PlocalReaderQa：不按 ABI 分包，单 APK 由 defaultConfig 的 targetAbi 过滤到目标 ABI。
             applicationIdSuffix project.hasProperty('localReaderQa') ? '.localreaderqa' : '.w05comparenew'
         }
         release {

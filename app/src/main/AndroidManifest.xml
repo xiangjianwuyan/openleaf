@@ -19,7 +19,7 @@
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
-    <application android:name=".OpenLeafApplication" android:theme="@style/AppTheme" android:label="青简" android:icon="@drawable/ic_leaf" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true" android:usesCleartextTraffic="false">
+    <application android:name=".OpenLeafApplication" android:theme="@style/AppTheme" android:label="青简" android:icon="@drawable/ic_leaf" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:supportsRtl="true" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config">
         <!-- RN 外壳：只是外围 UI 与入口；全屏阅读仍走原生 Activity。 -->
         <activity android:name=".RnShellActivity" android:exported="true" android:theme="@style/RnShellTheme" android:label="青简" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode|screenLayout|fontScale" android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -63,6 +63,7 @@
         <activity android:name=".EpubActivity" android:exported="false" />
         <activity android:name=".LocalFilesActivity" android:exported="false" />
         <activity android:name=".LocalTextEditorActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".TextCleanerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".MediaSourceActivity" android:exported="false" />
         <activity android:name=".LegadoActivity" android:exported="false" />
         <activity android:name=".CatalogActivity" android:exported="false" />

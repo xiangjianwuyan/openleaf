@@ -43,12 +43,25 @@ public final class AnnotationStore {
         final String quote;
         /** 可选第 7 段：EPUB 图文页的结构锚点（ocfcfi:v1:s...）。TXT 标注留空字符串。 */
         final String cfiPath;
+        /**
+         * 可选的 EPUB 书签视口快照。CFI 负责在排版变化后找回原文，快照负责同版面时
+         * 保留用户实际看到的页/像素位置；TXT 标注不写入这三个字段，保持旧格式不变。
+         */
+        final boolean hasViewport;
+        final boolean paged;
+        final int page;
+        final int scroll;
 
         Anchor(int chapter, int start, int end, int spineIndex, int sourceStart, String quote) {
-            this(chapter, start, end, spineIndex, sourceStart, quote, "");
+            this(chapter, start, end, spineIndex, sourceStart, quote, "", false, false, 0, 0);
         }
 
         Anchor(int chapter, int start, int end, int spineIndex, int sourceStart, String quote, String cfiPath) {
+            this(chapter, start, end, spineIndex, sourceStart, quote, cfiPath, false, false, 0, 0);
+        }
+
+        Anchor(int chapter, int start, int end, int spineIndex, int sourceStart, String quote,
+               String cfiPath, boolean hasViewport, boolean paged, int page, int scroll) {
             this.chapter = chapter;
             this.start = start;
             this.end = end;
@@ -56,6 +69,10 @@ public final class AnnotationStore {
             this.sourceStart = sourceStart;
             this.quote = quote == null ? "" : quote;
             this.cfiPath = cfiPath == null ? "" : cfiPath;
+            this.hasViewport = hasViewport;
+            this.paged = paged;
+            this.page = Math.max(0, page);
+            this.scroll = Math.max(0, scroll);
         }
 
         boolean hasEpubCfi() { return !cfiPath.isEmpty(); }
@@ -63,23 +80,31 @@ public final class AnnotationStore {
         String serialize() {
             String base = chapter + "|" + start + "|" + end + "|" + spineIndex + "|" + sourceStart + "|"
                     + Base64.getUrlEncoder().withoutPadding().encodeToString(quote.getBytes(StandardCharsets.UTF_8));
-            // 老 6 段格式原样保留；只有 EPUB 标注才追加第 7 段，TXT 侧字节不变。
-            if (cfiPath.isEmpty()) return base;
-            return base + "|" + Base64.getUrlEncoder().withoutPadding()
+            // 老 6 段格式原样保留；TXT 标注不写视口字段，字节格式保持不变。
+            if (cfiPath.isEmpty() && !hasViewport) return base;
+            String encodedCfi = Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(cfiPath.getBytes(StandardCharsets.UTF_8));
+            if (!hasViewport) return base + "|" + encodedCfi;
+            // 第 8–10 段只由 EPUB 书签写入：分页标志、页索引、滚动像素。
+            return base + "|" + encodedCfi + "|" + (paged ? "1" : "0") + "|" + page + "|" + scroll;
         }
 
         static Anchor parse(String raw) {
             if (raw == null) return null;
             String[] parts = raw.split("\\|", -1);
-            if (parts.length != 6 && parts.length != 7) return null;
+            if (parts.length != 6 && parts.length != 7 && parts.length != 10) return null;
             try {
                 String quote = new String(Base64.getUrlDecoder().decode(parts[5]), StandardCharsets.UTF_8);
                 String cfi = parts.length == 7
+                        || parts.length == 10
                         ? new String(Base64.getUrlDecoder().decode(parts[6]), StandardCharsets.UTF_8) : "";
+                boolean hasViewport = parts.length == 10;
+                boolean paged = hasViewport && "1".equals(parts[7]);
+                int page = hasViewport ? Math.max(0, Integer.parseInt(parts[8])) : 0;
+                int scroll = hasViewport ? Math.max(0, Integer.parseInt(parts[9])) : 0;
                 return new Anchor(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
                         Integer.parseInt(parts[2]), Integer.parseInt(parts[3]),
-                        Integer.parseInt(parts[4]), quote, cfi);
+                        Integer.parseInt(parts[4]), quote, cfi, hasViewport, paged, page, scroll);
             } catch (RuntimeException invalid) {
                 return null;
             }
@@ -107,6 +132,25 @@ public final class AnnotationStore {
             this.updatedAt = updatedAt;
             this.anchor = anchor;
         }
+    }
+
+    /**
+     * 统一判断记录是否为书签。
+     *
+     * <p>书签与高亮/划线共用 annotations 表和锚点格式，但书签只是导航入口，
+     * 不应被正文标注渲染器或“本书标注”列表当作内容标注。</p>
+     */
+    static boolean isBookmark(Record record) {
+        return record != null && TYPE_BOOKMARK.equals(record.type);
+    }
+
+    /**
+     * 判断记录是否应作为正文标注处理。未知类型保守排除，避免把未来的导航记录
+     * 误绘制到正文或混入标注编辑入口。
+     */
+    static boolean isContentAnnotation(Record record) {
+        return record != null && record.anchor != null && !isBookmark(record)
+                && TYPE_HIGHLIGHT.equals(record.type);
     }
 
     private final LibraryDatabase database;

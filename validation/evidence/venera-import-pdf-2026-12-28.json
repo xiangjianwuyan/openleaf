@@ -1,0 +1,435 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-28",
+  "workspace": {
+    "path": "D:\\dev\\openleaf\\OpenLeaf",
+    "gitAvailable": true,
+    "commitOrSnapshotId": "0631c20496e65835e3f4bd2549e46c37fcf57e3f + working tree",
+    "baselineSha256": {
+      "app/src/main/java/org/openleaf/reader/BookStore.java": "64a0d2b72c15c566130c239339423d43d547c2ff54e346d8ef36acd1e6d32e58",
+      "app/src/main/java/org/openleaf/reader/FolderImportActivity.java": "6fd934358605fd0d1721ae6bd74f0e7fc6db86a6ab8911abdd7c18ad07d3e2a7",
+      "app/src/main/java/org/openleaf/reader/PickerImport.java": "cac99ed069f6607b0a1b4bcaab884625f3300cef1c07817edd249c2db99e00b9",
+      "validation/run-import-compat-tests.sh": "02dcab1c31f8bb71efc342d0b9f3fb5e7aea145fbb9137ed6b046668f486dcf4",
+      "app/src/debug/java/org/openleaf/reader/VeneraImportChecks.java": "128ee206ba61cd77f7b5e04ec28cc1c8f794f3c81405982f61be5a67b0a1d23f",
+      "README.md": "19ee545aed9b47761a54cebe295133d763b2dbdf58692699920320c33f95e4c9"
+    }
+  },
+  "change": {
+    "goal": "继续对齐 Venera Next 的本地漫画导入：显式 PDF 转漫画",
+    "expected": "可多选，逐页生成单本 CBZ，首图兼封面，失败隔离，重导复用副本，普通 PDF 保持原有入口。",
+    "actual": "三页转为 JPEG，第一张兼封面；改名前后内容去重，取消不留半本，损坏项不阻断后续。",
+    "rootCauseEvidence": [
+      "build/vi28-pdf/baseline/tab.xml",
+      "build/vi28-pdf/baseline/more.xml",
+      "build/vi28-pdf/brief.md"
+    ],
+    "files": [
+      "app/src/main/java/org/openleaf/reader/BookStore.java",
+      "app/src/main/java/org/openleaf/reader/FolderImportActivity.java",
+      "app/src/main/java/org/openleaf/reader/PickerImport.java",
+      "app/src/main/java/org/openleaf/reader/PdfComicImport.java",
+      "app/src/main/java/org/openleaf/reader/core/PdfComic.java",
+      "core-tests/PdfComicTest.java",
+      "validation/run-import-compat-tests.sh",
+      "app/src/debug/java/org/openleaf/reader/VeneraImportChecks.java",
+      "README.md"
+    ],
+    "sha256": {
+      "app/src/main/java/org/openleaf/reader/BookStore.java": "e340f492bc26450e523ad71f9304e9c8577c71a510e901ebe75069b5147209af",
+      "app/src/main/java/org/openleaf/reader/FolderImportActivity.java": "251cd614f63030d715efffd434e82061c9239be21967838f72ad2dc8dbea64be",
+      "app/src/main/java/org/openleaf/reader/PickerImport.java": "6ffa4cab4357a9616691efa5e1e46572eba23aa2ba3a6dee88c2e50cdbfac1aa",
+      "app/src/main/java/org/openleaf/reader/PdfComicImport.java": "a0a938cb6940c5ecd20833db25fdfb29861ae81862ab9960af50c3d9786bf53f",
+      "app/src/main/java/org/openleaf/reader/core/PdfComic.java": "b5d46250b51940c34459ca9bfab6df8f16ddc7c80a2a6f3b19dc5a10e650d236",
+      "core-tests/PdfComicTest.java": "14c0511f0bf882ce87a6961711b6aa0e7f921e42794e911e49726470907d6bb6",
+      "validation/run-import-compat-tests.sh": "8482355095d83e89951ff6aa74ac9cc1b69d818b13fada7e98464b8f63f1fcb9",
+      "app/src/debug/java/org/openleaf/reader/VeneraImportChecks.java": "28884a82d60aee20a42bf6d6fe739b806fe937d3c4070782c5607a3603a21df2",
+      "README.md": "d04beb27501085b9f9989b70f538378f27628c2c49797a9d5890c4c0b8aeffba"
+    }
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "jdk": "openjdk version \"17.0.21.1\" 2026-11-17 LTS\r\nOpenJDK Runtime Environment Microsoft-16142590 (build 17.0.21.1+2-LTS)\r\nOpenJDK 64-Bit Server VM Microsoft-16142590 (build 17.0.21.1+2-LTS, mixed mode, sharing)\r\n",
+    "node": "v26.13.1",
+    "npm": "11.20.0",
+    "typescript": "6.0.3",
+    "gradle": "9.4.1",
+    "androidCompileSdk": 37,
+    "androidApi": "37",
+    "adbSerial": "emulator-5596",
+    "deviceModel": "Android SDK built for x86_64",
+    "avd": "OpenLeafDocuments",
+    "abi": "x86_64"
+  },
+  "commands": [
+    "classification D:\\dev\\openleaf\\OpenLeaf python validation/classify_change_types.py --paths-file D:\\dev\\openleaf\\OpenLeaf\\build\\vi28-pdf\\paths.json --evidence D:\\dev\\openleaf\\OpenLeaf\\build\\vi28-pdf\\classification.json",
+    "selftests D:\\dev\\openleaf\\OpenLeaf python -B -m unittest discover -s validation -p test_classify_change_types.py -v",
+    "core D:\\dev\\openleaf\\OpenLeaf python validation/run-core-tests.py --output-dir D:\\dev\\openleaf\\OpenLeaf\\build\\vi28-pdf\\core",
+    "rn D:\\dev\\openleaf\\OpenLeaf npm.cmd test",
+    "typecheck D:\\dev\\openleaf\\OpenLeaf npm.cmd run typecheck",
+    "bundle D:\\dev\\openleaf\\OpenLeaf npm.cmd run bundle:android -- --bundle-output D:\\dev\\openleaf\\OpenLeaf\\build\\vi28-pdf\\index.android.bundle --assets-dest D:\\dev\\openleaf\\OpenLeaf\\build\\vi28-pdf\\res",
+    "import-compat D:\\qa\\openleaf-ascii-qa-20261228-131418 C:\\Users\\欧阳\\AppData\\Local\\Programs\\Git\\bin\\bash.exe validation/run-import-compat-tests.sh",
+    "gradle-qa D:\\qa\\openleaf-ascii-qa-20261228-131418 D:\\qa\\openleaf-ascii-qa-20261228-131418\\gradlew.bat --offline --no-daemon --max-workers=1 --console=plain \"-Dorg.gradle.jvmargs=-Xmx1300m -XX:+UseSerialGC -Dfile.encoding=UTF-8\" -Pkotlin.compiler.execution.strategy=in-process -PlocalReaderQa -PtargetAbi=x86_64 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug",
+    "apk-qa D:\\qa\\openleaf-ascii-qa-20261228-131418 python validation/check-rn-apk.py app/build/outputs/apk/debug --abi x86_64",
+    "pwsh -File build/vi28-pdf/build.ps1 (initial debug fixture compilation failed; same worktree used for rebuild)",
+    "ndk-build.cmd -j2 NDK_PROJECT_PATH=<stage>/app/src/main APP_BUILD_SCRIPT=<stage>/app/src/main/cpp/Android.mk NDK_APPLICATION_MK=<stage>/app/src/main/cpp/Application.mk APP_ABI=x86_64 NDK_OUT=<stage>/build/mobi-obj NDK_LIBS_OUT=<stage>/build/mobi-lib (QA only)",
+    "python build/vi28-pdf/gate.py",
+    "build/vi28-pdf/steps.log: arm install; arm smoke; arm comics comics; arm fixtures; ui result main:home stage:staged; ui result tap:firstintro:staged:导入书籍 tap:firsttab:firstintro:浏览本机书籍 swipe:firstmore; ui result tap:firstpick:firstmore:将 PDF 作为漫画导入; ui result tap:firstreceipt:firstpick:OLQA-PDF28.pdf; verify first; ui result tap:firstend:firstreceipt:知道了; ui result tap:repeatintro:firstend:导入书籍 tap:repeattab:repeatintro:浏览本机书籍 swipe:repeatmore; ui result tap:repeatpick:repeatmore:将 PDF 作为漫画导入; ui result tap:repeatreceipt:repeatpick:OLQA-PDF28.pdf; verify repeat; ui result tap:repeatend:repeatreceipt:知道了; ui result tap:book:repeatend:OLQA-PDF28; arm crash; ",
+    "validation/rotate-build-runs.ps1 -RunName vi28-pdf -PassThru"
+  ],
+  "checks": [
+    {
+      "id": "P1",
+      "name": "核心回归",
+      "status": "PASS",
+      "passed": 167,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/core/results.json",
+        "build/vi28-pdf/focused.log"
+      ]
+    },
+    {
+      "id": "P2a",
+      "name": "文件导入专项",
+      "status": "PASS",
+      "passed": 32,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/import-compat.log"
+      ]
+    },
+    {
+      "id": "P2b",
+      "name": "分类与门禁自测",
+      "status": "PASS",
+      "passed": 23,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/classification.json",
+        "build/vi28-pdf/selftests.log",
+        "build/vi28-pdf/required.log"
+      ]
+    },
+    {
+      "id": "P2c",
+      "name": "RN、类型与资源一致性",
+      "status": "PASS",
+      "passed": 61,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/rn.log",
+        "build/vi28-pdf/typecheck.log",
+        "build/vi28-pdf/bundle.log",
+        "build/vi28-pdf/bundle-compare.json"
+      ]
+    },
+    {
+      "id": "P2d",
+      "name": "隔离构建、Android 单测与 Lint",
+      "status": "PASS",
+      "passed": 84,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/gradle-qa.log",
+        "build/vi28-pdf/unit-lint.json",
+        "build/vi28-pdf/lint-results-debug.xml",
+        "build/vi28-pdf/apk-qa.log"
+      ]
+    },
+    {
+      "id": "P3",
+      "name": "隔离 Provider：PDF 首图兼封面、停止清理、白底、损坏文件后继续、重命名去重；EPUB/离线包等原场景",
+      "status": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/arm/comics.log",
+        "build/vi28-pdf/arm/comics-sha.json"
+      ]
+    },
+    {
+      "id": "P4",
+      "name": "系统选择器 → 首次导入 → 逐页尺寸颜色及书架索引 → 重选后核对同一书籍和时间",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/baseline/more.xml",
+        "build/vi28-pdf/result/firstmore.xml",
+        "build/vi28-pdf/result/firstpick.xml",
+        "build/vi28-pdf/first.json",
+        "build/vi28-pdf/repeat.json",
+        "build/vi28-pdf/result/repeatend.xml",
+        "build/vi28-pdf/verify.py"
+      ]
+    },
+    {
+      "id": "P4b",
+      "name": "书架打开第 1 页，翻到第 2 页，返回书架后重新打开仍为第 2 页",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/result/book.xml",
+        "build/vi28-pdf/result/page2.xml",
+        "build/vi28-pdf/result/shelf.xml",
+        "build/vi28-pdf/result/resume.xml"
+      ]
+    },
+    {
+      "id": "P5",
+      "name": "TXT、MOBI、EPUB、返回后重开和崩溃日志",
+      "status": "PASS",
+      "passed": null,
+      "failed": 0,
+      "blockedReason": "",
+      "evidence": [
+        "build/vi28-pdf/arm/txt-ui.xml",
+        "build/vi28-pdf/arm/mobi-ui.xml",
+        "build/vi28-pdf/arm/epub-ui.xml",
+        "build/vi28-pdf/arm/reopen-ui.xml",
+        "build/vi28-pdf/arm/crash-crash.log"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "D:\\qa\\openleaf-ascii-qa-20261228-131418\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+      "packageName": "org.openleaf.reader.localreaderqa",
+      "versionCode": 84,
+      "versionName": "0.72.0",
+      "sha256": "5843db11a5e66dd4481b4acd0afca04195be42cdf4a132f0c01188d7923a4381",
+      "bytes": 46602941,
+      "retention": "isolated QA worktree; may rotate"
+    }
+  ],
+  "fixtures": [
+    {
+      "OLQA-PDF28.pdf": "422ba757191a5d13314935315ad9aa4984a1758af0d0610e35284e1597c145a7"
+    },
+    {
+      "doc28s.txt": "eaee5d3403f70e57a7dd232da56d08c78c19438393ed66c2eb3d033f1ed8295a",
+      "doc28s.mobi": "bb33217f3369d8ca6c5a373ca8e21a151be5494f5de6623aa9e7f42fb5fed743"
+    },
+    {
+      "backup.venera_comics": "5e8c8a573fa17f713ffc6c90f1e8178530a80a0d4c718ef5057ff803479963bb",
+      "books.zip": "554716501f417a0f38e2016a70c9d5cb40a403f0787f770ee1c1540e950af6f8",
+      "books.CBZ": "2b0b5a1d08be11c8143aaea5b4b4944cf625775cf8cc162717ec61735231e132",
+      "mixed.cbz": "5778e798a3d6e274ed7e9adb183ff6e1700f23dc4688535d5df688a991e39237",
+      "single.cbz": "0686c495aa3f2a107a0de9857579a5ec8b4bb1248185187e65892e3600c8e302",
+      "pages/cover.png": "0a84b5876e5e9a64ca00bfbd9e0a73132efecd928f4eba5648c69a35bb303dab",
+      "pages/10.png": "9720544e83e631574cbaa082e66fbbf1edb5696be25532fd5ba992f446b4ceab",
+      "pages/2.png": "9720544e83e631574cbaa082e66fbbf1edb5696be25532fd5ba992f446b4ceab",
+      "pages/metadata.json": "2cb74edba754a81d121c9db6833704a8e7d417e5b13d1a19f4a52f007d644264",
+      "pages/ComicInfo.xml": "5ed2ae7380d7447cf1d9dec6bb1a2057525aefa3f7ee83e9b2dae6f767a2660d",
+      "folders.zip": "c2a79955f6bc9be5258ca51a277aa709060f05947ed17b8b99a8600be15b0cbc",
+      "legacy.zip": "a497bcdddc11714d359e6abc69e2b877d9f36c4eb59abc7730e00fc781e13a3e",
+      "chapter-covers.zip": "e90a736b9e94e343614a6cd9d0348da4e3f6b8c07afd29528d910717e9986bea",
+      "xml-chapters.zip": "ddeb1f2321efe7a66ff698e22d9937da7bab99efb3f4aef796a9935689eea9d5"
+    }
+  ],
+  "limitations": [
+    "仅 Android API 37 x86_64 隔离模拟器，未覆盖真机和全部文档提供器。",
+    "保留 OpenLeaf 的 20 个文件、512 MiB、按内容去重和前台串行导入约定。未实现 Next 单独的后台任务管理或跨进程续传。",
+    "仅在隔离暂存目录用项目自带 NDK 源码额外编译 x86_64 MOBI 库，未改变主工程 ABI。"
+  ],
+  "release": {
+    "versionChanged": false,
+    "schemaChanged": false,
+    "permissionsChanged": false,
+    "dependenciesChanged": false,
+    "published": false,
+    "signedRelease": false
+  },
+  "references": {
+    "build\\venera-next-source\\lib\\features\\local_comics\\import_export\\pdf_import.dart": "07c2e543ec2f3d6398e77dd0472fd6f61296c41e71a765d54ea0433dfb31c2cd",
+    "build\\venera-next-source\\lib\\features\\local_comics\\import_export\\pdf_import_batch.dart": "22114edd935609876974bd27a759e8f852219018ebfd5670f08ea5c4b50af999",
+    "build\\venera-next-source\\lib\\features\\local_comics\\import_export\\pdf_import_dialog.dart": "80952d76b4d6cbcafa44351b04f97d70ef136abb5434e0f08732acdeb81a39e7",
+    "build\\venera-next-source\\lib\\features\\local_comics\\import_export\\pdf_import_tasks.dart": "1108d2b99d159876fb458605baa22dcb2c7ec12cdd0bb1c99c76263b4a9d0e9f"
+  },
+  "baseline": {
+    "serial": "emulator-5596",
+    "model": "Android SDK built for x86_64",
+    "api": "37",
+    "focus": "topResumedActivity=ActivityRecord{164982986 u0 com.android.launcher3/.uioverrides.QuickstepLauncher t8}",
+    "sha256": "d87ad5500c7b91c489e984bd77c5950ba2da743457b5c6cc679b2e6b4a87a4fc",
+    "version": [
+      "primaryCpuAbi=x86_64",
+      "versionCode=84 minSdk=26 targetSdk=35",
+      "versionName=0.72.0"
+    ]
+  },
+  "bundle": {
+    "build\\vi28-pdf\\index.android.bundle": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+    "app\\src\\main\\assets\\index.android.bundle": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213",
+    "D:\\qa\\openleaf-ascii-qa-20261228-131418\\app\\src\\main\\assets\\index.android.bundle": "11ff2e267d6389637ab6946bc26c81db965145ed5cdb77f909c931d3135a9213"
+  },
+  "excluded": {
+    "CatalogProtocolTest.java": "Uses Android runtime and org.json; run its Android checks separately"
+  },
+  "unitAndLint": {
+    "lint": {
+      "Warning": 294
+    },
+    "units": 84,
+    "skipped": 0,
+    "venera": {
+      "tests": 41,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    },
+    "tests": {
+      "org.openleaf.reader.AiHttpTransportTest": {
+        "tests": 5,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.AnnotationStoreTest": {
+        "tests": 5,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.AssetDownloaderResumeTest": {
+        "tests": 6,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.DownloadJobOwnershipTest": {
+        "tests": 3,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.ExploreSourceProtocolTest": {
+        "tests": 10,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.OpdsDownloadReplayTest": {
+        "tests": 4,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.PlaybackDayBufferTest": {
+        "tests": 2,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.ReadingTimeWindowTest": {
+        "tests": 5,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.VeneraComicsImportTest": {
+        "tests": 41,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "org.openleaf.reader.VeneraHttpTest": {
+        "tests": 3,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      }
+    }
+  },
+  "initialFailures": [
+    {
+      "type": "test code",
+      "file": "build/vi28-pdf/qa.log",
+      "reason": "PdfDocument 不能使用 try-with-resources，改为 finally 关闭，保留原失败记录。"
+    },
+    {
+      "type": "validation setup",
+      "file": "build/vi28-pdf/gate-core.err",
+      "reason": "临时脚本早于 QA 暂存目录比较资源包，已在创建暂存后单独核对并通过门禁。"
+    }
+  ],
+  "comic": {
+    "id": "b1f49f3e-e910-4488-908b-07e5b403c597",
+    "title": "OLQA-PDF28",
+    "added": "1798435356352",
+    "sha256": "fa2a5d992f7bc7b1370ec1dd18331766520699d2b35dff37e44f890116d4b121",
+    "cover": "1.jpg",
+    "images": {
+      "1": {
+        "dim": [
+          360,
+          600
+        ],
+        "rgb": [
+          164,
+          39,
+          33
+        ],
+        "sha256": "28592de174272d6ce649bcb97da5e225bf57ec30b46cc57f82ead33c811db8e4"
+      },
+      "2": {
+        "dim": [
+          3000,
+          1125
+        ],
+        "rgb": [
+          26,
+          70,
+          175
+        ],
+        "sha256": "1b557376f5126bf5bc5c63c0ab848a6fd136c5eacbb235605338b9dcdaa4b021"
+      },
+      "3": {
+        "dim": [
+          600,
+          900
+        ],
+        "rgb": [
+          40,
+          132,
+          31
+        ],
+        "sha256": "d51cee8a87fb0b096502032da01718f94b8798e32ce90b4fecb727ad350fa7b7"
+      }
+    }
+  },
+  "rotation": {
+    "script": "validation/rotate-build-runs.ps1",
+    "ranAt": "2026-12-28 13:24:09 +08:00",
+    "dryRun": {
+      "IsPresent": false
+    },
+    "activeWindowHours": 24,
+    "apkRetentionDays": 7,
+    "processedRunCount": 1,
+    "actionedCount": 0,
+    "plannedBytes": 0,
+    "removedCount": 0,
+    "removedBytes": 0,
+    "failedCount": 0,
+    "skippedCount": 0,
+    "skippedActiveCount": 0,
+    "qaIdleMinutes": 60,
+    "qaCopiesRemoved": 0,
+    "results": []
+  },
+  "deviceCommands": [
+    "build/vi28-pdf/baseline/commands.txt",
+    "build/vi28-pdf/arm/commands.txt",
+    "build/vi28-pdf/result/commands.txt"
+  ]
+}

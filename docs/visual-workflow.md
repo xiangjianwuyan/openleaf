@@ -30,7 +30,17 @@ python validation/visualize_workflow.py `
 - `workflow-dashboard.html`：离线状态页，含 Intake → Core → RN → Android → Device → Evidence 流程图、最新一轮状态统计、检查项和逐文件历史记录。
 - `workflow-summary.json`：机器可读结果，保留每份证据自己的状态计数、最新证据、输入路径和读取错误。
 
+## 如何登记一轮检查
+
+从 [`validation/evidence-template.json`](../validation/evidence-template.json) 创建记录。`evidenceType` 使用 `verification` 表示产品验证，`daily-review` 表示工作区复盘。旧记录未声明类型时按 `daily-review-` 文件名前缀识别日报。日报只进历史列表，不替代最近的产品检查。
+
+`date` 填项目日期（北京时间）。`workspace.snapshotAt` 是采集源码的时间，`workspace.checkedAt` 是检查完成时间，均用含时区的 ISO 8601 字符串，例如 `2026-12-28T14:30:00+08:00`。`workspace.commitOrSnapshotId` 填实际提交或[输入清单](../DEVELOPMENT_WORKFLOW.md)的 `snapshotId`。未采集的字段留空，不能用文件修改时间或当前时间补写历史。
+
 ## 如何解读
+
+脚本把有效检查时刻换算为北京时间进行比较。只有日期的历史记录仍可单独代表最近的一天；如果最近一天存在多份候选且有缺失、无时区或非法的检查时间，或者最晚时刻并列，页面列出候选并标注“无法确定最新”。不按文件名决定先后，也不把快照采集时间当作检查完成时间。
+
+读取 `workflow-summary.json` 时先检查 `latest`。能唯一确定时它是单份摘要；否则为 `null`，`latestChecks` 为空，`latestReason` 解释原因，`latestCandidates` 给出需要人工核对的文件。`documents` 仍逐份保留类型、快照标识和检查计数。没有产品记录时也不会把日报显示成通过。
 
 状态仅使用 `PASS`、`FAIL`、`BLOCKED` 和 `NOT RUN`。未知状态按 `NOT RUN` 显示，并在检查备注中保留原值。JSON 无法解析时，生成的页面会列出读取错误且命令返回非零状态；没有任何 JSON 输入时，脚本提示后退出，不生成空白仪表盘。
 
