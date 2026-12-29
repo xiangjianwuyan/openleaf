@@ -160,13 +160,14 @@ export default function ShelfScreen(): React.JSX.Element {
   };
   const busy = useRef(false);
   /** 写操作串行化：进行中再次点击直接忽略，避免重复提交与收藏/标签并发写。 */
-  const run = async (label: string, task: () => Promise<unknown>) => {
+  const run = async (label: string, task: (report: (summary: string) => void) => Promise<unknown>) => {
     if (busy.current) { flash('上一项操作进行中…'); return; }
     busy.current = true;
     try {
-      await task();
+      let summary = `${label}完成`;
+      await task(text => { summary = text; });
       await reload();
-      flash(`${label}完成`);
+      flash(summary);
     } catch (e) {
       flash(`${label}失败：${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -225,17 +226,26 @@ export default function ShelfScreen(): React.JSX.Element {
           text: '删除',
           style: 'destructive',
           onPress: () =>
-            void run('删除书籍', async () => {
+            void run('删除书籍', async report => {
               try {
-                const removed = await OpenLeafNativeModule.deleteBooks(selIds);
-                if (removed !== selIds.length) throw new Error(`实际移除 ${removed}/${selIds.length} 本，请核对书库`);
+                const {removedIds, missingIds, failedIds} = await OpenLeafNativeModule.deleteBooks(selIds);
+                const reported = [...removedIds, ...missingIds, ...failedIds];
+                if (reported.length !== selIds.length || new Set(reported).size !== selIds.length ||
+                    !reported.every(id => selected.has(id))) throw new Error('删除回执不完整，请核对书库');
+                if (removedIds.length === selIds.length) { exitSelect(); return; }
+                // 刷新或切换筛选期间只缩小集合，不把已退出多选或已经消失的书重新选中。
+                const retry = new Set(failedIds);
+                if (retry.size) setSelected(prev => new Set([...prev].filter(id => retry.has(id))));
+                else exitSelect();
+                report(`实际移除 ${removedIds.length}/${selIds.length} 本，缺项 ${missingIds.length}，失败 ${retry.size}` +
+                  (retry.size ? '。可再次点删除重试失败项' : ''));
+                return;
               } catch (error) {
                 // 原生逐本提交，部分成功或异常都要重新取库，避免再次提交旧记录。
                 exitSelect();
                 await reload();
                 throw error;
               }
-              exitSelect();
             }),
         },
       ],

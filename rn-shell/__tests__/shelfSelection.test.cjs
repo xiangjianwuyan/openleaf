@@ -27,7 +27,7 @@ const stub = {
   'react-native': {StyleSheet: {create: s => s}, TextInput: 'Input', Text: 'Text',
     Alert: {alert: (title, msg, opts) => {prompt = title; buttons = opts;}}},
   'theme': {useSettings: () => ({palette: {}}), FONTS: {}, SHADOW: {}, safeNativeCall: f => f()},
-  'OpenLeafNativeModule': {shelfLayout: () => 'grid', deleteBooks: async ids => { submitted = ids; return 0; }},
+  'OpenLeafNativeModule': {shelfLayout: () => 'grid', deleteBooks: async ids => { submitted = ids; return {removedIds: [], missingIds: ids, failedIds: []}; }},
   'Chrome': {useBackClose: () => {}, Button: 'Button'},
   'Icon': {}, 'BookCover': {},
 };
@@ -77,4 +77,54 @@ test('切换搜索范围清除旧书，删除零本时不报成功', async () =>
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(submitted, ['B']);
   assert.ok(render().some(n => n.children.some(text => typeof text === 'string' && text.includes('0/1'))));
+});
+
+// 分页不改变选择范围；重试按钮仍走同一个确认框，只携带本次失败的书。
+test('跨页选择、取消、部分失败和刷新后仅重试失败项', async () => {
+  slots.length = 0;
+  submitted = undefined;
+  const original = books.slice();
+  books.push(...Array.from({length: 26}, (_, i) => ({...books[0], title: `extra-${i}`, id: `X${i}`})));
+  render();
+  const first = cards(render())[0].props.book;
+  cards(render())[0].props.onLong(first);
+  render().find(n => n.props.onScroll).props.onScroll({nativeEvent: {
+    contentOffset: {y: 100}, contentSize: {height: 400}, layoutMeasurement: {height: 300},
+  }});
+  const page = cards(render());
+  assert.equal(page.length, books.length);
+  const more = page.slice(-2).map(n => n.props.book.id);
+  for (const item of page.slice(-2)) item.props.onPress(item.props.book);
+  const show = () => render().find(n => n.props.label === '删除').props.onPress();
+  const confirm = async () => {
+    buttons.find(b => b.style === 'destructive').onPress();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  show();
+  buttons.find(b => b.style === 'cancel').onPress?.();
+  assert.equal(submitted, undefined);
+  stub.OpenLeafNativeModule.deleteBooks = async ids => {
+    submitted = ids;
+    return {removedIds: [first.id], missingIds: [more[0]], failedIds: [more[1]]};
+  };
+  show();
+  await confirm();
+  assert.deepEqual(submitted, [first.id, ...more]);
+  assert.deepEqual([...cards(render())[0].props.selected], [more[1]]);
+  stub.OpenLeafNativeModule.deleteBooks = async ids => {
+    submitted = ids;
+    return {removedIds: ids, missingIds: [], failedIds: []};
+  };
+  show();
+  await confirm();
+  assert.deepEqual(submitted, [more[1]]);
+  assert.equal(cards(render())[0].props.selected.size, 0);
+  const last = cards(render()).at(-1);
+  last.props.onLong(last.props.book);
+  books.splice(0, books.length, ...original);
+  assert.equal(cards(render())[0].props.selected.size, 0);
+  cards(render())[0].props.onLong(original[0]);
+  render().find(n => n.props.values?.includes('unread')).props.onChange('unread');
+  render();
+  assert.equal(cards(render())[0].props.selected.size, 0);
 });

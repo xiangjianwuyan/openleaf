@@ -159,7 +159,8 @@ export interface Spec extends TurboModule {
   createChildFolder(parentId: string, name: string): Promise<string>;
   renameFolder(folderId: string, name: string): Promise<boolean>;
   deleteFolder(folderId: string): Promise<boolean>;
-  deleteBooks(ids: string[]): Promise<number>;
+  /** 三个集合互斥且覆盖去重后的输入；仅失败项可以由用户再次确认。 */
+  deleteBooks(ids: string[]): Promise<{removedIds: string[]; missingIds: string[]; failedIds: string[]}>;
   importPastedText(title: string, content: string): Promise<string>;
   organizeBooks(ids: string[], folderId: string, move: boolean): Promise<number>;
   unfileBooks(ids: string[]): Promise<number>;

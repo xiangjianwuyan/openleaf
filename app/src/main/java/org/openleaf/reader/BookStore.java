@@ -1977,24 +1977,31 @@ public final class BookStore {
     }
 
     void remove(Book book) throws Exception {
+        removeById(book.id);
+    }
+
+    /** 在删除事务内判断缺项；只有确认移除记录后才清掉进度，查询或写入异常由调用方单独报告。 */
+    boolean removeById(String id) throws Exception {
         ensureMigrated();
         SQLiteDatabase db=helper.getWritableDatabase();
         db.beginTransaction();
         try{
-            Book current=findById(db,book.id);
-            if(current!=null){
-                if(!referenced(db,current.id)) {
-                    File local=file(current);
-                    if(local.exists()&&!local.delete())throw new IOException("应用内文件删除失败，书架记录与阅读进度已保留");
-                }
-                db.delete(TABLE_BOOKS,"id=?",new String[]{book.id});
+            Book current=findById(db,id);
+            if (current == null) return false;
+            File local = referenced(db, id) ? null : file(current);
+            if (db.delete(TABLE_BOOKS, "id=?", new String[]{id}) != 1)
+                throw new IOException("未能删除书架记录");
+            // 先通过数据库约束再删副本；文件删除失败时回滚本条记录和关联数据。
+            if (local != null && local.exists() && !local.delete()) {
+                throw new IOException("应用内文件删除失败，书架记录与阅读进度已保留");
             }
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
         context.getSharedPreferences("reader",Context.MODE_PRIVATE).edit()
-                .remove("chapter_"+book.id).remove("offset_"+book.id)
-                .remove("bottom_"+book.id).remove("lineFraction_"+book.id)
-                .remove("progress_"+book.id).remove("opened_"+book.id).remove("pdf_page_"+book.id).remove("pdf_count_"+book.id).apply();
+                .remove("chapter_"+id).remove("offset_"+id)
+                .remove("bottom_"+id).remove("lineFraction_"+id)
+                .remove("progress_"+id).remove("opened_"+id).remove("pdf_page_"+id).remove("pdf_count_"+id).apply();
+        return true;
     }
 
     /** 从粘贴的文本直接创建本地 TXT 书籍并入库，返回新书 id。 */

@@ -269,17 +269,23 @@ class OpenLeafNativeModule(
     @ReactMethod
     fun deleteBooks(ids: ReadableArray?, promise: Promise) {
         runTask(promise, Callable {
-            val list = idList(ids)
             val store = BookStore(reactContext)
-            var removed = 0
-            for (bookId in list) {
-                val book = try { store.find(bookId) } catch (ignored: Exception) { null }
-                if (book != null) {
-                    store.remove(book)
-                    removed++
+            val removed = mutableListOf<String>()
+            val missing = mutableListOf<String>()
+            val failed = mutableListOf<String>()
+            // 每本书有独立事务，保留首见顺序；单项失败不吞掉此前的回执，也不阻断后续项。
+            for (bookId in idList(ids).distinct()) {
+                try {
+                    if (store.removeById(bookId)) removed.add(bookId) else missing.add(bookId)
+                } catch (_: Exception) {
+                    failed.add(bookId)
                 }
             }
-            removed
+            Arguments.createMap().apply {
+                putArray("removedIds", stringArray(removed))
+                putArray("missingIds", stringArray(missing))
+                putArray("failedIds", stringArray(failed))
+            }
         })
     }
 
